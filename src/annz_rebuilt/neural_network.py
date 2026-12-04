@@ -1,4 +1,21 @@
-"""Batched neural-network training, evaluation, checkpointing, and prediction."""
+"""Build, train, evaluate and use one neural network.
+
+Reading guide (see docs/ML_GUIDE.md for the ideas behind each step):
+
+* build_network        - stack of layers: inputs -> hidden layers -> outputs.
+* split_output         - for Gaussian networks, split raw output into mean and width.
+* train_model          - entry point; sends the work to Adam or legacy vmmin.
+    _train_adam        - the epoch loop for Adam, built from the helpers below:
+      _start_or_resume_adam, _run_one_adam_epoch, _BestModelTracker
+    _train_vmmin       - the legacy ANNzPlus variable-metric optimiser.
+* evaluate_model       - error metrics (MAE, RMSE, R2, Q2, photo-z) on a split.
+* predict_single       - predictions plus Jacobian input-error propagation.
+* write_predictions_csv - predict a whole catalogue chunk by chunk.
+
+All data inside the network is in "scaled" units: each column has its
+training mean subtracted and is divided by its training standard deviation.
+Results are converted back to the original units before they are returned.
+"""
 
 from __future__ import annotations
 
@@ -261,6 +278,135 @@ def train_model(
         )
 
 
+def _check_adam_settings(learning_rate, early_stopping_patience, preparation) -> None:
+    """Reject settings that would make Adam training meaningless."""
+    if not np.isfinite(learning_rate) or learning_rate <= 0:
+        raise ValueError("Learning rate must be positive and finite.")
+    if early_stopping_patience is not None and preparation.validation_fraction <= 0:
+        raise ValueError("Early stopping requires a non-empty validation split.")
+
+
+def _start_or_resume_adam(
+    checkpoint_bytes, model, optimizer, learning_rate, torch, device, signature
+) -> dict:
+    """Prepare the starting point for Adam training.
+
+    Without a checkpoint we start from the freshly initialised weights. With an
+    Adam checkpoint we restore weights, optimiser memory and history, so the
+    run continues where it stopped. With a vmmin checkpoint we keep only the
+    weights and start a fresh Adam history.
+    """
+    if not checkpoint_bytes:
+        start = _pack_checkpoint(torch, model, optimizer, 0, signature, [], "adam")
+        return {"history": [], "epoch": 0, "best_epoch": 0, "checkpoint": start}
+
+    state = _read_checkpoint(checkpoint_bytes, torch, device, signature)
+    model.load_state_dict(state["model_state"])
+    if state.get("optimizer_name", "adam") == "adam":
+        optimizer.load_state_dict(state["optimizer_state"])
+        epoch = int(state["epoch"])
+        resumed = {
+            "history": list(state.get("history", [])),
+            "epoch": epoch,
+            "best_epoch": int(state.get("best_epoch", epoch)),
+            "checkpoint": checkpoint_bytes,
+        }
+    else:
+        # Keep the trained weights, but give Adam a clean start after a switch.
+        start = _pack_checkpoint(torch, model, optimizer, 0, signature, [], "adam")
+        resumed = {"history": [], "epoch": 0, "best_epoch": 0, "checkpoint": start}
+    # The learning rate chosen now wins over the one stored in the checkpoint.
+    for parameter_group in optimizer.param_groups:
+        parameter_group["lr"] = learning_rate
+    return resumed
+
+
+def _run_one_adam_epoch(
+    model,
+    optimizer,
+    architecture,
+    source,
+    preparation,
+    *,
+    epoch,
+    separator,
+    torch,
+    nn,
+    device,
+    noise_columns,
+    noise_seed,
+) -> float:
+    """Show every training row to the network once and return the mean loss.
+
+    The training split is read in mini-batches. For each mini-batch the
+    network predicts, the loss measures how wrong it was, backward() works out
+    which direction to move each weight, and optimizer.step() moves them.
+    """
+    model.train()
+    loss_sum = 0.0
+    row_count = 0
+    # A fresh, reproducible noise stream for every (seed, epoch) pair.
+    noise_rng = np.random.default_rng([noise_seed, epoch]) if noise_columns else None
+    for batch in iter_prepared_batches(
+        source,
+        preparation,
+        split="train",
+        separator=separator,
+        shuffle_seed=preparation.random_seed + epoch,
+        error_columns=noise_columns or None,
+    ):
+        inputs_scaled, targets_scaled = batch[0], batch[1]
+        if not len(inputs_scaled):
+            continue
+        if noise_rng is not None:
+            # batch[2] holds 1-sigma input errors already in scaled units.
+            inputs_scaled = (
+                inputs_scaled
+                + noise_rng.standard_normal(inputs_scaled.shape) * batch[2]
+            )
+        x = torch.as_tensor(inputs_scaled, dtype=torch.float32, device=device)
+        y = torch.as_tensor(targets_scaled, dtype=torch.float32, device=device)
+        # Clear gradients from the previous mini-batch; PyTorch otherwise adds them up.
+        optimizer.zero_grad(set_to_none=True)
+        if architecture.is_probabilistic:
+            # Gaussian NLL trains both the mean and the learned width.
+            mu, sigma = split_output(model(x), architecture)
+            loss = _gaussian_nll(mu, y, sigma)
+        else:
+            # Mean squared difference between predictions and known targets.
+            loss = nn.functional.mse_loss(model(x), y)
+        # backward() uses automatic differentiation to find each weight's gradient.
+        loss.backward()
+        # step() nudges every weight a little in the direction that lowers the loss.
+        optimizer.step()
+        # The loss is already a mean over rows and targets, so weight it by rows.
+        loss_sum += loss.detach().item() * len(inputs_scaled)
+        row_count += len(inputs_scaled)
+    if row_count == 0:
+        raise ValueError("The training split contains no usable rows.")
+    return loss_sum / row_count
+
+
+class _BestModelTracker:
+    """Remember the checkpoint with the lowest validation score seen so far."""
+
+    def __init__(self, initial_score, best_epoch, checkpoint):
+        self.score = initial_score if initial_score is not None else float("inf")
+        self.epoch = best_epoch
+        self.checkpoint = checkpoint
+
+    @property
+    def has_score(self) -> bool:
+        return self.score < float("inf")
+
+    def offer(self, epoch, score, checkpoint) -> bool:
+        """Keep this epoch if it beats the best score; return True if it did."""
+        if score is not None and score < self.score:
+            self.score, self.epoch, self.checkpoint = score, epoch, checkpoint
+            return True
+        return False
+
+
 def _train_adam(
     source,
     architecture,
@@ -276,61 +422,45 @@ def _train_adam(
     on_epoch,
     input_noise_columns=None,
 ) -> dict:
-    """Train the network using PyTorch's mini-batch Adam optimiser.
+    """Train the network with PyTorch's mini-batch Adam optimiser.
+
+    Each epoch: (1) run every training mini-batch through the network and
+    update the weights, (2) score the network on the validation split,
+    (3) remember the best-scoring weights, (4) optionally stop early when the
+    validation score has not improved for `early_stopping_patience` epochs.
 
     Point networks minimise MSE. Gaussian networks minimise the Gaussian
     negative log-likelihood, and the best epoch is chosen by validation NLL.
+    The returned checkpoint holds the best weights but the full history.
     """
-    if not np.isfinite(learning_rate) or learning_rate <= 0:
-        raise ValueError("Learning rate must be positive and finite.")
-    if early_stopping_patience is not None and preparation.validation_fraction <= 0:
-        raise ValueError("Early stopping requires a non-empty validation split.")
+    _check_adam_settings(learning_rate, early_stopping_patience, preparation)
     torch, nn = _torch()
     target_device = _device(torch, device)
-    member_seed = (
+    seed = (
         preparation.random_seed
         if initialization_seed is None
         else int(initialization_seed)
     )
-    torch.manual_seed(member_seed)
-    probabilistic = architecture.is_probabilistic
-    noise_columns = dict(input_noise_columns or {})
+    # The seed fixes the random starting weights, so runs are repeatable.
+    torch.manual_seed(seed)
     model = build_network(architecture).to(target_device)
-    # Adam is PyTorch weight optimisation; model.parameters() supplies trainable weights and biases.
+    # Adam adjusts every weight and bias returned by model.parameters().
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     signature = _signature(architecture, preparation)
-    history: list[dict] = []
-    first_epoch = 0
-    best_epoch = 0
-    if checkpoint_bytes:
-        state = _read_checkpoint(checkpoint_bytes, torch, target_device, signature)
-        model.load_state_dict(state["model_state"])
-        if state.get("optimizer_name", "adam") == "adam":
-            optimizer.load_state_dict(state["optimizer_state"])
-            history = list(state.get("history", []))
-            first_epoch = int(state["epoch"])
-            best_epoch = int(state.get("best_epoch", first_epoch))
-        else:
-            # Keep trained weights, but initialise fresh Adam state after a switch.
-            history = []
-            first_epoch = 0
-            best_epoch = 0
-            checkpoint_bytes = _pack_checkpoint(
-                torch, model, optimizer, 0, signature, history, "adam"
-            )
-        for parameter_group in optimizer.param_groups:
-            parameter_group["lr"] = learning_rate
-    else:
-        checkpoint_bytes = _pack_checkpoint(
-            torch, model, optimizer, 0, signature, history, "adam"
-        )
+    start = _start_or_resume_adam(
+        checkpoint_bytes,
+        model,
+        optimizer,
+        learning_rate,
+        torch,
+        target_device,
+        signature,
+    )
+    history = start["history"]
 
-    latest = checkpoint_bytes
-    best_checkpoint = checkpoint_bytes
-
-    def validation_score():
-        # Model selection uses NLL for Gaussian networks, MSE for point networks.
-        if not probabilistic:
+    def score_on_validation():
+        """Return (selection score, validation MSE) for the current weights."""
+        if not architecture.is_probabilistic:
             mse = _validation_loss(
                 model, source, preparation, separator, torch, target_device
             )
@@ -340,63 +470,35 @@ def _train_adam(
         )
         return nll, mse
 
-    initial_validation_loss, _ = validation_score()
-    best_validation_loss = (
-        initial_validation_loss if initial_validation_loss is not None else float("inf")
+    best = _BestModelTracker(
+        score_on_validation()[0], start["best_epoch"], start["checkpoint"]
     )
+    latest = start["checkpoint"]
     epochs_without_improvement = 0
     stopped_early = False
-    completed_epoch = first_epoch
-    for epoch in range(first_epoch + 1, first_epoch + epochs + 1):
-        model.train()
-        loss_sum = 0.0
-        row_count = 0
-        # A fresh, reproducible noise stream for every (member seed, epoch) pair.
-        noise_rng = (
-            np.random.default_rng([member_seed, epoch]) if noise_columns else None
-        )
-        for batch in iter_prepared_batches(
+    completed_epoch = start["epoch"]
+    for epoch in range(start["epoch"] + 1, start["epoch"] + epochs + 1):
+        training_loss = _run_one_adam_epoch(
+            model,
+            optimizer,
+            architecture,
             source,
             preparation,
-            split="train",
+            epoch=epoch,
             separator=separator,
-            shuffle_seed=preparation.random_seed + epoch,
-            error_columns=noise_columns or None,
-        ):
-            x_np, y_np = batch[0], batch[1]
-            if not len(x_np):
-                continue
-            if noise_rng is not None:
-                # batch[2] holds 1-sigma input errors already in scaled units.
-                x_np = x_np + noise_rng.standard_normal(x_np.shape) * batch[2]
-            x = torch.as_tensor(x_np, dtype=torch.float32, device=target_device)
-            y = torch.as_tensor(y_np, dtype=torch.float32, device=target_device)
-            # Clear gradients from the previous mini-batch; PyTorch otherwise accumulates them.
-            optimizer.zero_grad(set_to_none=True)
-            if probabilistic:
-                # Gaussian NLL trains both the mean and the learned width.
-                mu, sigma = split_output(model(x), architecture)
-                loss = _gaussian_nll(mu, y, sigma)
-            else:
-                # mse_loss calculates mean squared difference between predictions and known target values.
-                loss = nn.functional.mse_loss(model(x), y)
-            # backward() uses automatic differentiation to calculate how the loss changes with each weight.
-            loss.backward()
-            # step() updates network weights using the gradients calculated by backward().
-            optimizer.step()
-            # PyTorch's mean MSE is already averaged over rows and targets.
-            # Weight by batch rows, then divide by total rows, not rows times targets.
-            loss_sum += loss.detach().item() * len(x_np)
-            row_count += len(x_np)
-        if row_count == 0:
-            raise ValueError("The training split contains no usable rows.")
-        validation_loss, validation_mse = validation_score()
+            torch=torch,
+            nn=nn,
+            device=target_device,
+            noise_columns=dict(input_noise_columns or {}),
+            noise_seed=seed,
+        )
+        validation_loss, validation_mse = score_on_validation()
         record = {
             "epoch": epoch,
-            "training_loss": loss_sum / row_count,
+            "training_loss": training_loss,
             "validation_loss": validation_loss,
         }
-        if probabilistic:
+        if architecture.is_probabilistic:
             record["loss_type"] = "gaussian_nll"
             record["validation_mse"] = validation_mse
         history.append(record)
@@ -404,10 +506,7 @@ def _train_adam(
             torch, model, optimizer, epoch, signature, history, "adam"
         )
         completed_epoch = epoch
-        if validation_loss is not None and validation_loss < best_validation_loss:
-            best_validation_loss = validation_loss
-            best_epoch = epoch
-            best_checkpoint = latest
+        if best.offer(epoch, validation_loss, latest):
             epochs_without_improvement = 0
         elif early_stopping_patience is not None and validation_loss is not None:
             epochs_without_improvement += 1
@@ -423,37 +522,33 @@ def _train_adam(
             stopped_early = True
             break
 
-    # Always retain the lowest-validation-loss checkpoint when validation exists,
-    # even when patience-based early stopping is disabled.
-    selected_source = best_checkpoint if best_validation_loss < float("inf") else latest
-    selected_state = _read_checkpoint(selected_source, torch, target_device, signature)
+    # Return the best-validation weights (or the last ones if there is no
+    # validation split), packed with the complete history of this run.
+    selected_state = _read_checkpoint(
+        best.checkpoint if best.has_score else latest,
+        torch,
+        target_device,
+        signature,
+    )
     model.load_state_dict(selected_state["model_state"])
     if selected_state.get("optimizer_state") is not None:
         optimizer.load_state_dict(selected_state["optimizer_state"])
-    selected_checkpoint = _pack_checkpoint(
-        torch,
-        model,
-        optimizer,
-        completed_epoch,
-        signature,
-        history,
-        "adam",
-        {
-            "best_epoch": best_epoch
-            if best_validation_loss < float("inf")
-            else completed_epoch
-        },
-    )
+    best_epoch = best.epoch if best.has_score else completed_epoch
     return {
-        "checkpoint_bytes": selected_checkpoint,
+        "checkpoint_bytes": _pack_checkpoint(
+            torch,
+            model,
+            optimizer,
+            completed_epoch,
+            signature,
+            history,
+            "adam",
+            {"best_epoch": best_epoch},
+        ),
         "history": pd.DataFrame(history),
         "completed_epoch": completed_epoch,
-        "best_epoch": (
-            best_epoch if best_validation_loss < float("inf") else completed_epoch
-        ),
-        "best_validation_loss": (
-            best_validation_loss if best_validation_loss < float("inf") else None
-        ),
+        "best_epoch": best_epoch,
+        "best_validation_loss": best.score if best.has_score else None,
         "stopped_early": stopped_early,
         "device": str(target_device),
     }
