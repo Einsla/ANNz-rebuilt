@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import os
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -702,10 +703,13 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         if not name.lower().endswith((".csv", ".tsv")):
             fail("Upload a .csv or .tsv file with a header row.")
         folder = ws.folder / "predictions"
-        upload = Path(
-            tempfile.mkstemp(dir=folder, prefix="input_", suffix=Path(name).suffix)[1]
+        handle_number, upload_name = tempfile.mkstemp(
+            dir=folder, prefix="input_", suffix=Path(name).suffix
         )
-        with upload.open("wb") as handle:
+        upload = Path(upload_name)
+        # mkstemp opens the file; write through that handle so Windows can
+        # delete the file afterwards.
+        with os.fdopen(handle_number, "wb") as handle:
             while block := file.file.read(1024 * 1024):
                 handle.write(block)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
