@@ -13,6 +13,9 @@ import pandas as pd
 from .architecture import Architecture
 from .data_preparation import DataPreparation, iter_prepared_batches
 
+# Smallest learned width (in scaled target units) a Gaussian network can output.
+SIGMA_FLOOR = 1e-6
+
 
 def _torch():
     try:
@@ -55,9 +58,33 @@ def build_network(architecture: Architecture):
         # nn.Linear creates a fully connected layer; the activation adds a non-linear transformation.
         layers.extend((nn.Linear(width, next_width), activations[activation_name]()))
         width = next_width
-    layers.append(nn.Linear(width, architecture.n_outputs))
+    # Point networks output one value per target. Gaussian networks output two:
+    # the first block is the mean, the second becomes the learned width.
+    layers.append(nn.Linear(width, architecture.n_network_outputs))
     # Sequential chains the layer objects in order to form the network forward pass.
     return nn.Sequential(*layers)
+
+
+def split_output(raw, architecture: Architecture):
+    """Return (mean, learned sigma) from raw network output, in scaled units.
+
+    For point networks sigma is None. For Gaussian networks softplus keeps the
+    width positive and SIGMA_FLOOR keeps it away from zero.
+    """
+    if not architecture.is_probabilistic:
+        return raw, None
+    _, nn = _torch()
+    n = architecture.n_outputs
+    sigma = nn.functional.softplus(raw[:, n:]) + SIGMA_FLOOR
+    return raw[:, :n], sigma
+
+
+def _gaussian_nll(mu, target, sigma, reduction: str = "mean"):
+    """Gaussian negative log-likelihood without the constant log(2*pi) term."""
+    _, nn = _torch()
+    return nn.functional.gaussian_nll_loss(
+        mu, target, sigma.square(), full=False, eps=SIGMA_FLOOR**2, reduction=reduction
+    )
 
 
 def _signature(architecture: Architecture, preparation: DataPreparation) -> str:
@@ -117,10 +144,13 @@ def _restore_model(blob: bytes, architecture, preparation, torch, device):
     return model, state
 
 
-def _validation_loss(
-    model, source, preparation, separator, torch, device
-) -> float | None:
+def _validation_losses(
+    model, source, preparation, separator, torch, device, architecture=None
+) -> tuple[float | None, float | None]:
+    """Return validation (MSE of the mean, Gaussian NLL or None)."""
+    probabilistic = architecture is not None and architecture.is_probabilistic
     total = 0.0
+    nll_total = 0.0
     rows = 0
     model.eval()
     with torch.no_grad():
@@ -132,9 +162,25 @@ def _validation_loss(
             parameter_dtype = next(model.parameters()).dtype
             x = torch.as_tensor(x_np, dtype=parameter_dtype, device=device)
             y = torch.as_tensor(y_np, dtype=parameter_dtype, device=device)
-            total += torch.square(model(x) - y).sum().item()
+            raw = model(x)
+            if probabilistic:
+                mu, sigma = split_output(raw, architecture)
+                nll_total += _gaussian_nll(mu, y, sigma, reduction="sum").item()
+            else:
+                mu = raw
+            total += torch.square(mu - y).sum().item()
             rows += len(x_np)
-    return total / (rows * len(preparation.target_columns)) if rows else None
+    if not rows:
+        return None, None
+    values = rows * len(preparation.target_columns)
+    return total / values, (nll_total / values if probabilistic else None)
+
+
+def _validation_loss(
+    model, source, preparation, separator, torch, device
+) -> float | None:
+    """Validation MSE for point networks (used by Adam point training and vmmin)."""
+    return _validation_losses(model, source, preparation, separator, torch, device)[0]
 
 
 def train_model(
@@ -151,8 +197,15 @@ def train_model(
     early_stopping_patience: int | None = None,
     initialization_seed: int | None = None,
     on_epoch: Callable[[dict], None] | None = None,
+    input_noise_columns: dict[str, str] | None = None,
 ) -> dict:
-    """Dispatch training to Adam or the legacy ANNzPlus vmmin implementation."""
+    """Dispatch training to Adam or the legacy ANNzPlus vmmin implementation.
+
+    Gaussian (probabilistic) networks and training-input noise are Adam-only.
+    input_noise_columns maps model input names to 1-sigma error columns; when
+    given, Gaussian noise with those widths is added to the training inputs and
+    redrawn every epoch.
+    """
     optimizer_name = str(optimizer_name).strip().lower()
     if optimizer_name not in {"adam", "vmmin"}:
         raise ValueError("Choose either Adam or legacy ANNzPlus vmmin.")
@@ -164,6 +217,20 @@ def train_model(
         raise ValueError("Network targets do not match the prepared data.")
     if early_stopping_patience is not None and early_stopping_patience < 1:
         raise ValueError("Early-stopping patience must be at least one.")
+    input_noise_columns = dict(input_noise_columns or {})
+    unknown_noise = set(input_noise_columns).difference(architecture.input_columns)
+    if unknown_noise:
+        raise ValueError(
+            "Input-noise mappings refer to non-input columns: "
+            + ", ".join(sorted(unknown_noise))
+        )
+    if optimizer_name == "vmmin" and architecture.is_probabilistic:
+        raise ValueError(
+            "Gaussian (mean + learned width) networks are trained with Adam only. "
+            "Choose Adam or a point-output network for legacy vmmin."
+        )
+    if optimizer_name == "vmmin" and input_noise_columns:
+        raise ValueError("Training-input noise is only available with Adam.")
     if optimizer_name == "adam":
         return _train_adam(
             source,
@@ -177,6 +244,7 @@ def train_model(
             early_stopping_patience=early_stopping_patience,
             initialization_seed=initialization_seed,
             on_epoch=on_epoch,
+            input_noise_columns=input_noise_columns,
         )
     elif optimizer_name == "vmmin":
         return _train_vmmin(
@@ -206,19 +274,27 @@ def _train_adam(
     early_stopping_patience,
     initialization_seed,
     on_epoch,
+    input_noise_columns=None,
 ) -> dict:
-    """Train the network using PyTorch's mini-batch Adam optimiser."""
+    """Train the network using PyTorch's mini-batch Adam optimiser.
+
+    Point networks minimise MSE. Gaussian networks minimise the Gaussian
+    negative log-likelihood, and the best epoch is chosen by validation NLL.
+    """
     if not np.isfinite(learning_rate) or learning_rate <= 0:
         raise ValueError("Learning rate must be positive and finite.")
     if early_stopping_patience is not None and preparation.validation_fraction <= 0:
         raise ValueError("Early stopping requires a non-empty validation split.")
     torch, nn = _torch()
     target_device = _device(torch, device)
-    torch.manual_seed(
+    member_seed = (
         preparation.random_seed
         if initialization_seed is None
         else int(initialization_seed)
     )
+    torch.manual_seed(member_seed)
+    probabilistic = architecture.is_probabilistic
+    noise_columns = dict(input_noise_columns or {})
     model = build_network(architecture).to(target_device)
     # Adam is PyTorch weight optimisation; model.parameters() supplies trainable weights and biases.
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
@@ -251,9 +327,15 @@ def _train_adam(
 
     latest = checkpoint_bytes
     best_checkpoint = checkpoint_bytes
-    initial_validation_loss = _validation_loss(
-        model, source, preparation, separator, torch, target_device
-    )
+
+    def validation_score():
+        # Model selection uses NLL for Gaussian networks, MSE for point networks.
+        mse, nll = _validation_losses(
+            model, source, preparation, separator, torch, target_device, architecture
+        )
+        return (nll if probabilistic else mse), mse
+
+    initial_validation_loss, _ = validation_score()
     best_validation_loss = (
         initial_validation_loss if initial_validation_loss is not None else float("inf")
     )
@@ -264,21 +346,35 @@ def _train_adam(
         model.train()
         loss_sum = 0.0
         row_count = 0
-        for x_np, y_np in iter_prepared_batches(
+        # A fresh, reproducible noise stream for every (member seed, epoch) pair.
+        noise_rng = (
+            np.random.default_rng([member_seed, epoch]) if noise_columns else None
+        )
+        for batch in iter_prepared_batches(
             source,
             preparation,
             split="train",
             separator=separator,
             shuffle_seed=preparation.random_seed + epoch,
+            error_columns=noise_columns or None,
         ):
+            x_np, y_np = batch[0], batch[1]
             if not len(x_np):
                 continue
+            if noise_rng is not None:
+                # batch[2] holds 1-sigma input errors already in scaled units.
+                x_np = x_np + noise_rng.standard_normal(x_np.shape) * batch[2]
             x = torch.as_tensor(x_np, dtype=torch.float32, device=target_device)
             y = torch.as_tensor(y_np, dtype=torch.float32, device=target_device)
             # Clear gradients from the previous mini-batch; PyTorch otherwise accumulates them.
             optimizer.zero_grad(set_to_none=True)
-            # mse_loss calculates mean squared difference between predictions and known target values.
-            loss = nn.functional.mse_loss(model(x), y)
+            if probabilistic:
+                # Gaussian NLL trains both the mean and the learned width.
+                mu, sigma = split_output(model(x), architecture)
+                loss = _gaussian_nll(mu, y, sigma)
+            else:
+                # mse_loss calculates mean squared difference between predictions and known target values.
+                loss = nn.functional.mse_loss(model(x), y)
             # backward() uses automatic differentiation to calculate how the loss changes with each weight.
             loss.backward()
             # step() updates network weights using the gradients calculated by backward().
@@ -289,14 +385,15 @@ def _train_adam(
             row_count += len(x_np)
         if row_count == 0:
             raise ValueError("The training split contains no usable rows.")
-        validation_loss = _validation_loss(
-            model, source, preparation, separator, torch, target_device
-        )
+        validation_loss, validation_mse = validation_score()
         record = {
             "epoch": epoch,
             "training_loss": loss_sum / row_count,
             "validation_loss": validation_loss,
         }
+        if probabilistic:
+            record["loss_type"] = "gaussian_nll"
+            record["validation_mse"] = validation_mse
         history.append(record)
         latest = _pack_checkpoint(
             torch, model, optimizer, epoch, signature, history, "adam"
@@ -413,7 +510,8 @@ def evaluate_model(
             if not len(x_np):
                 continue
             x = torch.as_tensor(x_np, dtype=torch.float32, device=target_device)
-            predicted = model(x).cpu().numpy().astype(np.float64) * scale + mean
+            mu, _ = split_output(model(x), architecture)
+            predicted = mu.cpu().numpy().astype(np.float64) * scale + mean
             actual = np.asarray(y_scaled, dtype=np.float64) * scale + mean
             error = predicted - actual
             count += len(actual)
@@ -512,7 +610,7 @@ def predict_single(
                 .detach()
                 .requires_grad_(True)
             )
-            output = model(x)
+            output, _ = split_output(model(x), architecture)
             gradients = []
             for target_index in range(architecture.n_outputs):
                 # autograd.grad calculates derivatives of the output with respect to each input feature.
@@ -531,10 +629,13 @@ def predict_single(
             )
         else:
             with torch.no_grad():
-                output = model(
-                    torch.as_tensor(
-                        normalized, dtype=torch.float32, device=target_device
-                    )
+                output, _ = split_output(
+                    model(
+                        torch.as_tensor(
+                            normalized, dtype=torch.float32, device=target_device
+                        )
+                    ),
+                    architecture,
                 )
             propagated.append(np.zeros((stop - start, architecture.n_outputs)))
         predictions.append(output.detach().cpu().numpy().astype(np.float64))

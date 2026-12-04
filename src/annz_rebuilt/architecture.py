@@ -20,6 +20,10 @@ SUPPORTED_ACTIVATIONS = {
     "silu",
 }
 
+# "point": one value per target trained with MSE (legacy behaviour).
+# "gaussian": a mean and a learned width per target trained with Gaussian NLL.
+OUTPUT_MODES = ("point", "gaussian")
+
 
 @dataclass(frozen=True)
 class NetworkStructure:
@@ -55,7 +59,9 @@ class NetworkStructure:
             "hidden_layers": list(self.hidden_layers),
         }
 
-    def with_activations(self, activations: Sequence[str]) -> "Architecture":
+    def with_activations(
+        self, activations: Sequence[str], output_mode: str = "point"
+    ) -> "Architecture":
         """Create a trainable architecture after activation choices are known."""
         names = tuple(str(name).strip().lower() for name in activations)
         if not names:
@@ -66,6 +72,7 @@ class NetworkStructure:
             self.hidden_layers,
             names[0],
             names,
+            output_mode,
         )
 
 
@@ -78,6 +85,7 @@ class Architecture:
     hidden_layers: tuple[int, ...]
     activation: str = "leaky_relu"
     hidden_activations: tuple[str, ...] | None = None
+    output_mode: str = "point"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "input_columns", tuple(self.input_columns))
@@ -90,6 +98,9 @@ class Architecture:
         else:
             activations = tuple(str(name).strip().lower() for name in activations)
         object.__setattr__(self, "hidden_activations", activations)
+        object.__setattr__(
+            self, "output_mode", str(self.output_mode or "point").strip().lower()
+        )
         self.validate()
 
     @property
@@ -105,6 +116,16 @@ class Architecture:
     def n_outputs(self) -> int:
         return len(self.target_columns)
 
+    @property
+    def is_probabilistic(self) -> bool:
+        """True when the network predicts a mean and a learned width per target."""
+        return self.output_mode == "gaussian"
+
+    @property
+    def n_network_outputs(self) -> int:
+        """Width of the final linear layer (two values per target if Gaussian)."""
+        return self.n_outputs * (2 if self.is_probabilistic else 1)
+
     def validate(self) -> None:
         if not self.input_columns:
             raise ValueError("Select at least one input variable.")
@@ -114,6 +135,8 @@ class Architecture:
             raise ValueError(
                 "Provide at least one hidden layer with one or more neurons."
             )
+        if self.output_mode not in OUTPUT_MODES:
+            raise ValueError(f"Unsupported output mode: {self.output_mode}")
         if self.activation not in SUPPORTED_ACTIVATIONS:
             raise ValueError(f"Unsupported activation: {self.activation}")
         if len(self.effective_activations) != len(self.hidden_layers):
@@ -188,7 +211,24 @@ class Architecture:
             and self.effective_activations[0] != self.activation
         ):
             config["hidden_activations"] = list(self.effective_activations)
+        # Only written for probabilistic networks so that existing point-network
+        # configs, checkpoint signatures and bundles stay byte-for-byte unchanged.
+        if self.output_mode != "point":
+            config["output_mode"] = self.output_mode
         return config
+
+    @classmethod
+    def from_config_dict(cls, config: dict[str, Any]) -> "Architecture":
+        """Rebuild an architecture saved by to_config_dict (old or new format)."""
+        hidden_activations = config.get("hidden_activations")
+        return cls(
+            tuple(config["input_columns"]),
+            tuple(config["target_columns"]),
+            tuple(int(size) for size in config["hidden_layers"]),
+            config.get("activation", "leaky_relu"),
+            tuple(hidden_activations) if hidden_activations else None,
+            config.get("output_mode", "point"),
+        )
 
     def to_export_config_dict(self) -> dict[str, Any]:
         """Return a self-describing export with one activation per hidden layer.
@@ -216,6 +256,7 @@ def architecture_from_selections(
     hidden_layers: Sequence[int],
     activation: str = "leaky_relu",
     hidden_activations: Sequence[str] | None = None,
+    output_mode: str = "point",
 ) -> Architecture:
     """Create a validated architecture from UI selections."""
     return Architecture(
@@ -224,4 +265,5 @@ def architecture_from_selections(
         tuple(int(size) for size in hidden_layers),
         activation,
         tuple(hidden_activations) if hidden_activations is not None else None,
+        output_mode,
     )
