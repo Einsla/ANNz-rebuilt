@@ -1,4 +1,14 @@
-"""Committee training and ANNzPlus-compatible uncertainty propagation."""
+"""Committee training and uncertainty propagation.
+
+Two committee types are available:
+
+* ``legacy``: point-output members combined with the ANNzPlus C++ rules
+  (sample-variance committee scatter, averaged-Jacobian error propagation).
+* ``modern``: a deep ensemble of Gaussian (mean + learned width) members.
+  prediction = mean of member mu, sigma_model = std of member mu,
+  sigma_learned = sqrt(mean of member sigma^2), and sigma_input from either
+  the averaged Jacobian or Monte Carlo perturbation of the inputs.
+"""
 
 from __future__ import annotations
 
@@ -13,9 +23,21 @@ import pandas as pd
 
 from .architecture import Architecture
 from .data_preparation import DataPreparation, iter_prepared_batches
-from .neural_network import _device, _restore_model, _torch, train_model
+from .neural_network import (
+    _device,
+    _restore_model,
+    _torch,
+    split_output,
+    train_model,
+)
 
-COMMITTEE_FORMAT_VERSION = 1
+# Version 2 adds committee_type/output_mode metadata; version 1 is legacy-only.
+COMMITTEE_FORMAT_VERSION = 2
+SUPPORTED_COMMITTEE_FORMAT_VERSIONS = {1, COMMITTEE_FORMAT_VERSION}
+COMMITTEE_TYPES = ("legacy", "modern")
+SIGMA_INPUT_METHODS = ("jacobian", "monte_carlo")
+# Upper bound on perturbed rows (rows x draws) sent through a member at once.
+MONTE_CARLO_BLOCK_ELEMENTS = 65_536
 
 
 def _pack_committee(member_checkpoints: list[bytes], metadata: dict) -> bytes:
@@ -38,7 +60,10 @@ def unpack_committee(blob: bytes) -> tuple[list[bytes], dict]:
     try:
         with zipfile.ZipFile(io.BytesIO(blob), "r") as archive:
             manifest = json.loads(archive.read("committee.json"))
-            if manifest.get("format_version") != COMMITTEE_FORMAT_VERSION:
+            if (
+                manifest.get("format_version")
+                not in SUPPORTED_COMMITTEE_FORMAT_VERSIONS
+            ):
                 raise ValueError("Unsupported committee checkpoint format.")
             count = int(manifest["member_count"])
             if count < 1 or count > 100:
@@ -46,7 +71,11 @@ def unpack_committee(blob: bytes) -> tuple[list[bytes], dict]:
             members = [archive.read(f"members/{i:03d}.pt") for i in range(count)]
             if any(not member for member in members):
                 raise ValueError("A committee member checkpoint is empty.")
-            return members, dict(manifest.get("metadata") or {})
+            metadata = dict(manifest.get("metadata") or {})
+            # Format-1 committees predate modern committees.
+            metadata.setdefault("committee_type", "legacy")
+            metadata.setdefault("output_mode", "point")
+            return members, metadata
     except (zipfile.BadZipFile, KeyError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError(
             "The selected checkpoint is not a valid committee model."
@@ -68,10 +97,36 @@ def train_committee(
     base_seed: int | None = None,
     on_member: Callable[[dict], None] | None = None,
     on_epoch: Callable[[dict], None] | None = None,
+    committee_type: str = "legacy",
+    input_noise_columns: dict[str, str] | None = None,
 ) -> dict:
-    """Train independent members against the same fixed data splits."""
+    """Train independent members against the same fixed data splits.
+
+    A modern committee needs a Gaussian-output architecture and Adam. It can
+    optionally add input noise drawn from mapped 1-sigma error columns; each
+    member redraws that noise every epoch from its own seed.
+    """
     if not 1 <= committee_size <= 100:
         raise ValueError("Committee size must be between 1 and 100.")
+    committee_type = str(committee_type).strip().lower()
+    if committee_type not in COMMITTEE_TYPES:
+        raise ValueError("Committee type must be 'legacy' or 'modern'.")
+    noise_columns = dict(input_noise_columns or {})
+    if committee_type == "modern":
+        if not architecture.is_probabilistic:
+            raise ValueError(
+                "A modern committee needs Gaussian (mean + learned width) members."
+            )
+        if str(optimizer_name).strip().lower() != "adam":
+            raise ValueError("A modern committee is trained with Adam only.")
+    else:
+        if architecture.is_probabilistic:
+            raise ValueError(
+                "The legacy committee uses point-output members. Choose the modern "
+                "committee for Gaussian members."
+            )
+        if noise_columns:
+            raise ValueError("Training-input noise is only used by modern committees.")
     seed = preparation.random_seed if base_seed is None else int(base_seed)
     checkpoints: list[bytes] = []
     histories: list[pd.DataFrame] = []
@@ -95,6 +150,7 @@ def train_committee(
             early_stopping_patience=early_stopping_patience,
             initialization_seed=member_seed,
             on_epoch=member_epoch,
+            input_noise_columns=noise_columns or None,
         )
         checkpoints.append(result["checkpoint_bytes"])
         history = result["history"].copy()
@@ -119,6 +175,9 @@ def train_committee(
             "base_seed": seed,
             "optimizer": optimizer_name,
             "members": member_summaries,
+            "committee_type": committee_type,
+            "output_mode": architecture.output_mode,
+            "input_noise_columns": noise_columns,
         },
     )
     return {
@@ -166,7 +225,11 @@ def predict_committee(
                 "Input measurement errors must be finite and non-negative."
             )
 
-    members, _ = unpack_committee(checkpoint_bytes)
+    members, metadata = unpack_committee(checkpoint_bytes)
+    if metadata.get("committee_type") == "modern":
+        raise ValueError(
+            "This is a modern committee; use predict_modern_committee instead."
+        )
     torch, _ = _torch()
     target_device = _device(torch, device)
     x_mean = np.asarray(preparation.input_mean, dtype=np.float64)
@@ -398,3 +461,519 @@ def evaluate_committee(
             for i, name in enumerate(architecture.target_columns)
         ]
     )
+
+
+# ---------------------------------------------------------------------------
+# Modern committee (deep ensemble of Gaussian members)
+# ---------------------------------------------------------------------------
+
+
+def combine_modern_committee(
+    member_mu: np.ndarray, member_sigma: np.ndarray
+) -> dict[str, np.ndarray]:
+    """Combine Gaussian members; arrays have shape (members, rows, targets).
+
+    prediction    = mean of member mu
+    sigma_model   = standard deviation of member mu (population, ddof=0):
+                    the committee disagreement
+    sigma_learned = sqrt(mean of member sigma^2): the average learned width
+    """
+    mu = np.asarray(member_mu, dtype=np.float64)
+    sigma = np.asarray(member_sigma, dtype=np.float64)
+    if mu.ndim != 3 or mu.shape != sigma.shape or mu.shape[0] < 1:
+        raise ValueError(
+            "Member means and widths must share the shape (members, rows, targets)."
+        )
+    if not (np.isfinite(mu).all() and np.isfinite(sigma).all()) or np.any(sigma < 0):
+        raise ValueError("Member means must be finite and widths finite and >= 0.")
+    return {
+        "prediction": mu.mean(axis=0),
+        "sigma_model": mu.std(axis=0, ddof=0),
+        "sigma_learned": np.sqrt(np.mean(np.square(sigma), axis=0)),
+    }
+
+
+def total_uncertainty(
+    sigma_input: np.ndarray,
+    sigma_model: np.ndarray,
+    sigma_learned: np.ndarray,
+    *,
+    include_sigma_input: bool = True,
+) -> np.ndarray:
+    """sigma_total = sqrt(sigma_input^2 + sigma_model^2 + sigma_learned^2).
+
+    With include_sigma_input=False the input term is left out, because a
+    network trained with input noise already absorbs part of that scatter in
+    sigma_learned.
+    """
+    variance = np.square(sigma_model) + np.square(sigma_learned)
+    if include_sigma_input:
+        variance = variance + np.square(sigma_input)
+    return np.sqrt(variance)
+
+
+def _validated_inputs(
+    inputs: np.ndarray, input_errors: np.ndarray | None, architecture: Architecture
+) -> tuple[np.ndarray, np.ndarray]:
+    values = np.asarray(inputs, dtype=np.float64)
+    if values.ndim != 2 or values.shape[1] != architecture.n_inputs:
+        raise ValueError("Input matrix shape does not match the saved architecture.")
+    if not np.isfinite(values).all():
+        raise ValueError("Prediction inputs must be finite.")
+    if input_errors is None:
+        return values, np.zeros_like(values)
+    errors = np.asarray(input_errors, dtype=np.float64)
+    if errors.shape != values.shape:
+        raise ValueError("Input-error matrix must have the same shape as inputs.")
+    if not np.isfinite(errors).all() or np.any(errors < 0):
+        raise ValueError("Input measurement errors must be finite and non-negative.")
+    return values, errors
+
+
+def _load_modern_members(checkpoint_bytes, architecture, preparation, torch, device):
+    members, metadata = unpack_committee(checkpoint_bytes)
+    if metadata.get("committee_type") != "modern":
+        raise ValueError("This checkpoint is not a modern committee.")
+    if not architecture.is_probabilistic:
+        raise ValueError("A modern committee needs a Gaussian-output architecture.")
+    return [
+        _restore_model(member, architecture, preparation, torch, device)[0]
+        for member in members
+    ]
+
+
+def _check_uncertainty_options(sigma_input_method: str, mc_draws: int) -> str:
+    method = str(sigma_input_method).strip().lower()
+    if method not in SIGMA_INPUT_METHODS:
+        raise ValueError("sigma_input method must be 'jacobian' or 'monte_carlo'.")
+    if method == "monte_carlo" and not 2 <= int(mc_draws) <= 100_000:
+        raise ValueError("Monte Carlo draws must be between 2 and 100000.")
+    return method
+
+
+def _monte_carlo_sigma_input(
+    models, architecture, values, errors, scales, draws, rng, torch, device
+) -> np.ndarray:
+    """Spread of the committee-mean prediction over K perturbed input draws.
+
+    Each object is copied K times, every input is perturbed by N(0, error),
+    all copies go through every member in one vectorised pass, and the sample
+    standard deviation over the K committee predictions is sigma_input.
+    """
+    x_mean, x_scale, y_mean, y_scale = scales
+    rows, n_inputs = values.shape
+    n_outputs = architecture.n_outputs
+    block = max(1, MONTE_CARLO_BLOCK_ELEMENTS // draws)
+    result = np.empty((rows, n_outputs))
+    for start in range(0, rows, block):
+        stop = min(start + block, rows)
+        count = stop - start
+        noise = rng.standard_normal((count, draws, n_inputs)) * errors[start:stop, None]
+        perturbed = (values[start:stop, None, :] + noise - x_mean) / x_scale
+        x = torch.as_tensor(
+            perturbed.reshape(count * draws, n_inputs),
+            dtype=torch.float32,
+            device=device,
+        )
+        committee_sum = np.zeros((count, draws, n_outputs))
+        with torch.no_grad():
+            for model in models:
+                mu, _ = split_output(model(x), architecture)
+                committee_sum += (
+                    mu.cpu().numpy().astype(np.float64).reshape(count, draws, -1)
+                )
+        committee_mean = committee_sum / len(models) * y_scale + y_mean
+        result[start:stop] = committee_mean.std(axis=1, ddof=1)
+    return result
+
+
+def _predict_modern(
+    models,
+    architecture,
+    preparation,
+    values,
+    errors,
+    *,
+    sigma_input_method,
+    mc_draws,
+    include_sigma_input,
+    rng,
+    torch,
+    device,
+) -> dict[str, np.ndarray]:
+    x_mean = np.asarray(preparation.input_mean, dtype=np.float64)
+    x_scale = np.asarray(preparation.input_scale, dtype=np.float64)
+    y_mean = np.asarray(preparation.target_mean, dtype=np.float64)
+    y_scale = np.asarray(preparation.target_scale, dtype=np.float64)
+    rows = len(values)
+    n_outputs = architecture.n_outputs
+    has_errors = bool(np.any(errors > 0))
+    use_jacobian = has_errors and sigma_input_method == "jacobian"
+    member_mu = np.empty((len(models), rows, n_outputs))
+    member_sigma = np.empty_like(member_mu)
+    jacobian_sum = (
+        np.zeros((rows, n_outputs, architecture.n_inputs)) if use_jacobian else None
+    )
+    normalized = (values - x_mean) / x_scale
+    for index, model in enumerate(models):
+        for start in range(0, rows, preparation.batch_size):
+            stop = min(start + preparation.batch_size, rows)
+            x = torch.as_tensor(
+                normalized[start:stop], dtype=torch.float32, device=device
+            )
+            if use_jacobian:
+                x = x.detach().requires_grad_(True)
+                mu, sigma = split_output(model(x), architecture)
+            else:
+                with torch.no_grad():
+                    mu, sigma = split_output(model(x), architecture)
+            member_mu[index, start:stop] = (
+                mu.detach().cpu().numpy().astype(np.float64) * y_scale + y_mean
+            )
+            member_sigma[index, start:stop] = (
+                sigma.detach().cpu().numpy().astype(np.float64) * y_scale
+            )
+            if use_jacobian:
+                gradients = []
+                for target_index in range(n_outputs):
+                    # Derivative of the member mean with respect to each input.
+                    gradient = torch.autograd.grad(
+                        mu[:, target_index].sum(),
+                        x,
+                        retain_graph=target_index < n_outputs - 1,
+                    )[0]
+                    gradients.append(gradient.detach().cpu().numpy())
+                jacobian = np.stack(gradients, axis=1).astype(np.float64)
+                # Convert from scaled to original input/output units.
+                jacobian *= y_scale[None, :, None] / x_scale[None, None, :]
+                jacobian_sum[start:stop] += jacobian
+
+    combined = combine_modern_committee(member_mu, member_sigma)
+    sigma_input = np.zeros((rows, n_outputs))
+    if use_jacobian:
+        # As in the legacy committee, member Jacobians are averaged first and
+        # independent input errors are then added in quadrature.
+        mean_jacobian = jacobian_sum / len(models)
+        sigma_input = np.sqrt(
+            np.sum(np.square(mean_jacobian * errors[:, None, :]), axis=2)
+        )
+    elif has_errors:
+        sigma_input = _monte_carlo_sigma_input(
+            models,
+            architecture,
+            values,
+            errors,
+            (x_mean, x_scale, y_mean, y_scale),
+            int(mc_draws),
+            rng,
+            torch,
+            device,
+        )
+    sigma_total = total_uncertainty(
+        sigma_input,
+        combined["sigma_model"],
+        combined["sigma_learned"],
+        include_sigma_input=include_sigma_input,
+    )
+    prediction = combined["prediction"]
+    return {
+        "prediction": prediction,
+        "sigma_input": sigma_input,
+        "sigma_model": combined["sigma_model"],
+        "sigma_learned": combined["sigma_learned"],
+        "sigma_total": sigma_total,
+        "lower_68": prediction - sigma_total,
+        "upper_68": prediction + sigma_total,
+    }
+
+
+def predict_modern_committee(
+    inputs: np.ndarray,
+    architecture: Architecture,
+    preparation: DataPreparation,
+    checkpoint_bytes: bytes,
+    *,
+    input_errors: np.ndarray | None = None,
+    sigma_input_method: str = "jacobian",
+    mc_draws: int = 100,
+    include_sigma_input: bool = True,
+    random_seed=None,
+    device: str = "auto",
+) -> dict[str, np.ndarray]:
+    """Predict with a modern committee and return all uncertainty components.
+
+    Inputs and input errors use the original column units. Returned arrays
+    (rows, targets): prediction, sigma_input, sigma_model, sigma_learned,
+    sigma_total, lower_68 and upper_68. random_seed makes Monte Carlo draws
+    reproducible; it defaults to the data-preparation seed.
+    """
+    values, errors = _validated_inputs(inputs, input_errors, architecture)
+    if not len(values):
+        raise ValueError("At least one prediction input row is required.")
+    method = _check_uncertainty_options(sigma_input_method, mc_draws)
+    torch, _ = _torch()
+    target_device = _device(torch, device)
+    models = _load_modern_members(
+        checkpoint_bytes, architecture, preparation, torch, target_device
+    )
+    rng = np.random.default_rng(
+        preparation.random_seed if random_seed is None else random_seed
+    )
+    return _predict_modern(
+        models,
+        architecture,
+        preparation,
+        values,
+        errors,
+        sigma_input_method=method,
+        mc_draws=mc_draws,
+        include_sigma_input=include_sigma_input,
+        rng=rng,
+        torch=torch,
+        device=target_device,
+    )
+
+
+MODERN_OUTPUT_SUFFIXES = (
+    "prediction",
+    "sigma_input",
+    "sigma_model",
+    "sigma_learned",
+    "sigma_total",
+    "lower_68",
+    "upper_68",
+)
+
+
+def write_modern_predictions_csv(
+    source: str | Path | BinaryIO,
+    output_path: str | Path,
+    architecture: Architecture,
+    preparation: DataPreparation,
+    checkpoint_bytes: bytes,
+    *,
+    error_columns: dict[str, str] | None = None,
+    sigma_input_method: str = "jacobian",
+    mc_draws: int = 100,
+    include_sigma_input: bool = True,
+    random_seed=None,
+    separator: str = ",",
+    device: str = "auto",
+) -> dict[str, int | str]:
+    """Write modern-committee predictions and uncertainties in chunks.
+
+    Columns: source_row, then for each target <target>_prediction,
+    _sigma_input, _sigma_model, _sigma_learned, _sigma_total, _lower_68 and
+    _upper_68. Rows with invalid inputs or invalid mapped errors are skipped.
+    """
+    method = _check_uncertainty_options(sigma_input_method, mc_draws)
+    error_columns = dict(error_columns or {})
+    unknown_inputs = set(error_columns).difference(architecture.input_columns)
+    if unknown_inputs:
+        raise ValueError(
+            "Error mappings refer to non-input columns: "
+            + ", ".join(sorted(unknown_inputs))
+        )
+    torch, _ = _torch()
+    target_device = _device(torch, device)
+    models = _load_modern_members(
+        checkpoint_bytes, architecture, preparation, torch, target_device
+    )
+    base_seed = preparation.random_seed if random_seed is None else int(random_seed)
+    if hasattr(source, "seek"):
+        source.seek(0)
+    reader = pd.read_csv(source, sep=separator, chunksize=preparation.rows_per_batch)
+    output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    written = skipped = offset = 0
+    header = True
+    try:
+        with output.open("w", encoding="utf-8", newline="") as handle:
+            for chunk_index, chunk in enumerate(reader):
+                chunk.columns = [str(c).lstrip("#").strip() for c in chunk.columns]
+                if len(set(chunk.columns)) != len(chunk.columns):
+                    raise ValueError(
+                        "Prediction column names must be unique after removing a leading #."
+                    )
+                needed = list(architecture.input_columns) + list(error_columns.values())
+                missing = [name for name in needed if name not in chunk.columns]
+                if missing:
+                    raise ValueError(
+                        "Missing input/error columns: " + ", ".join(missing)
+                    )
+                x = (
+                    chunk.loc[:, list(architecture.input_columns)]
+                    .apply(pd.to_numeric, errors="coerce")
+                    .to_numpy(dtype=np.float64, na_value=np.nan)
+                )
+                valid = np.isfinite(x).all(axis=1)
+                errors = np.zeros_like(x)
+                for index, name in enumerate(architecture.input_columns):
+                    error_name = error_columns.get(name)
+                    if error_name:
+                        column = pd.to_numeric(
+                            chunk[error_name], errors="coerce"
+                        ).to_numpy(dtype=np.float64)
+                        valid &= np.isfinite(column) & (column >= 0)
+                        errors[:, index] = np.where(np.isfinite(column), column, 0.0)
+                row_numbers = np.arange(offset + 1, offset + len(chunk) + 1)[valid]
+                offset += len(chunk)
+                if not len(row_numbers):
+                    skipped += len(chunk)
+                    continue
+                result = _predict_modern(
+                    models,
+                    architecture,
+                    preparation,
+                    x[valid],
+                    errors[valid],
+                    sigma_input_method=method,
+                    mc_draws=mc_draws,
+                    include_sigma_input=include_sigma_input,
+                    # One reproducible random stream per chunk.
+                    rng=np.random.default_rng([base_seed, chunk_index]),
+                    torch=torch,
+                    device=target_device,
+                )
+                frame = pd.DataFrame({"source_row": row_numbers})
+                for target_index, target in enumerate(architecture.target_columns):
+                    for suffix in MODERN_OUTPUT_SUFFIXES:
+                        frame[f"{target}_{suffix}"] = result[suffix][:, target_index]
+                frame.to_csv(handle, index=False, header=header, lineterminator="\n")
+                header = False
+                written += len(frame)
+                skipped += len(chunk) - len(frame)
+    finally:
+        reader.close()
+    if not written:
+        raise ValueError(
+            "The prediction catalogue has no rows with valid inputs and errors."
+        )
+    return {
+        "path": str(output.resolve()),
+        "predicted_rows": written,
+        "skipped_rows": skipped,
+    }
+
+
+def evaluate_modern_committee(
+    source: str | Path | BinaryIO,
+    architecture: Architecture,
+    preparation: DataPreparation,
+    checkpoint_bytes: bytes,
+    *,
+    split: str = "test",
+    error_columns: dict[str, str] | None = None,
+    sigma_input_method: str = "jacobian",
+    mc_draws: int = 100,
+    include_sigma_input: bool = True,
+    random_seed=None,
+    separator: str = ",",
+    device: str = "auto",
+) -> pd.DataFrame:
+    """Evaluate a modern committee, including the 68% coverage check.
+
+    coverage_68 is the fraction of objects whose true value lies within
+    prediction +/- sigma_total; it should be close to 0.68 when the
+    uncertainties are well sized. sigma_input needs mapped error columns in
+    the evaluated catalogue; without them it is zero.
+    """
+    if split not in {"train", "validation", "test"}:
+        raise ValueError("Choose train, validation, or test.")
+    method = _check_uncertainty_options(sigma_input_method, mc_draws)
+    error_columns = dict(error_columns or {})
+    torch, _ = _torch()
+    target_device = _device(torch, device)
+    models = _load_modern_members(
+        checkpoint_bytes, architecture, preparation, torch, target_device
+    )
+    base_seed = preparation.random_seed if random_seed is None else int(random_seed)
+    x_mean = np.asarray(preparation.input_mean, dtype=np.float64)
+    x_scale = np.asarray(preparation.input_scale, dtype=np.float64)
+    y_mean = np.asarray(preparation.target_mean, dtype=np.float64)
+    y_scale = np.asarray(preparation.target_scale, dtype=np.float64)
+    n_outputs = architecture.n_outputs
+    count = 0
+    sums = {
+        name: np.zeros(n_outputs)
+        for name in (
+            "y",
+            "y2",
+            "abs",
+            "sqerr",
+            "covered",
+            "sigma_input",
+            "sigma_model",
+            "sigma_learned",
+            "sigma_total",
+        )
+    }
+    for batch_index, batch in enumerate(
+        iter_prepared_batches(
+            source,
+            preparation,
+            split=split,
+            separator=separator,
+            shuffle_seed=None,
+            error_columns=error_columns or None,
+        )
+    ):
+        if not len(batch[0]):
+            continue
+        x_raw = batch[0] * x_scale + x_mean
+        actual = batch[1] * y_scale + y_mean
+        errors = batch[2] * x_scale if error_columns else np.zeros_like(x_raw)
+        result = _predict_modern(
+            models,
+            architecture,
+            preparation,
+            x_raw,
+            errors,
+            sigma_input_method=method,
+            mc_draws=mc_draws,
+            include_sigma_input=include_sigma_input,
+            rng=np.random.default_rng([base_seed, batch_index]),
+            torch=torch,
+            device=target_device,
+        )
+        error = result["prediction"] - actual
+        count += len(actual)
+        sums["y"] += actual.sum(axis=0)
+        sums["y2"] += np.square(actual).sum(axis=0)
+        sums["abs"] += np.abs(error).sum(axis=0)
+        sums["sqerr"] += np.square(error).sum(axis=0)
+        sums["covered"] += (np.abs(error) <= result["sigma_total"]).sum(axis=0)
+        for name in ("sigma_input", "sigma_model", "sigma_learned", "sigma_total"):
+            sums[name] += result[name].sum(axis=0)
+    if not count:
+        raise ValueError(f"The {split} split has no rows to evaluate.")
+    total = np.maximum(sums["y2"] - np.square(sums["y"]) / count, 0.0)
+    q2_total = np.maximum(
+        sums["y2"] - 2.0 * y_mean * sums["y"] + count * np.square(y_mean), 0.0
+    )
+    rows = []
+    for i, name in enumerate(architecture.target_columns):
+        rows.append(
+            {
+                "target": name,
+                "rows": count,
+                "MAE": sums["abs"][i] / count,
+                "RMSE": float(np.sqrt(sums["sqerr"][i] / count)),
+                "R2": 1.0 - sums["sqerr"][i] / total[i]
+                if total[i] > 0
+                else float("nan"),
+                "Q2": 1.0 - sums["sqerr"][i] / q2_total[i]
+                if q2_total[i] > 0
+                else float("nan"),
+                "mean_sigma_input": sums["sigma_input"][i] / count,
+                "mean_sigma_model": sums["sigma_model"][i] / count,
+                "mean_sigma_learned": sums["sigma_learned"][i] / count,
+                "mean_sigma_total": sums["sigma_total"][i] / count,
+                "coverage_68": sums["covered"][i] / count,
+                "sigma_input_method": method
+                if error_columns
+                else "none (no errors mapped)",
+                "sigma_input_in_total": bool(include_sigma_input),
+            }
+        )
+    return pd.DataFrame(rows)
