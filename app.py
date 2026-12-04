@@ -34,6 +34,10 @@ from annz_rebuilt.neural_network import (  # noqa: E402
     train_model,
     write_predictions_csv,
 )
+from annz_rebuilt.optimisation import (  # noqa: E402
+    MAX_SEARCH_CANDIDATES,
+    run_activation_search,
+)
 from annz_rebuilt.project import create_project_zip, open_project_zip  # noqa: E402
 
 # Streamlit configures the browser page before the app creates its widgets.
@@ -723,9 +727,9 @@ if architecture is not None and preparation is not None:
             f"Planned search: {search_summary} = {candidate_count} candidates. "
             f"Architecture fixed at {list(architecture.hidden_layers)}."
         )
-        if candidate_count > 24:
+        if candidate_count > MAX_SEARCH_CANDIDATES:
             st.warning(
-                "Please reduce the activation selections or learning rates to 24 candidates or fewer."
+                f"Please reduce the activation selections or learning rates to {MAX_SEARCH_CANDIDATES} candidates or fewer."
             )
         if st.button(
             "Run optimisation",
@@ -733,134 +737,60 @@ if architecture is not None and preparation is not None:
             disabled=(
                 not valid_activation_choices
                 or not search_learning_rates
-                or candidate_count > 24
+                or candidate_count > MAX_SEARCH_CANDIDATES
                 or preparation.validation_fraction <= 0
                 or st.session_state.get("model_bundle_loaded", False)
             ),
         ):
-            candidates = [
-                (activation_combo, float(rate))
-                for activation_combo in activation_combinations
-                for rate in search_learning_rates
-            ]
             search_progress = st.progress(0.0)
             search_status = st.empty()
-            candidate_rows = []
-            best_result = None
-            best_score = float("inf")
             try:
-                for candidate_index, (activation_combo, rate) in enumerate(candidates):
-                    candidate_architecture = network_structure.with_activations(
-                        activation_combo
-                    )
-                    activation_label = " / ".join(activation_combo)
+
+                def show_candidate(index, total, activations, rate):
                     search_status.write(
-                        f"Candidate {candidate_index + 1}/{len(candidates)}: "
-                        f"layer activations [{activation_label}], "
+                        f"Candidate {index + 1}/{total}: layer activations "
+                        f"[{' / '.join(activations)}], "
                         + (
                             f"learning rate {rate:g}"
                             if search_optimizer == "adam"
                             else "legacy vmmin optimisation"
                         )
                     )
+                    search_progress.progress(index / total)
 
-                    def candidate_progress(
-                        event,
-                        candidate_index=candidate_index,
-                        step_label=(
-                            "epoch" if search_optimizer == "adam" else "iteration"
-                        ),
-                    ):
-                        if event["validation_loss"] is None:
-                            message = (
-                                f"Candidate {candidate_index + 1}/{len(candidates)}  -  "
-                                f"{step_label} {event['epoch']}"
-                            )
-                        else:
-                            message = (
-                                f"Candidate {candidate_index + 1}/{len(candidates)}  -  "
-                                f"{step_label} {event['epoch']}  -  validation loss "
-                                f"{event['validation_loss']:.6g}"
-                            )
-                        search_status.write(message)
+                def show_epoch(event):
+                    step_label = "epoch" if search_optimizer == "adam" else "iteration"
+                    message = (
+                        f"Candidate {event['candidate']}/{event['candidates']}  -  "
+                        f"{step_label} {event['epoch']}"
+                    )
+                    if event["validation_loss"] is not None:
+                        message += (
+                            f"  -  validation loss {event['validation_loss']:.6g}"
+                        )
+                    search_status.write(message)
 
-                    candidate_result = train_model(
-                        io.BytesIO(data_source_bytes),
-                        candidate_architecture,
-                        preparation,
-                        epochs=int(search_epochs),
-                        learning_rate=rate,
-                        optimizer_name=search_optimizer,
-                        separator=separator,
-                        device=device_choice,
-                        early_stopping_patience=(
-                            int(search_patience) if search_optimizer == "adam" else None
-                        ),
-                        on_epoch=candidate_progress,
-                    )
-                    score = candidate_result["best_validation_loss"]
-                    candidate_row = {
-                        "hidden_layers": str(list(architecture.hidden_layers)),
-                        "learning_rate": rate if search_optimizer == "adam" else None,
-                        "optimizer": search_optimizer,
-                        "best_step": candidate_result["best_epoch"],
-                        "steps_run": candidate_result["completed_epoch"],
-                        "validation_loss": score,
-                        "stopped_early": candidate_result["stopped_early"],
-                    }
-                    candidate_row.update(
-                        {
-                            f"layer_{index + 1}_activation": name
-                            for index, name in enumerate(activation_combo)
-                        }
-                    )
-                    candidate_rows.append(candidate_row)
-                    if score is not None and score < best_score:
-                        best_score = score
-                        best_result = {
-                            "architecture": candidate_architecture,
-                            "result": candidate_result,
-                            "learning_rate": rate,
-                            "optimizer": search_optimizer,
-                        }
-                    search_progress.progress((candidate_index + 1) / len(candidates))
-
-                if best_result is None:
-                    raise ValueError(
-                        "No candidate produced a validation score. Check the validation split."
-                    )
-                best_architecture = best_result["architecture"]
-                best_training = best_result["result"]
-                results_frame = pd.DataFrame(candidate_rows).sort_values(
-                    "validation_loss", na_position="last"
+                search = run_activation_search(
+                    io.BytesIO(data_source_bytes),
+                    network_structure,
+                    preparation,
+                    activation_choices=activation_choices,
+                    learning_rates=search_learning_rates,
+                    optimizer_name=search_optimizer,
+                    max_epochs=int(search_epochs),
+                    patience=search_patience,
+                    separator=separator,
+                    device=device_choice,
+                    on_candidate=show_candidate,
+                    on_epoch=show_epoch,
                 )
-                optimisation_config = {
-                    "completed": True,
-                    "mode": "per_layer_activation_grid",
-                    "activation_candidates_by_layer": [
-                        list(choices) for choices in activation_choices
-                    ],
-                    "learning_rates": [float(value) for value in search_learning_rates]
-                    if search_optimizer == "adam"
-                    else [],
-                    "network_structure": network_structure.to_config_dict(),
-                    "fixed_hidden_layers": list(network_structure.hidden_layers),
-                    "max_epochs": int(search_epochs),
-                    "patience": int(search_patience)
-                    if search_patience is not None
-                    else None,
-                    "optimizer": search_optimizer,
-                    "selection_metric": "validation_mean_squared_error",
-                    "best_validation_loss": float(best_score),
-                    "best_epoch": int(best_training["best_epoch"]),
-                    "best_learning_rate": float(best_result["learning_rate"])
-                    if search_optimizer == "adam"
-                    else None,
-                    "best_hidden_layers": list(best_architecture.hidden_layers),
-                    "best_hidden_activations": list(
-                        best_architecture.effective_activations
-                    ),
-                }
+                search_progress.progress(1.0)
+                best_architecture = search["architecture"]
+                best_training = search["training"]
+                best_result = {"learning_rate": search["learning_rate"]}
+                best_score = search["best_validation_loss"]
+                results_frame = search["results"]
+                optimisation_config = search["config"]
                 st.session_state["auto_tuned_architecture"] = (
                     best_architecture.to_config_dict()
                 )
