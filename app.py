@@ -1075,9 +1075,7 @@ if architecture is not None and preparation is not None:
         "keeps the network weights but starts fresh optimiser state."
     )
     if st.button(
-        "Train committee"
-        if training_mode == "Committee of networks"
-        else "Start / continue training",
+        "Train committee" if is_committee_mode else "Start / continue training",
         type="primary",
         disabled=(st.session_state.get("model_bundle_loaded", False)),
     ):
