@@ -10,8 +10,10 @@ from typing import Any
 
 import pandas as pd
 
-MODEL_FORMAT_VERSION = 2
-SUPPORTED_FORMAT_VERSIONS = {1, MODEL_FORMAT_VERSION}
+# Version 3 adds Gaussian output_mode, modern-committee and uncertainty settings.
+# Versions 1 and 2 still load; missing settings mean the previous behaviour.
+MODEL_FORMAT_VERSION = 3
+SUPPORTED_FORMAT_VERSIONS = {1, 2, MODEL_FORMAT_VERSION}
 MANIFEST_NAME = "model.json"
 
 
@@ -79,6 +81,15 @@ def create_model_bundle(
             "Prediction error mappings refer to unknown model inputs: "
             + ", ".join(sorted(unknown_error_inputs))
         )
+    noise_mapping = saved_training.get("input_noise_columns", {}) or {}
+    if not isinstance(noise_mapping, dict):
+        raise ValueError("Input-noise column mappings must be a JSON object.")
+    unknown_noise_inputs = set(noise_mapping).difference(architecture["input_columns"])
+    if unknown_noise_inputs:
+        raise ValueError(
+            "Input-noise mappings refer to unknown model inputs: "
+            + ", ".join(sorted(unknown_noise_inputs))
+        )
 
     committee_metadata = None
     if saved_training.get("committee_enabled"):
@@ -86,6 +97,9 @@ def create_model_bundle(
             from .committee import unpack_committee
 
             members, committee_metadata = unpack_committee(checkpoint_bytes)
+            saved_training.setdefault(
+                "committee_type", committee_metadata.get("committee_type", "legacy")
+            )
             if len(members) != int(saved_training.get("committee_size", len(members))):
                 raise ValueError("Committee size does not match the saved checkpoint.")
             saved_training["committee_size"] = len(members)
@@ -144,10 +158,11 @@ def create_model_bundle(
             )
         archive.writestr(
             "README.txt",
-            "ANNzPlus trained model bundle (format v2)\n"
+            f"ANNzPlus trained model bundle (format v{MODEL_FORMAT_VERSION})\n"
             "Contains architecture (including per-layer activations), fitted scaling,\n"
             "network checkpoint(s), optimiser/training settings, split and batch settings,\n"
-            "committee member metadata, prediction error-column mappings, loss history,\n"
+            "committee member metadata (legacy or modern committee), output mode,\n"
+            "uncertainty settings, prediction error-column mappings, loss history,\n"
             "and optimisation results when available.\n"
             "The original training catalogue is intentionally not included.\n"
             "Load this .annzmodel file in the app and upload a catalogue containing\n"

@@ -12,7 +12,8 @@ from typing import Any
 
 import pandas as pd
 
-PROJECT_FORMAT_VERSION = 5
+# Version 6 stores Gaussian output_mode and modern-committee settings.
+PROJECT_FORMAT_VERSION = 6
 MANIFEST_NAME = "project.json"
 
 
@@ -149,6 +150,7 @@ def open_project_zip(zip_bytes: bytes) -> ProjectArchive:
                 2,
                 3,
                 4,
+                5,
                 PROJECT_FORMAT_VERSION,
             }:
                 raise ValueError("This project uses an unsupported format version.")
