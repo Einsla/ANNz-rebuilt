@@ -330,10 +330,15 @@ def _train_adam(
 
     def validation_score():
         # Model selection uses NLL for Gaussian networks, MSE for point networks.
+        if not probabilistic:
+            mse = _validation_loss(
+                model, source, preparation, separator, torch, target_device
+            )
+            return mse, mse
         mse, nll = _validation_losses(
             model, source, preparation, separator, torch, target_device, architecture
         )
-        return (nll if probabilistic else mse), mse
+        return nll, mse
 
     initial_validation_loss, _ = validation_score()
     best_validation_loss = (
