@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Galaxy Neural Network Analysis</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Galaxy Neural Network Analysis</h1>
+    <p class="muted">ANNzPlus Python <span id="version"></span> &middot; runs only on this computer &middot; workspace <code id="workspace"></code></p>
+  </div>
+  <div class="top-actions">
+    <label class="button secondary">Open project ZIP<input type="file" id="open-project" accept=".zip" hidden></label>
+    <label class="button secondary">Load trained model<input type="file" id="open-model" accept=".annzmodel" hidden></label>
+    <button class="secondary" id="reset">Start a new analysis</button>
+  </div>
+</header>
+
+<nav class="steps" id="step-nav"></nav>
+<div id="notice" class="notice" hidden></div>
+
+<main>
+  <!-- 1 ------------------------------------------------------------------>
+  <section id="s1" data-title="Data">
+    <h2>1. Choose the data and variables</h2>
+    <p class="muted" id="loaded-model-note" hidden>A trained model is loaded for prediction only. Go to step 8 to predict, or start a new analysis to train.</p>
+    <div class="row">
+      <input type="file" id="catalogue-file" accept=".csv,.tsv">
+      <button id="upload-catalogue">Upload catalogue</button>
+      <span class="muted" id="catalogue-name"></span>
+    </div>
+    <p class="hint">CSV or TSV with a header row. The file is copied to the workspace folder in pieces, so there is no upload size limit.</p>
+    <div id="preview" class="table-wrap"></div>
+    <div class="columns two training-only">
+      <div><h3>Inputs (e.g. magnitudes)</h3><div id="inputs" class="checklist"></div></div>
+      <div><h3>Targets (e.g. log velocity dispersion)</h3><div id="targets" class="checklist"></div></div>
+    </div>
+    <button id="save-selection" class="training-only">Use these variables</button>
+  </section>
+
+  <!-- 2 ------------------------------------------------------------------>
+  <section id="s2" data-title="Analyse" class="training-only">
+    <h2>2. Analyse the galaxy data</h2>
+    <p class="hint">Scans the whole file for missing, non-numeric and infinite values, and shows correlations from a sample of up to 20,000 rows.</p>
+    <div class="row">
+      <label>Rows per batch <input type="number" id="analyse-rows" value="50000" min="1000" step="1000"></label>
+      <button id="analyse">Analyse data</button>
+    </div>
+    <h3>Data quality</h3><div id="quality" class="table-wrap"></div>
+    <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>
+  </section>
+
+  <!-- 3 ------------------------------------------------------------------>
+  <section id="s3" data-title="Prepare" class="training-only">
+    <h2>3. Prepare training data</h2>
+    <p class="hint">Rows are split once into training, validation and test sets. Scaling (mean and spread of each column) is learned from training rows only.</p>
+    <div class="row">
+      <label>Training % <input type="number" id="train-percent" value="70" min="50" max="90" step="5"></label>
+      <label>Validation % <input type="number" id="validation-percent" value="15" min="0" max="40" step="5"></label>
+      <label>Random seed <input type="number" id="seed" value="42" min="0"></label>
+      <label>Rows per chunk <input type="number" id="prepare-rows" value="50000" min="1000" step="1000"></label>
+      <label>Mini-batch size <input type="number" id="batch-size" value="512" min="1"></label>
+      <button id="prepare">Prepare data splits</button>
+    </div>
+    <div id="preparation-summary"></div>
+  </section>
+
+  <!-- 4 ------------------------------------------------------------------>
+  <section id="s4" data-title="Network" class="training-only">
+    <h2>4. Describe the network</h2>
+    <p class="hint">Each hidden layer has some neurons and an activation function. Step 5 can choose the activations for you.</p>
+    <div class="row">
+      <label>Hidden layers <input type="number" id="layer-count" value="1" min="1" max="10"></label>
+    </div>
+    <div id="layers"></div>
+    <button id="save-network">Use this network</button>
+    <p id="network-diagram" class="diagram"></p>
+  </section>
+
+  <!-- 5 ------------------------------------------------------------------>
+  <section id="s5" data-title="Optimise" class="training-only">
+    <h2>5. Optimise the activation functions (optional)</h2>
+    <p class="hint">The layer sizes stay fixed. Every combination of the activations you tick is trained, and the lowest validation loss wins.</p>
+    <div class="row">
+      <label>Optimiser
+        <select id="search-optimizer"><option value="adam">Adam</option><option value="vmmin">Legacy ANNzPlus vmmin</option></select>
+      </label>
+      <label>Max epochs per candidate <input type="number" id="search-epochs" value="80" min="1"></label>
+      <label class="adam-only">Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
+    </div>
+    <div id="search-layers"></div>
+    <div class="adam-only"><h3>Learning rates</h3><div id="search-rates" class="checklist inline"></div></div>
+    <p id="search-count" class="muted"></p>
+    <button id="optimise">Run optimisation</button>
+    <div id="optimisation" class="table-wrap"></div>
+  </section>
+
+  <!-- 6 ------------------------------------------------------------------>
+  <section id="s6" data-title="Train">
+    <h2>6. Measurement errors and training</h2>
+    <h3>Input measurement-error columns</h3>
+    <p class="hint">For each input, choose the column holding its 1-sigma uncertainty (same units). Errors are never network inputs; they are used for uncertainties and, optionally, as training noise in a modern committee.</p>
+    <div id="error-columns" class="grid-form"></div>
+
+    <div class="training-only">
+      <h3>Training mode</h3>
+      <div class="row" id="mode-choice">
+        <label><input type="radio" name="mode" value="single"> Single network</label>
+        <label><input type="radio" name="mode" value="legacy"> Legacy ANNzPlus committee</label>
+        <label><input type="radio" name="mode" value="modern"> Modern committee (deep ensemble)</label>
+      </div>
+      <p class="hint" id="mode-help"></p>
+      <div class="row">
+        <label class="committee-only">Members <input type="number" id="committee-size" value="5" min="1" max="20"></label>
+        <label class="not-modern">Optimiser
+          <select id="train-optimizer"><option value="adam">Adam</option><option value="vmmin">Legacy ANNzPlus vmmin</option></select>
+        </label>
+        <label>Epochs <input type="number" id="epochs" value="10" min="1"></label>
+        <label class="adam-train">Learning rate <input type="number" id="learning-rate" value="0.001" step="0.0001" min="0.000001"></label>
+        <label class="modern-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
+      </div>
+      <button id="train" class="primary">Train</button>
+    </div>
+    <h3>Training history</h3>
+    <div id="loss-chart" class="chart"></div>
+    <div id="history" class="table-wrap short"></div>
+  </section>
+
+  <!-- 7 ------------------------------------------------------------------>
+  <section id="s7" data-title="Evaluate">
+    <h2>7. Evaluate the model</h2>
+    <div id="uncertainty-settings" class="modern-model-only">
+      <h3>Uncertainty settings (modern committee)</h3>
+      <div class="row">
+        <label><input type="radio" name="sigma-method" value="jacobian"> Jacobian (fast)</label>
+        <label><input type="radio" name="sigma-method" value="monte_carlo"> Monte Carlo</label>
+        <label>Draws per object (K) <input type="number" id="mc-draws" value="100" min="2" max="10000"></label>
+        <label><input type="checkbox" id="include-sigma-input"> Include sigma_input in sigma_total</label>
+      </div>
+      <p class="hint">If members were trained with input noise, sigma_learned already contains part of the input scatter, so including sigma_input may count it twice. Compare coverage_68 with and without it.</p>
+    </div>
+    <div class="row training-only">
+      <label>Split <select id="split"><option>test</option><option>validation</option><option>train</option></select></label>
+      <button id="evaluate">Evaluate model</button>
+    </div>
+    <div id="evaluation" class="table-wrap"></div>
+    <p class="hint" id="coverage-help" hidden>coverage_68 is the fraction of objects whose true value lies within prediction &plusmn; sigma_total. Well-sized uncertainties give about 0.68.</p>
+  </section>
+
+  <!-- 8 ------------------------------------------------------------------>
+  <section id="s8" data-title="Predict">
+    <h2>8. Generate predictions</h2>
+    <p class="hint">Upload a catalogue with the model's input columns (and the mapped error columns, if any). The CSV is saved in the workspace and can be downloaded below.</p>
+    <div class="row">
+      <input type="file" id="predict-file" accept=".csv,.tsv">
+      <button id="predict">Write prediction file</button>
+    </div>
+    <ul id="prediction-files"></ul>
+  </section>
+
+  <!-- 9 ------------------------------------------------------------------>
+  <section id="s9" data-title="Save">
+    <h2>9. Save the trained model and project</h2>
+    <div class="row">
+      <a class="button" id="download-model" href="/api/download/model">Download trained model (.annzmodel)</a>
+      <a class="button secondary" id="download-settings" href="/api/download/project?settings_only=true">Settings ZIP (no data)</a>
+      <a class="button secondary" id="download-project" href="/api/download/project?include_data=true">Full project ZIP</a>
+      <label><input type="checkbox" id="include-data" checked> include the catalogue</label>
+      <a class="button secondary" href="/api/download/architecture">Architecture JSON</a>
+    </div>
+    <p class="hint">A .annzmodel file is enough to predict later without retraining. A project ZIP restores every step, including training progress.</p>
+  </section>
+</main>
+
+<footer class="job" id="job" hidden>
+  <div class="job-text"><strong id="job-kind"></strong> <span id="job-message"></span></div>
+  <progress id="job-progress" max="1" value="0"></progress>
+  <button id="job-cancel" class="secondary">Stop</button>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
