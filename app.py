@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -20,8 +21,10 @@ from annz_rebuilt import architecture_from_selections  # noqa: E402
 from annz_rebuilt.architecture import SUPPORTED_ACTIVATIONS, NetworkStructure  # noqa: E402
 from annz_rebuilt.committee import (  # noqa: E402
     evaluate_committee,
+    evaluate_modern_committee,
     train_committee,
     write_committee_predictions_csv,
+    write_modern_predictions_csv,
 )
 from annz_rebuilt.data_analysis import analyze_catalogue_csv  # noqa: E402
 from annz_rebuilt.data_preparation import DataPreparation, fit_data_preparation  # noqa: E402
@@ -42,6 +45,35 @@ st.write(
     "Prepare galaxy catalogue data, train a configurable neural network, evaluate it, "
     "make predictions, and save the project so training can continue later."
 )
+
+
+SINGLE_MODE = "Single network"
+LEGACY_COMMITTEE_MODE = "Committee of networks"
+MODERN_COMMITTEE_MODE = "Modern committee (deep ensemble)"
+TRAINING_MODE_LABELS = {
+    SINGLE_MODE: "Single network",
+    LEGACY_COMMITTEE_MODE: "Legacy ANNzPlus committee",
+    MODERN_COMMITTEE_MODE: "Modern committee (deep ensemble)",
+}
+UNCERTAINTY_KEYS = (
+    ("sigma_input_method", "jacobian"),
+    ("mc_draws", 100),
+    ("include_sigma_input_in_total", True),
+)
+
+
+def _training_mode_from_config(training_config: dict) -> str:
+    """Map saved training settings (old or new) to a training-mode choice."""
+    if training_config.get("committee_type") == "modern":
+        return MODERN_COMMITTEE_MODE
+    if training_config.get("committee_enabled", False):
+        return LEGACY_COMMITTEE_MODE
+    return SINGLE_MODE
+
+
+def _restore_uncertainty_settings(training_config: dict) -> None:
+    for key, default in UNCERTAINTY_KEYS:
+        st.session_state[key] = training_config.get(key, default)
 
 
 def _model_signature(architecture: dict, preparation: DataPreparation) -> str:
@@ -84,14 +116,10 @@ def restore_project(zip_bytes: bytes) -> None:
         ("epochs", saved_training.get("additional_epochs", 10)),
         ("learning_rate", saved_training.get("learning_rate", 0.001)),
         ("optimizer_name", saved_optimizer),
-        (
-            "training_mode",
-            "Committee of networks"
-            if saved_training.get("committee_enabled", False)
-            else "Single network",
-        ),
+        ("training_mode", _training_mode_from_config(saved_training)),
     ):
         st.session_state[key] = value
+    _restore_uncertainty_settings(saved_training)
     st.session_state["loaded_project_fingerprint"] = hashlib.sha256(
         zip_bytes
     ).hexdigest()
@@ -188,11 +216,10 @@ if model_upload is not None:
                     saved_error_mapping.get(input_name, "Not provided")
                 )
             st.session_state["prediction_error_columns"] = saved_error_mapping
-            st.session_state["training_mode"] = (
-                "Committee of networks"
-                if bundle.training_config.get("committee_enabled", False)
-                else "Single network"
+            st.session_state["training_mode"] = _training_mode_from_config(
+                bundle.training_config
             )
+            _restore_uncertainty_settings(bundle.training_config)
             st.session_state["auto_tuning_results"] = bundle.optimisation_results
             st.session_state["optimizer_name"] = bundle.training_config.get(
                 "optimizer", "adam"
@@ -896,6 +923,16 @@ if architecture is not None and preparation is not None:
                 st.session_state.pop(key, None)
             st.rerun()
 
+modern_committee_selected = (
+    st.session_state.get("training_mode") == MODERN_COMMITTEE_MODE
+)
+if architecture is not None:
+    # Modern-committee members predict a mean and a learned width per target.
+    architecture = dataclasses.replace(
+        architecture,
+        output_mode="gaussian" if modern_committee_selected else "point",
+    )
+
 if architecture is not None and preparation is not None:
     model_signature = _model_signature(architecture.to_config_dict(), preparation)
     if st.session_state.get("checkpoint_signature") not in {None, model_signature}:
@@ -904,28 +941,60 @@ if architecture is not None and preparation is not None:
         st.session_state["evaluation_report"] = None
     st.session_state["checkpoint_signature"] = model_signature
 
+    st.markdown("**Input measurement-error columns**")
+    st.caption(
+        "For each model input, select the catalogue column containing its 1-sigma "
+        "measurement uncertainty, or 'Not provided'. Errors must use the same units "
+        "as their inputs. They are never extra network inputs. They are used for "
+        "prediction and evaluation uncertainty, and optionally as training-input "
+        "noise in a modern committee."
+    )
+    error_mapping = {}
+    error_column_options = [
+        name for name in columns if name not in architecture.input_columns
+    ]
+    with st.expander("Map uncertainty columns to model inputs", expanded=False):
+        for input_name in architecture.input_columns:
+            options = ["Not provided", *error_column_options]
+            saved_selection = st.session_state.get(
+                f"committee_error_column_{input_name}", "Not provided"
+            )
+            selected_error = st.selectbox(
+                f"Measurement error for {input_name}",
+                options,
+                index=options.index(saved_selection)
+                if saved_selection in options
+                else 0,
+                key=f"committee_error_column_{input_name}",
+                help=f"Choose the 1-sigma uncertainty column corresponding to {input_name}.",
+            )
+            if selected_error != "Not provided":
+                error_mapping[input_name] = selected_error
+    st.session_state["prediction_error_columns"] = error_mapping
+
     st.subheader("6. Train the network")
     # Streamlit widgets return the selected value; keys retain widget values between reruns.
     training_mode = st.radio(
         "Training mode",
-        ["Single network", "Committee of networks"],
+        [SINGLE_MODE, LEGACY_COMMITTEE_MODE, MODERN_COMMITTEE_MODE],
+        format_func=TRAINING_MODE_LABELS.get,
         horizontal=True,
         key="training_mode",
     )
+    is_committee_mode = training_mode in {LEGACY_COMMITTEE_MODE, MODERN_COMMITTEE_MODE}
     committee_size = 1
+    input_noise_columns = {}
     if (
         st.session_state.get("trained_checkpoint")
         and not st.session_state.get("model_bundle_loaded", False)
-        and bool(
-            st.session_state.get("training_config", {}).get("committee_enabled", False)
-        )
-        != (training_mode == "Committee of networks")
+        and _training_mode_from_config(st.session_state.get("training_config", {}))
+        != training_mode
     ):
         st.session_state["trained_checkpoint"] = None
         st.session_state["training_history"] = None
         st.session_state["evaluation_report"] = None
         st.session_state["training_config"] = {}
-    if training_mode == "Committee of networks":
+    if is_committee_mode:
         committee_size = int(
             st.number_input(
                 "Number of independent networks",
@@ -939,7 +1008,27 @@ if architecture is not None and preparation is not None:
         st.caption(
             "All members share the selected architecture and data splits, but use independent initial weights. Their predictions are averaged."
         )
-    optimizer_choice = st.selectbox(
+    if training_mode == MODERN_COMMITTEE_MODE:
+        st.caption(
+            "Each member outputs a mean and a learned width (sigma_learned) and is "
+            "trained with the Gaussian negative log-likelihood using Adam. "
+            "prediction = mean of member means; sigma_model = spread of member "
+            "means; sigma_learned = sqrt(mean of member widths squared)."
+        )
+        use_input_noise = st.checkbox(
+            "Add Gaussian noise to training inputs from the mapped error columns "
+            "(redrawn every epoch)",
+            key="use_training_input_noise",
+            disabled=not error_mapping,
+            help="Map at least one error column above to enable this option.",
+        )
+        if use_input_noise and error_mapping:
+            input_noise_columns = dict(error_mapping)
+        st.session_state["optimizer_name"] = "adam"
+        optimizer_choice = "adam"
+    else:
+        optimizer_choice = None
+    optimizer_choice = optimizer_choice or st.selectbox(
         "Optimisation method",
         ["adam", "vmmin"],
         index=0 if st.session_state.get("optimizer_name", "adam") == "adam" else 1,
@@ -1017,20 +1106,13 @@ if architecture is not None and preparation is not None:
             progress.progress(
                 min(
                     progress_state["steps_this_run"]
-                    / (
-                        int(epochs)
-                        * (
-                            committee_size
-                            if training_mode == "Committee of networks"
-                            else 1
-                        )
-                    ),
+                    / (int(epochs) * (committee_size if is_committee_mode else 1)),
                     1.0,
                 )
             )
 
         try:
-            if training_mode == "Committee of networks":
+            if is_committee_mode:
                 result = train_committee(
                     io.BytesIO(data_source_bytes),
                     architecture,
@@ -1042,6 +1124,10 @@ if architecture is not None and preparation is not None:
                     separator=separator,
                     device=device_choice,
                     on_epoch=update_progress,
+                    committee_type="modern"
+                    if training_mode == MODERN_COMMITTEE_MODE
+                    else "legacy",
+                    input_noise_columns=input_noise_columns or None,
                 )
             else:
                 result = train_model(
@@ -1067,14 +1153,17 @@ if architecture is not None and preparation is not None:
                 else None,
                 "device": device_choice,
                 "additional_epochs": int(epochs),
-                "committee_size": committee_size
-                if training_mode == "Committee of networks"
-                else 1,
-                "committee_enabled": training_mode == "Committee of networks",
+                "committee_size": committee_size if is_committee_mode else 1,
+                "committee_enabled": is_committee_mode,
+                "committee_type": "modern"
+                if training_mode == MODERN_COMMITTEE_MODE
+                else ("legacy" if is_committee_mode else None),
+                "output_mode": architecture.output_mode,
+                "input_noise_columns": input_noise_columns,
                 "committee_members": result.get("members", pd.DataFrame()).to_dict(
                     "records"
                 )
-                if training_mode == "Committee of networks"
+                if is_committee_mode
                 else None,
             }
             st.session_state["last_epoch"] = result["completed_epoch"]
@@ -1097,6 +1186,47 @@ if architecture is not None and preparation is not None:
         st.line_chart(history.set_index("epoch")[["training_loss", "validation_loss"]])
 
     checkpoint = st.session_state.get("trained_checkpoint")
+    trained_mode = _training_mode_from_config(
+        st.session_state.get("training_config", {})
+    )
+    is_modern_model = trained_mode == MODERN_COMMITTEE_MODE
+    if checkpoint and is_modern_model:
+        for key, default in UNCERTAINTY_KEYS:
+            st.session_state.setdefault(key, default)
+        st.markdown("**Uncertainty settings (modern committee)**")
+        sigma_method = st.radio(
+            "How to estimate sigma_input from the mapped error columns",
+            ["jacobian", "monte_carlo"],
+            format_func={
+                "jacobian": "Jacobian (fast, first-order)",
+                "monte_carlo": "Monte Carlo (K perturbed draws per object)",
+            }.get,
+            horizontal=True,
+            key="sigma_input_method",
+        )
+        mc_draws = int(
+            st.number_input(
+                "Monte Carlo draws per object (K)",
+                min_value=2,
+                max_value=10_000,
+                step=10,
+                key="mc_draws",
+                disabled=sigma_method != "monte_carlo",
+            )
+        )
+        include_sigma_input = st.checkbox(
+            "Include sigma_input in sigma_total",
+            key="include_sigma_input_in_total",
+            help="sigma_total = sqrt(sigma_input^2 + sigma_model^2 + sigma_learned^2). "
+            "If the members were trained with input noise, sigma_learned already "
+            "absorbs part of the input scatter, so including sigma_input can "
+            "double-count it. Compare coverage with and without it.",
+        )
+        uncertainty_options = {
+            "sigma_input_method": sigma_method,
+            "mc_draws": mc_draws,
+            "include_sigma_input": include_sigma_input,
+        }
     if checkpoint:
         st.subheader("7. Evaluate the model")
         split = st.selectbox(
@@ -1113,7 +1243,19 @@ if architecture is not None and preparation is not None:
             disabled=st.session_state.get("model_bundle_loaded", False),
         ):
             try:
-                if bool(
+                if is_modern_model:
+                    report = evaluate_modern_committee(
+                        io.BytesIO(data_source_bytes),
+                        architecture,
+                        preparation,
+                        checkpoint,
+                        split=split,
+                        error_columns=error_mapping,
+                        separator=separator,
+                        device=device_choice,
+                        **uncertainty_options,
+                    )
+                elif bool(
                     st.session_state.get("training_config", {}).get(
                         "committee_enabled", False
                     )
@@ -1151,6 +1293,13 @@ if architecture is not None and preparation is not None:
                 "the ANNz+ photo-z metrics: normalized sigma_RMS, sigma_68, and "
                 "outlier fraction (|delta z| >= 0.15). MAE/RMSE use original target units."
             )
+            if "coverage_68" in report:
+                st.caption(
+                    "coverage_68 is the fraction of evaluated objects whose true value "
+                    "lies within prediction +/- sigma_total. Well-sized uncertainties "
+                    "give about 0.68; lower means sigma_total is too small, higher "
+                    "means it is too large."
+                )
 
         st.subheader("8. Generate predictions")
         if st.session_state.get("model_bundle_loaded"):
@@ -1174,17 +1323,14 @@ if architecture is not None and preparation is not None:
         is_committee = bool(
             st.session_state.get("training_config", {}).get("committee_enabled", False)
         )
-        error_mapping = {}
         if prediction_bytes is not None:
-            st.markdown("**Input measurement-error column mapping**")
-            st.caption(
-                "For each model input, select the catalogue column containing its 1-sigma "
-                "measurement uncertainty. Select 'Not provided' when no error column is "
-                "available. Errors must use the same physical units as their inputs. "
-                "They are used only for prediction uncertainty propagation: they are not "
-                "additional neural-network inputs and are not used during training."
-            )
-            if is_committee:
+            if is_modern_model:
+                st.caption(
+                    "Modern-committee predictions report <target>_prediction, "
+                    "_sigma_input, _sigma_model, _sigma_learned, _sigma_total and "
+                    "lower/upper 68% bounds (prediction -/+ sigma_total)."
+                )
+            elif is_committee:
                 st.caption(
                     "Committee predictions report committee disagreement, propagated "
                     "input uncertainty, and their quadrature total separately."
@@ -1194,30 +1340,11 @@ if architecture is not None and preparation is not None:
                     "Single-network predictions report Jacobian-propagated input "
                     "measurement uncertainty for each target."
                 )
-            error_column_options = [
-                name for name in columns if name not in architecture.input_columns
-            ]
-            with st.expander("Map uncertainty columns to model inputs", expanded=True):
-                for input_name in architecture.input_columns:
-                    options = ["Not provided", *error_column_options]
-                    saved_selection = st.session_state.get(
-                        f"committee_error_column_{input_name}", "Not provided"
-                    )
-                    selected_error = st.selectbox(
-                        f"Measurement error for {input_name}",
-                        options,
-                        index=options.index(saved_selection)
-                        if saved_selection in options
-                        else 0,
-                        key=f"committee_error_column_{input_name}",
-                        help=f"Choose the 1-sigma uncertainty column corresponding to {input_name}.",
-                    )
-                    if selected_error != "Not provided":
-                        error_mapping[input_name] = selected_error
-            st.session_state["prediction_error_columns"] = error_mapping
             if not error_mapping:
                 st.info(
-                    "No measurement-error columns selected. Prediction CSV will contain predictions without input-error uncertainty columns."
+                    "No measurement-error columns are mapped (see 'Input "
+                    "measurement-error columns' above), so no input-error "
+                    "uncertainty will be propagated."
                 )
         if prediction_bytes is not None and st.button("Write prediction file"):
             prediction_separator = (
@@ -1228,7 +1355,19 @@ if architecture is not None and preparation is not None:
                 f"predictions_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.csv"
             )
             try:
-                if is_committee:
+                if is_modern_model:
+                    result = write_modern_predictions_csv(
+                        io.BytesIO(prediction_bytes),
+                        output_file,
+                        architecture,
+                        preparation,
+                        checkpoint,
+                        error_columns=error_mapping,
+                        separator=prediction_separator,
+                        device=device_choice,
+                        **uncertainty_options,
+                    )
+                elif is_committee:
                     result = write_committee_predictions_csv(
                         io.BytesIO(prediction_bytes),
                         output_file,
@@ -1273,6 +1412,11 @@ if (
                 "prediction_error_columns", {}
             ),
         ),
+        "sigma_input_method": st.session_state.get("sigma_input_method", "jacobian"),
+        "mc_draws": int(st.session_state.get("mc_draws", 100)),
+        "include_sigma_input_in_total": bool(
+            st.session_state.get("include_sigma_input_in_total", True)
+        ),
         "chunk_rows": preparation.rows_per_batch,
         "training_batch_size": preparation.batch_size,
         "random_seed": preparation.random_seed,
@@ -1291,7 +1435,10 @@ if (
         source_data_sha256=st.session_state.get("data_source_fingerprint"),
         bundle_metadata={
             "uncertainty_method": (
-                "ANNzPlus legacy committee Jacobian and scatter propagation"
+                "Modern committee: sigma_model (member spread), sigma_learned "
+                "(Gaussian NLL width) and sigma_input (Jacobian or Monte Carlo)"
+                if model_training_config.get("committee_type") == "modern"
+                else "ANNzPlus legacy committee Jacobian and scatter propagation"
                 if model_training_config.get("committee_enabled")
                 else "Single-network Jacobian input-error propagation"
             ),
@@ -1349,6 +1496,10 @@ if st.button("Prepare project ZIP"):
                 "prediction_error_columns": st.session_state.get(
                     "prediction_error_columns", {}
                 ),
+                **{
+                    key: st.session_state.get(key, default)
+                    for key, default in UNCERTAINTY_KEYS
+                },
             },
             optimisation_results=st.session_state.get("auto_tuning_results"),
         )
@@ -1372,6 +1523,10 @@ if st.button("Prepare project ZIP"):
                 "prediction_error_columns": st.session_state.get(
                     "prediction_error_columns", {}
                 ),
+                **{
+                    key: st.session_state.get(key, default)
+                    for key, default in UNCERTAINTY_KEYS
+                },
             },
             optimisation_results=st.session_state.get("auto_tuning_results"),
         )
