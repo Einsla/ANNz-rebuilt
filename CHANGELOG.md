@@ -2,6 +2,67 @@
 
 All notable user-facing changes to ANNzPlus Python Rebuild are recorded here.
 
+## Versioning
+
+From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
+
+- **PATCH** (3.0.1, 3.0.2, ...) for bug fixes that do not change behaviour
+  users rely on.
+- **MINOR** (3.1.0, 3.2.0, ...) for new features that keep existing models,
+  bundles and project ZIPs working.
+- **MAJOR** (4.0.0, ...) for changes that break compatibility, for example a
+  saved format that older versions or older files can no longer use.
+
+Each release updates `version` in `pyproject.toml`, `__version__` in
+`src/annz_rebuilt/__init__.py`, the version line in `README.md` and the user
+guide, and adds an entry below.
+
+## [3.0.0] - 2026-12-05
+
+Version 3 adds a modern committee (deep ensemble) with separate uncertainty
+components, Monte Carlo input-error propagation and Python 3.14 support.
+See [docs/development/UNCERTAINTY.md](docs/development/UNCERTAINTY.md).
+
+### Added
+- Gaussian (probabilistic) network option: each network outputs a mean and a
+  learned width (softplus), trained with the Gaussian negative
+  log-likelihood using Adam. The best epoch is chosen by validation NLL.
+- Modern committee training mode: N members (default 5) from different seeds
+  on the same splits, with optional training-input noise drawn from the mapped
+  1-sigma error columns and redrawn every epoch.
+- Modern committee combination: prediction = mean of member means,
+  sigma_model = standard deviation of member means, sigma_learned =
+  sqrt(mean of member widths squared).
+- Monte Carlo input-error propagation (K draws per object, default 100,
+  vectorised and chunked) alongside the existing Jacobian method; the user
+  chooses which estimates sigma_input.
+- sigma_total = sqrt(sigma_input^2 + sigma_model^2 + sigma_learned^2), with an
+  option to leave sigma_input out to avoid double counting.
+- Modern prediction CSV columns `<target>_prediction`, `_sigma_input`,
+  `_sigma_model`, `_sigma_learned`, `_sigma_total`, `_lower_68`, `_upper_68`.
+- `coverage_68` in modern-committee evaluation: the fraction of objects whose
+  true value lies within prediction +/- sigma_total.
+- Python 3.14 support (tested with PyTorch 2.15 CPU) and a Python 3.14 job in
+  the GitHub test workflow.
+
+### Changed
+- The input measurement-error column mapping now appears before training, so
+  the same mapping is used for training noise, evaluation and prediction.
+- The training-mode choice now offers Single network, Legacy ANNzPlus
+  committee and Modern committee (deep ensemble). Modern committees use Adam.
+
+### Compatibility
+- The legacy ANNzPlus committee, single networks, Adam and vmmin are unchanged.
+- Model bundle format 3 (formats 1 and 2 still load), project ZIP format 6
+  (formats 1 to 5 still load) and committee checkpoint format 2 (format 1
+  still loads as a legacy committee).
+- Point-network configurations and checkpoint signatures are unchanged, so
+  existing checkpoints continue training and predicting.
+- Out of scope for this release: calibration/conformal methods, PIT/CRPS and
+  binned metrics, mixture density outputs, out-of-distribution flags,
+  intrinsic-scatter subtraction, a UI redesign, and any change to
+  normalisation or initialisation.
+
 ## [2.0.0] - 2026-11-22
 
 Version 2 is a major feature release integrating the committee/error-propagation

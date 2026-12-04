@@ -79,6 +79,19 @@ When validation data is available, the exported checkpoint retains the weights a
 
 The release verification and implementation notes are recorded in the [22 November code-review checkpoint](../checkpoints/2026-11-22-deep-code-review.md). Passing software tests confirms regression behaviour, not numerical scientific parity with C++.
 
+## Modern committee (Python-only, version 3.0.0)
+
+The modern committee is a Python extension with no C++ counterpart. Its
+members are Gaussian networks (mean plus softplus width) trained with the
+Gaussian negative log-likelihood using Adam, optionally with training-input
+noise from the mapped error columns. Members are combined as prediction =
+mean of member means, sigma_model = population standard deviation of member
+means, and sigma_learned = sqrt(mean of member widths squared). sigma_input
+uses either the legacy averaged-Jacobian rule or Monte Carlo perturbation of
+the inputs. The legacy committee, with its M/(M-1) scatter correction and zero
+scatter for M <= 2, is unchanged and remains the parity reference. See
+[UNCERTAINTY.md](UNCERTAINTY.md).
+
 ## Parity work still required
 
 1. Add a documented ANNz+ input adapter for measurement columns and optional target columns.

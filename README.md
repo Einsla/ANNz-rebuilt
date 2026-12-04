@@ -1,6 +1,6 @@
 # ANNzPlus Python Rebuild
 
-**Version 2.0.0** - major feature release. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
+**Version 3.0.0** - major feature release: modern committee (deep ensemble) uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
 
 ## Project overview
 
@@ -10,7 +10,7 @@ This is a research rebuild, not a claim of bit-for-bit or scientific equivalence
 
 ## Install on Windows
 
-Requirements: Windows 10/11 (64-bit), Python 3.9+, and internet access for initial setup. An NVIDIA GPU is optional.
+Requirements: Windows 10/11 (64-bit), Python 3.9 to 3.14, and internet access for initial setup. An NVIDIA GPU is optional.
 
 1. Download the repository using GitHub **Code → Download ZIP**, or clone it.
 2. Extract the complete folder.
@@ -51,7 +51,7 @@ For development:
 6. Optimise candidate architectures using validation loss. Automatic and manual candidate layouts are supported.
 7. Train or continue with Adam mini-batches or legacy vmmin. Validation loss ranks candidate networks; patience-based early stopping applies to Adam, while vmmin follows its own legacy convergence rules.
 8. Evaluate using MAE, RMSE, predictive Q-squared, R-squared, and ANNz+ photo-z metrics for recognised redshift targets.
-9. Generate predictions for another catalogue and export them as CSV. Map each input variable to its 1-sigma error column to export Jacobian-propagated input uncertainty. Committee mode additionally reports committee disagreement and the combined uncertainty.
+9. Generate predictions for another catalogue and export them as CSV. Map each input variable to its 1-sigma error column to export Jacobian-propagated input uncertainty. The legacy committee additionally reports committee disagreement and the combined uncertainty. The modern committee reports `sigma_input` (Jacobian or Monte Carlo), `sigma_model`, `sigma_learned`, `sigma_total` and 68% bounds, and its evaluation reports `coverage_68`. See [docs/development/UNCERTAINTY.md](docs/development/UNCERTAINTY.md).
 10. Save a reusable settings ZIP or a full project ZIP with optional source data.
 
 The test split is held out from architecture and hyperparameter selection. It should be used for final assessment after model choices have been fixed.
@@ -69,7 +69,7 @@ The vmmin port is not yet end-to-end scientific parity: data normalisation, rand
 - `src/annz_rebuilt/`: reusable application and scientific-computing modules.
 - `tests/`: automated regression and workflow tests.
 - `docs/user-guide/`: local usage and project workflow documentation.
-- `docs/development/`: implementation notes, [legacy-versus-Python comparison](docs/development/LEGACY_VS_PYTHON.md), C++ parity assessment, and the [Python code reading guide](docs/development/PYTHON_CODE_READING_GUIDE.md) explaining library calls used throughout the app.
+- `docs/development/`: implementation notes, the [uncertainty guide](docs/development/UNCERTAINTY.md), [legacy-versus-Python comparison](docs/development/LEGACY_VS_PYTHON.md), C++ parity assessment, and the [Python code reading guide](docs/development/PYTHON_CODE_READING_GUIDE.md) explaining library calls used throughout the app.
 - `docs/checkpoints/`: dated implementation checkpoints and resume notes.
 - `docs/research/`: research notes and meeting outcomes.
 - `installation/`: platform installation resources and guides.
@@ -79,6 +79,8 @@ The vmmin port is not yet end-to-end scientific parity: data normalisation, rand
 ## Project ZIP
 
 A standalone `.annzmodel` artifact can be downloaded after training. It contains the best-validation network weights, matching optimiser state when available, architecture, fitted input/target scaling, training configuration, complete epoch/iteration loss history, and optimisation results. Its continuation counter remains monotonic even when the selected weights came from an earlier best-validation epoch. It intentionally excludes the original catalogue. In a later session, load the `.annzmodel` file and upload a new catalogue with the saved input columns; the app runs prediction using the saved weights without retraining. The input catalogue is required for prediction, but it does not need the training targets.
+
+Model bundles use format 3 and project ZIPs use format 6; older bundles (formats 1 and 2) and project ZIPs (formats 1 to 5) still load.
 
 A full project ZIP can contain:
 

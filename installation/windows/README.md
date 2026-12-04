@@ -3,7 +3,7 @@
 ## Requirements
 
 - Windows 10 or 11, 64-bit.
-- Python 3.9 or newer (Python Launcher recommended).
+- Python 3.9 to 3.14 (Python Launcher recommended).
 - Internet access for the initial dependency installation.
 - NVIDIA GPU optional; CPU execution is supported.
 
@@ -45,7 +45,7 @@ For development and tests:
 
 ## Troubleshooting
 
-- If Python is not found, install Python 3.9+ and enable the Python Launcher.
+- If Python is not found, install Python 3.9 to 3.14 and enable the Python Launcher.
 - If shortcut creation is blocked by Windows policy, use
   `Run_ANNzPlus.bat` directly.
 - If CUDA is unavailable, the app automatically falls back to CPU. If GPU

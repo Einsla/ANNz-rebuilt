@@ -1,6 +1,6 @@
 # Local app quick start
 
-**Version 2.0.0** is the current major release. The release changes are summarised in the [changelog](../../CHANGELOG.md).
+**Version 3.0.0** is the current major release. The release changes are summarised in the [changelog](../../CHANGELOG.md).
 
 For the latest reviewed implementation state and known parity gaps, see the [22 November 2026 code-review checkpoint](../checkpoints/2026-11-22-deep-code-review.md).
 
@@ -11,7 +11,7 @@ For the latest reviewed implementation state and known parity gaps, see the [22 
 3. The installer creates an isolated `.venv`, installs the hardware-appropriate PyTorch wheel and project dependencies, and creates Desktop and Start Menu shortcuts.
 4. Launch **ANNzPlus Python** from the Desktop, or double-click `Run_ANNzPlus.bat`.
 
-Python 3.9 or newer and an internet connection are required for first installation. The app automatically uses a supported CUDA GPU when available and otherwise falls back to CPU; no device selection is required. NVIDIA systems use the CUDA 12.8 PyTorch package when `nvidia-smi` detects a GPU; otherwise the CPU-only package is installed. See [the Windows installation guide](../../installation/windows/README.md).
+Python 3.9 to 3.14 and an internet connection are required for first installation. The app automatically uses a supported CUDA GPU when available and otherwise falls back to CPU; no device selection is required. NVIDIA systems use the CUDA 12.8 PyTorch package when `nvidia-smi` detects a GPU; otherwise the CPU-only package is installed. See [the Windows installation guide](../../installation/windows/README.md).
 
 ## Manual setup
 
@@ -43,6 +43,14 @@ For development:
 7. Train or continue the selected network. Adam uses mini-batches and epochs; legacy vmmin uses full-objective optimisation iterations while streaming source chunks.
 8. Evaluate on validation or test data using MAE, RMSE, predictive Q-squared, R-squared, and ANNz+ photo-z metrics when the target is a recognised redshift column.
 9. Upload a catalogue with the selected input columns to write predictions as CSV.
+
+Map input measurement-error columns in the **Input measurement-error columns** box before section 6. The same mapping is used for modern-committee training noise, evaluation and prediction.
+
+### Training modes
+
+- **Single network:** one point network (Adam or legacy vmmin).
+- **Legacy ANNzPlus committee:** independent point networks combined with the original C++ committee rules.
+- **Modern committee (deep ensemble):** N Gaussian networks (default 5) trained with the Gaussian negative log-likelihood using Adam, optionally with training-input noise from the mapped error columns. Choose Jacobian or Monte Carlo for `sigma_input`, and whether `sigma_input` is included in `sigma_total`, in the uncertainty settings above section 7. See the [uncertainty guide](../development/UNCERTAINTY.md).
 10. Download a reusable settings ZIP or a full project ZIP.
 
 **Important:** Use validation results for model selection. Keep the test split for final assessment after architecture and hyperparameters have been chosen. The optimiser does not inspect the test split.
@@ -88,7 +96,7 @@ To reuse after restarting the app:
 
 Choose **Download full project ZIP** to save reusable settings plus optional original catalogue data and available analysis reports. If source data is excluded, upload the matching catalogue when reopening the ZIP.
 
-The archive contains a versioned `project.json` manifest, a README, and optional `data/`, `analysis/`, and `training/` members. Project ZIP formats 1 through 5 are supported.
+The archive contains a versioned `project.json` manifest, a README, and optional `data/`, `analysis/`, and `training/` members. Project ZIP formats 1 through 6 are supported. Model bundle formats 1 through 3 are supported.
 
 ## Prediction output
 
@@ -98,7 +106,7 @@ Generated predictions are saved in:
 <Documents>/Galaxy Neural Network Analysis/
 ```
 
-The CSV contains the source row number and one predicted column for each target variable. Rows with missing, non-numeric, or infinite selected inputs are skipped. When measurement-error columns are mapped in the prediction section, single-network mode adds one target_input_error_std column per target using the network Jacobian. Committee mode adds target_committee_std, target_input_error_std, and target_total_std. Error columns must contain finite, non-negative 1-sigma uncertainties in the same physical units as their corresponding inputs. They are not extra neural-network features.
+The CSV contains the source row number and one predicted column for each target variable. Rows with missing, non-numeric, or infinite selected inputs are skipped. When measurement-error columns are mapped in the prediction section, single-network mode adds one target_input_error_std column per target using the network Jacobian. The legacy committee adds target_committee_std, target_input_error_std, and target_total_std. The modern committee writes target_prediction, target_sigma_input, target_sigma_model, target_sigma_learned, target_sigma_total, target_lower_68 and target_upper_68. Error columns must contain finite, non-negative 1-sigma uncertainties in the same physical units as their corresponding inputs. They are not extra neural-network features.
 
 ## Current limitations
 

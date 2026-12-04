@@ -29,6 +29,7 @@ This document distinguishes behaviour reproduced from the original [ANNzPlus C++
 | Input measurement errors | Input rows include measurement-error values; used by test/committee uncertainty calculation, not as extra network inputs | User maps named error columns at prediction time; errors are not added to network inputs |
 | Error propagation | Uses network Jacobians and committee rules | Uses PyTorch Jacobians and propagates independent errors in quadrature; committee path follows legacy equations |
 | Evaluation | Legacy photo-z outputs and metrics | MAE, RMSE, R-squared, predictive Q-squared and recognised photo-z metrics |
+| Modern committee | Not available | Python-only deep ensemble of Gaussian (mean + learned width) networks trained with Gaussian NLL using Adam; reports sigma_model, sigma_learned, sigma_input (Jacobian or Monte Carlo), sigma_total and 68% coverage. See [UNCERTAINTY.md](UNCERTAINTY.md) |
 | Model persistence | Legacy network state/weight files | Model bundles and project ZIPs preserve best-validation weights, matching optimiser state, architecture, scaling, settings, full run history and a monotonic continuation counter |
 
 ## Optimisers in the Python app
