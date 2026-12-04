@@ -8,8 +8,12 @@ if exist ".venv\Scripts\python.exe" (
     set "ANNZ_PYTHON=python"
 )
 
-echo Starting the ANNzPlus Python app...
-"%ANNZ_PYTHON%" -m streamlit run "%~dp0app.py"
+rem Use the code in this folder (src) rather than an older installed copy.
+set "PYTHONPATH=%~dp0src"
+echo Starting the ANNzPlus Python web app...
+echo Your browser will open at http://127.0.0.1:8765/
+echo Keep this window open while you use the app. Close it to stop the app.
+"%ANNZ_PYTHON%" -m annz_rebuilt.webapp
 
 if errorlevel 1 (
     echo.
