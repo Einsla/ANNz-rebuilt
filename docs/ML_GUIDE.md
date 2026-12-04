@@ -104,10 +104,10 @@ gradients, below). `torch.as_tensor(array)` converts a NumPy array.
 For each mini-batch, `_run_one_adam_epoch()` does four things:
 
 ```python
-optimizer.zero_grad()      # forget the previous step's gradients
+optimizer.zero_grad()  # forget the previous step's gradients
 loss = loss_fn(model(x), y)  # 1. predict  2. measure how wrong
-loss.backward()            # 3. gradients: which way should each weight move?
-optimizer.step()           # 4. move every weight a small step that way
+loss.backward()  # 3. gradients: which way should each weight move?
+optimizer.step()  # 4. move every weight a small step that way
 ```
 
 `loss.backward()` is PyTorch's **automatic differentiation**: it works out,
