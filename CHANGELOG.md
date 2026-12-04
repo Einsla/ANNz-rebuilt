@@ -17,6 +17,35 @@ Each release updates `version` in `pyproject.toml`, `__version__` in
 `src/annz_rebuilt/__init__.py`, the version line in `README.md` and the user
 guide, and adds an entry below.
 
+## [3.1.0] - 2026-12-05
+
+### Added
+- Local web app: an HTML/CSS/JavaScript page served by a FastAPI server that
+  runs only on this computer (`127.0.0.1:8765`). `Run_ANNzPlus.bat` now starts
+  it and opens the browser. It covers all nine steps, including the modern
+  committee and uncertainty settings.
+- Uploads are streamed to disk, removing the 200 MB Streamlit upload limit.
+- Training, optimisation, analysis, evaluation and prediction run as
+  background jobs with a progress bar and a Stop button.
+- A workspace folder (`Documents/Galaxy Neural Network Analysis/workspace`)
+  keeps the catalogue, settings, trained model and reports between sessions.
+- `docs/ML_GUIDE.md`: machine learning explained for Python programmers who
+  are new to ML, mapped to the functions in this project.
+- `annz_rebuilt.optimisation`: the activation-function search, now shared by
+  both interfaces.
+- End-to-end tests of the web API.
+
+### Changed
+- Adam training is split into small documented steps
+  (`_start_or_resume_adam`, `_run_one_adam_epoch`, `_BestModelTracker`); its
+  behaviour is unchanged and all previous tests pass unmodified.
+- New dependencies: `fastapi`, `uvicorn`, `python-multipart` (and `httpx` for
+  development tests).
+
+### Compatibility
+- The Streamlit interface is kept as a fallback (`Run_ANNzPlus_Streamlit.bat`).
+- Model bundles and project ZIPs are unchanged and open in both interfaces.
+
 ## [3.0.0] - 2026-12-05
 
 Version 3 adds a modern committee (deep ensemble) with separate uncertainty

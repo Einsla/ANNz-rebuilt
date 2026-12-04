@@ -1,6 +1,6 @@
 # Local app quick start
 
-**Version 3.0.0** is the current major release. The release changes are summarised in the [changelog](../../CHANGELOG.md).
+**Version 3.1.0** is the current release. It adds the local web app; the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
 
 For the latest reviewed implementation state and known parity gaps, see the [22 November 2026 code-review checkpoint](../checkpoints/2026-11-22-deep-code-review.md).
 
@@ -9,7 +9,8 @@ For the latest reviewed implementation state and known parity gaps, see the [22 
 1. Download and extract the complete repository.
 2. Double-click `Install_ANNzPlus.bat` in the repository root.
 3. The installer creates an isolated `.venv`, installs the hardware-appropriate PyTorch wheel and project dependencies, and creates Desktop and Start Menu shortcuts.
-4. Launch **ANNzPlus Python** from the Desktop, or double-click `Run_ANNzPlus.bat`.
+4. Launch **ANNzPlus Python** from the Desktop, or double-click `Run_ANNzPlus.bat`. A black window opens (the local server) and your browser shows the app at `http://127.0.0.1:8765/`. Keep the window open while you work.
+5. To use the older Streamlit interface instead, double-click `Run_ANNzPlus_Streamlit.bat`.
 
 Python 3.9 to 3.14 and an internet connection are required for first installation. The app automatically uses a supported CUDA GPU when available and otherwise falls back to CPU; no device selection is required. NVIDIA systems use the CUDA 12.8 PyTorch package when `nvidia-smi` detects a GPU; otherwise the CPU-only package is installed. See [the Windows installation guide](../../installation/windows/README.md).
 
@@ -21,8 +22,11 @@ Run from the repository root:
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install --upgrade pip
 .venv\Scripts\python.exe installation\windows\install.py
-.venv\Scripts\python.exe -m streamlit run app.py
+set PYTHONPATH=src
+.venv\Scripts\python.exe -m annz_rebuilt.webapp
 ```
+
+Options: `--port 8765`, `--workspace <folder>`, `--no-browser`.
 
 For development:
 
@@ -31,6 +35,10 @@ For development:
 .venv\Scripts\python.exe -m pytest
 .venv\Scripts\python.exe -m ruff check .
 ```
+
+## Where your work is kept
+
+The web app saves the uploaded catalogue, settings, trained model, reports and prediction files in `Documents/Galaxy Neural Network Analysis/workspace`. Refreshing the browser or restarting the app keeps them. **Start a new analysis** (top right) clears the workspace except earlier prediction files. Prediction CSVs are listed in step 8 for download.
 
 ## Workflow
 
@@ -87,7 +95,7 @@ Choose **Download reusable settings ZIP** to save a portable configuration witho
 
 To reuse after restarting the app:
 
-1. Start Streamlit again.
+1. Start the app again.
 2. Upload the saved ZIP using **Open a saved project ZIP**.
 3. If the ZIP does not contain the catalogue, upload the original catalogue file. For saved scaling, split and checkpoint to remain valid, it must be the same file (matching SHA-256 fingerprint).
 4. The app restores the selected architecture, optimisation settings/results, training settings, and checkpoint.

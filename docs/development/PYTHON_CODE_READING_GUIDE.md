@@ -1,6 +1,6 @@
 ﻿# Python code reading guide ? ANNzPlus rebuild
 
-This guide complements explanations placed beside important library calls in the source. It assumes familiarity with basic Python, classes, functions and pandas DataFrames.
+This guide complements explanations placed beside important library calls in the source. For the machine-learning ideas themselves (layers, loss, epochs, validation, committees), start with [the ML guide](../ML_GUIDE.md). It assumes familiarity with basic Python, classes, functions and pandas DataFrames.
 
 ## How to read the code
 

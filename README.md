@@ -1,10 +1,10 @@
 # ANNzPlus Python Rebuild
 
-**Version 3.0.0** - major feature release: modern committee (deep ensemble) uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
+**Version 3.1.0** - new local web app (HTML page + Python server on your own computer) and a beginner-friendly machine-learning guide. Version 3.0.0 added modern committee (deep ensemble) uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
 
 ## Project overview
 
-This project investigates and rebuilds the legacy [ANNzPlus](https://github.com/imdadmpt/ANNzPlus) photometric-redshift workflow in Python. It provides a local Streamlit interface for catalogue analysis, neural-network architecture design, training, evaluation, prediction, and reusable project archives.
+This project investigates and rebuilds the legacy [ANNzPlus](https://github.com/imdadmpt/ANNzPlus) photometric-redshift workflow in Python. It provides a local web app (an HTML page served by a Python server on your own computer) for catalogue analysis, neural-network architecture design, training, evaluation, prediction, and reusable project archives.
 
 This is a research rebuild, not a claim of bit-for-bit or scientific equivalence with the original C++ implementation. See the [legacy-versus-Python comparison](docs/development/LEGACY_VS_PYTHON.md) and [parity assessment](docs/development/ANNZPLUS_PARITY.md) for confirmed differences and remaining work. The committee/error-propagation milestone and the 22 November 2026 deep code review are now integrated into `main`. See the [19 November milestone checkpoint](docs/checkpoints/2026-11-19-committee-and-input-error-propagation.md), [22 November code-review checkpoint](docs/checkpoints/2026-11-22-deep-code-review.md), and [CHANGELOG.md](CHANGELOG.md).
 
@@ -30,8 +30,10 @@ From the repository root:
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install --upgrade pip
 .venv\Scripts\python.exe installation\windows\install.py
-.venv\Scripts\python.exe -m streamlit run app.py
+.venv\Scripts\python.exe -m annz_rebuilt.webapp
 ```
+
+The command above needs `src` on the Python path when the package is not installed (`set PYTHONPATH=src`); `Run_ANNzPlus.bat` does this for you. The older Streamlit interface is still available with `Run_ANNzPlus_Streamlit.bat` or `.venv\Scripts\python.exe -m streamlit run app.py`.
 
 For development:
 
@@ -40,6 +42,15 @@ For development:
 .venv\Scripts\python.exe -m pytest
 .venv\Scripts\python.exe -m ruff check .
 ```
+
+## The local web app
+
+`Run_ANNzPlus.bat` starts a small Python web server that listens only on this computer (`127.0.0.1:8765`) and opens the page in your browser. Nothing is sent over the internet. Keep the black window open while you work; close it to stop the app.
+
+- Catalogues are copied to disk in pieces, so there is no 200 MB upload limit.
+- Training, analysis, evaluation and prediction run in the background with a progress bar and a Stop button.
+- Your work is kept in `Documents/Galaxy Neural Network Analysis/workspace`, so refreshing the page or restarting the app does not lose a trained model. **Start a new analysis** clears it.
+- New to machine learning? Read [docs/ML_GUIDE.md](docs/ML_GUIDE.md).
 
 ## Application workflow
 
@@ -65,7 +76,9 @@ The vmmin port is not yet end-to-end scientific parity: data normalisation, rand
 
 ## Repository map
 
-- `app.py`: Streamlit application entry point.
+- `src/annz_rebuilt/webapp/`: the local web app: `server.py` (FastAPI URLs), `jobs.py` (background tasks), `workspace.py` (saved state), `static/` (HTML, CSS and JavaScript).
+- `app.py`: the older Streamlit interface, kept as a fallback.
+- `docs/ML_GUIDE.md`: machine learning explained for Python programmers new to ML.
 - `src/annz_rebuilt/`: reusable application and scientific-computing modules.
 - `tests/`: automated regression and workflow tests.
 - `docs/user-guide/`: local usage and project workflow documentation.
@@ -74,7 +87,7 @@ The vmmin port is not yet end-to-end scientific parity: data normalisation, rand
 - `docs/research/`: research notes and meeting outcomes.
 - `installation/`: platform installation resources and guides.
 - `pyproject.toml`: package metadata and dependency declarations.
-- `Install_ANNzPlus.bat`, `Run_ANNzPlus.bat`: Windows setup and launch entry points.
+- `Install_ANNzPlus.bat`, `Run_ANNzPlus.bat`, `Run_ANNzPlus_Streamlit.bat`: Windows setup and launch entry points.
 
 ## Project ZIP
 

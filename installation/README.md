@@ -12,7 +12,8 @@ See [Windows installation guide](windows/README.md).
 - `windows/Create_ANNzPlus_Shortcut.ps1`: creates Desktop and Start Menu
   shortcuts.
 - Repository-root `Install_ANNzPlus.bat`: user-facing one-click installer.
-- Repository-root `Run_ANNzPlus.bat`: user-facing application launcher.
+- Repository-root `Run_ANNzPlus.bat`: user-facing launcher for the local web app.
+- Repository-root `Run_ANNzPlus_Streamlit.bat`: launcher for the older Streamlit interface.
 
 ## Dependencies
 

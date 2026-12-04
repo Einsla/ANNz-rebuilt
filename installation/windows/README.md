@@ -32,6 +32,9 @@ Run these commands in PowerShell from the repository root:
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install --upgrade pip
 .venv\Scripts\python.exe installation\windows\install.py
+set PYTHONPATH=src
+.venv\Scripts\python.exe -m annz_rebuilt.webapp
+rem older interface:
 .venv\Scripts\python.exe -m streamlit run app.py
 ```
 
