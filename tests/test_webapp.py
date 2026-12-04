@@ -1,0 +1,218 @@
+"""End-to-end tests of the local web app through its HTTP API."""
+
+from __future__ import annotations
+
+import io
+import time
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+pytest.importorskip("torch")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from annz_rebuilt.webapp import create_app  # noqa: E402
+
+
+def _catalogue(rows=300, seed=0) -> bytes:
+    rng = np.random.default_rng(seed)
+    g, r = rng.uniform(-1, 1, rows), rng.uniform(-1, 1, rows)
+    return (
+        pd.DataFrame(
+            {
+                "g": g,
+                "r": r,
+                "g_err": 0.02,
+                "r_err": 0.03,
+                "logsigma": 0.5 * g - 0.3 * r + rng.normal(0, 0.1, rows),
+            }
+        )
+        .to_csv(index=False)
+        .encode()
+    )
+
+
+def _wait(client, timeout=300):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        job = client.get("/api/job").json()
+        if job["status"] != "running":
+            assert job["status"] == "done", job
+            return job
+        time.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def _run(client, url, payload=None, files=None):
+    response = client.post(url, json=payload, files=files)
+    assert response.status_code == 200, response.text
+    if response.json().get("status") == "running":
+        return _wait(client)
+    return response.json()
+
+
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(tmp_path / "workspace")) as test_client:
+        yield test_client
+
+
+def _prepare(client):
+    data = _catalogue()
+    _run(client, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    _run(client, "/api/selection", {"inputs": ["g", "r"], "targets": ["logsigma"]})
+    _run(client, "/api/prepare", {"train_percent": 70, "validation_percent": 15})
+    _run(client, "/api/network", {"hidden_layers": [6], "hidden_activations": ["tanh"]})
+    return data
+
+
+def test_page_and_empty_state_are_served(client):
+    page = client.get("/")
+    assert page.status_code == 200 and "Galaxy Neural Network Analysis" in page.text
+    assert client.get("/app.js").status_code == 200
+    state = client.get("/api/state").json()
+    assert state["has_catalogue"] is False and state["has_model"] is False
+    error = client.post("/api/prepare", json={})
+    assert error.status_code == 400 and "Upload" in error.json()["detail"]
+
+
+def test_modern_committee_flow_through_the_api(client, tmp_path):
+    data = _prepare(client)
+    state = client.get("/api/state").json()
+    assert state["preview"]["columns"][:2] == ["g", "r"]
+    assert state["preparation"]["rows_by_split"]["train"] > 150
+
+    _run(client, "/api/analyse", {"rows_per_batch": 1000})
+    assert client.get("/api/state").json()["tables"]["correlations"] is not None
+
+    _run(
+        client,
+        "/api/settings",
+        {
+            "training_mode": "modern",
+            "error_columns": {"g": "g_err", "r": "r_err"},
+            "sigma_input_method": "monte_carlo",
+            "mc_draws": 30,
+        },
+    )
+    job = _run(
+        client,
+        "/api/train",
+        {"epochs": 3, "learning_rate": 0.01, "committee_size": 2, "input_noise": True},
+    )
+    assert job["result"]["completed_epoch"] == 3
+    state = client.get("/api/state").json()
+    assert state["trained_mode"] == "modern"
+    assert state["architecture"]["output_mode"] == "gaussian"
+    assert state["state"]["training_config"]["input_noise_columns"] == {
+        "g": "g_err",
+        "r": "r_err",
+    }
+
+    _run(client, "/api/evaluate", {"split": "test"})
+    report = client.get("/api/state").json()["tables"]["evaluation"]
+    assert "coverage_68" in report["columns"]
+
+    job = _run(
+        client,
+        "/api/predict",
+        files={"file": ("new.csv", data, "text/csv")},
+    )
+    name = job["result"]["file"]
+    predictions = pd.read_csv(
+        io.BytesIO(client.get(f"/api/download/predictions/{name}").content)
+    )
+    assert "logsigma_sigma_total" in predictions and len(predictions) == 300
+
+    model = client.get("/api/download/model")
+    assert model.status_code == 200
+    project = client.get("/api/download/project?include_data=true")
+    assert project.status_code == 200
+
+    # A fresh server can load the saved model and predict without training.
+    with TestClient(create_app(tmp_path / "second")) as other:
+        message = _run(
+            other,
+            "/api/open/model",
+            files={"file": ("m.annzmodel", model.content, "application/zip")},
+        )
+        assert "loaded" in message["message"]
+        loaded = other.get("/api/state").json()
+        assert loaded["state"]["model_loaded"] is True
+        assert loaded["state"]["error_columns"] == {"g": "g_err", "r": "r_err"}
+        assert loaded["state"]["uncertainty"]["sigma_input_method"] == "monte_carlo"
+        assert other.post("/api/train", json={}).status_code == 400
+        job = _run(other, "/api/predict", files={"file": ("p.csv", data, "text/csv")})
+        assert job["result"]["predicted_rows"] == 300
+
+    # And it can reopen the full project, including the catalogue.
+    with TestClient(create_app(tmp_path / "third")) as other:
+        _run(
+            other,
+            "/api/open/project",
+            files={"file": ("p.zip", project.content, "application/zip")},
+        )
+        reopened = other.get("/api/state").json()
+        assert reopened["has_catalogue"] and reopened["has_model"]
+        assert reopened["state"]["training_mode"] == "modern"
+        _run(other, "/api/evaluate", {"split": "validation"})
+
+
+def test_single_network_continues_and_settings_changes_clear_the_model(client):
+    _prepare(client)
+    first = _run(client, "/api/train", {"epochs": 2, "learning_rate": 0.01})
+    second = _run(client, "/api/train", {"epochs": 2, "learning_rate": 0.01})
+    assert first["result"]["completed_epoch"] == 2
+    assert second["result"]["completed_epoch"] == 4
+    _run(client, "/api/evaluate", {"split": "test"})
+    assert client.get("/api/state").json()["has_model"]
+
+    # Changing the network shape makes the trained weights unusable.
+    _run(client, "/api/network", {"hidden_layers": [4, 4]})
+    state = client.get("/api/state").json()
+    assert not state["has_model"] and state["tables"]["evaluation"] is None
+    assert state["architecture"]["hidden_activations"] == ["tanh", "tanh"]
+
+
+def test_optimisation_and_legacy_committee(client):
+    _prepare(client)
+    job = _run(
+        client,
+        "/api/optimise",
+        {
+            "optimizer": "adam",
+            "activation_choices": [["tanh", "relu"]],
+            "learning_rates": [0.01],
+            "max_epochs": 2,
+            "patience": 2,
+        },
+    )
+    assert job["result"]["activations"][0] in {"tanh", "relu"}
+    state = client.get("/api/state").json()
+    assert len(state["tables"]["optimisation"]["rows"]) == 2
+    assert state["has_model"]
+
+    _run(client, "/api/settings", {"training_mode": "legacy"})
+    assert not client.get("/api/state").json()["has_model"]
+    _run(client, "/api/train", {"epochs": 1, "committee_size": 3})
+    _run(client, "/api/evaluate", {"split": "test"})
+    report = client.get("/api/state").json()["tables"]["evaluation"]
+    assert "mean_committee_std" in report["columns"]
+
+
+def test_jobs_can_be_stopped(client):
+    _prepare(client)
+    response = client.post("/api/train", json={"epochs": 2000, "learning_rate": 0.01})
+    assert response.json()["status"] == "running"
+    assert client.post("/api/prepare", json={}).status_code == 409
+    client.post("/api/job/cancel")
+    deadline = time.time() + 60
+    while client.get("/api/job").json()["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.05)
+    assert client.get("/api/job").json()["status"] == "cancelled"
+    assert not client.get("/api/state").json()["has_model"]
