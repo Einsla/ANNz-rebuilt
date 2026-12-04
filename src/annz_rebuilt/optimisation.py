@@ -32,7 +32,9 @@ def plan_activation_search(
     """
     if not activation_choices or not all(activation_choices):
         raise ValueError("Choose at least one activation for every hidden layer.")
-    rates = [float(rate) for rate in learning_rates] if optimizer_name == "adam" else [1.0]
+    rates = (
+        [float(rate) for rate in learning_rates] if optimizer_name == "adam" else [1.0]
+    )
     if not rates:
         raise ValueError("Choose at least one learning rate.")
     return [
@@ -84,7 +86,9 @@ def run_activation_search(
 
         def candidate_epoch(event, index=index):
             if on_epoch:
-                on_epoch({**event, "candidate": index + 1, "candidates": len(candidates)})
+                on_epoch(
+                    {**event, "candidate": index + 1, "candidates": len(candidates)}
+                )
 
         result = train_model(
             source,

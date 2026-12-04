@@ -1,0 +1,214 @@
+"""The web app's memory: settings, data and trained model, kept on disk.
+
+Streamlit kept everything in ``st.session_state``. The web app instead keeps
+one ``Workspace`` object in the server and mirrors it to a folder, so a page
+refresh or a server restart does not lose a trained model.
+
+Folder layout (all files are optional until the step that creates them)::
+
+    state.json          settings chosen in the page (columns, splits, network ...)
+    catalogue.csv|tsv   the uploaded galaxy catalogue
+    checkpoint.bin      trained weights (single network or committee)
+    history.csv         loss per epoch
+    evaluation.csv      latest evaluation report
+    optimisation.csv    ranked activation-search results
+    quality.csv         data-quality summary from the analysis step
+    correlations.csv    exploratory correlation matrix
+    predictions/        prediction CSV files written by the predict step
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import threading
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from ..architecture import Architecture, NetworkStructure
+from ..data_preparation import DataPreparation
+
+TRAINING_MODES = ("single", "legacy", "modern")
+
+DEFAULT_STATE: dict[str, Any] = {
+    "catalogue_name": None,
+    "catalogue_sha256": None,
+    "columns": [],
+    "inputs": [],
+    "targets": [],
+    "preparation": None,
+    "hidden_layers": [10],
+    "hidden_activations": None,
+    "training_mode": "single",
+    "training_config": {},
+    "error_columns": {},
+    "uncertainty": {
+        "sigma_input_method": "jacobian",
+        "mc_draws": 100,
+        "include_sigma_input": True,
+    },
+    "model_loaded": False,
+}
+
+# Table files kept next to state.json, by their name in the API.
+TABLE_FILES = {
+    "history": "history.csv",
+    "evaluation": "evaluation.csv",
+    "optimisation": "optimisation.csv",
+    "quality": "quality.csv",
+    "correlations": "correlations.csv",
+}
+
+
+def training_mode_from_config(training_config: dict) -> str:
+    """Which training mode produced a saved model ("single", "legacy" or "modern")."""
+    if training_config.get("committee_type") == "modern":
+        return "modern"
+    if training_config.get("committee_enabled", False):
+        return "legacy"
+    return "single"
+
+
+class Workspace:
+    """Settings and results of the current analysis, mirrored to ``folder``."""
+
+    def __init__(self, folder: str | Path):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / "predictions").mkdir(exist_ok=True)
+        # The server handles requests on several threads; this lock makes
+        # sure two requests never change the workspace at the same moment.
+        self.lock = threading.RLock()
+        self.state: dict[str, Any] = json.loads(json.dumps(DEFAULT_STATE))
+        state_file = self.folder / "state.json"
+        if state_file.exists():
+            try:
+                saved = json.loads(state_file.read_text(encoding="utf-8"))
+                self.state.update(
+                    {k: v for k, v in saved.items() if k in DEFAULT_STATE}
+                )
+            except (OSError, json.JSONDecodeError):
+                pass  # A damaged state file just means starting fresh.
+
+    # -- saving ------------------------------------------------------------
+
+    def save(self) -> None:
+        with self.lock:
+            temporary = self.folder / "state.json.tmp"
+            temporary.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
+            temporary.replace(self.folder / "state.json")
+
+    def reset(self) -> None:
+        """Forget everything and start a new, empty analysis."""
+        with self.lock:
+            for item in self.folder.iterdir():
+                if item.name == "predictions":
+                    continue
+                if item.is_dir():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink()
+            self.state = json.loads(json.dumps(DEFAULT_STATE))
+            self.save()
+
+    # -- catalogue -----------------------------------------------------------
+
+    @property
+    def catalogue_path(self) -> Path | None:
+        name = self.state.get("catalogue_name")
+        if not name:
+            return None
+        path = self.folder / (
+            "catalogue.tsv" if name.lower().endswith(".tsv") else "catalogue.csv"
+        )
+        return path if path.exists() else None
+
+    @property
+    def separator(self) -> str:
+        name = self.state.get("catalogue_name") or ""
+        return "\t" if name.lower().endswith(".tsv") else ","
+
+    def store_catalogue(self, file_object, filename: str) -> None:
+        """Copy an uploaded catalogue to disk in pieces (no size limit in memory)."""
+        with self.lock:
+            for old in ("catalogue.csv", "catalogue.tsv"):
+                (self.folder / old).unlink(missing_ok=True)
+            target = self.folder / (
+                "catalogue.tsv"
+                if filename.lower().endswith(".tsv")
+                else "catalogue.csv"
+            )
+            digest = hashlib.sha256()
+            with target.open("wb") as handle:
+                while True:
+                    block = file_object.read(1024 * 1024)
+                    if not block:
+                        break
+                    digest.update(block)
+                    handle.write(block)
+            self.state["catalogue_name"] = filename
+            self.state["catalogue_sha256"] = digest.hexdigest()
+
+    # -- tables and checkpoint -------------------------------------------------
+
+    def read_table(self, name: str) -> pd.DataFrame | None:
+        path = self.folder / TABLE_FILES[name]
+        if not path.exists():
+            return None
+        index_col = 0 if name == "correlations" else None
+        return pd.read_csv(path, index_col=index_col)
+
+    def write_table(self, name: str, frame: pd.DataFrame | None) -> None:
+        path = self.folder / TABLE_FILES[name]
+        if frame is None:
+            path.unlink(missing_ok=True)
+        else:
+            frame.to_csv(path, index=(name == "correlations"))
+
+    @property
+    def checkpoint(self) -> bytes | None:
+        path = self.folder / "checkpoint.bin"
+        return path.read_bytes() if path.exists() else None
+
+    @checkpoint.setter
+    def checkpoint(self, blob: bytes | None) -> None:
+        path = self.folder / "checkpoint.bin"
+        if blob is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(blob)
+
+    def clear_model(self) -> None:
+        """Drop the trained model and its reports (after settings change)."""
+        with self.lock:
+            self.checkpoint = None
+            for name in ("history", "evaluation", "optimisation"):
+                self.write_table(name, None)
+            self.state["training_config"] = {}
+
+    # -- objects used by the ML code ------------------------------------------
+
+    @property
+    def preparation(self) -> DataPreparation | None:
+        config = self.state.get("preparation")
+        return DataPreparation.from_config_dict(config) if config else None
+
+    def architecture(self) -> Architecture | None:
+        """The network described by the current settings, or None if incomplete."""
+        try:
+            structure = NetworkStructure(
+                tuple(self.state["inputs"]),
+                tuple(self.state["targets"]),
+                tuple(self.state["hidden_layers"]),
+            )
+        except ValueError:
+            return None
+        activations = self.state.get("hidden_activations")
+        if not activations or len(activations) != len(structure.hidden_layers):
+            # Without an optimisation result every hidden layer uses tanh.
+            activations = ["tanh"] * len(structure.hidden_layers)
+        output_mode = "gaussian" if self.state["training_mode"] == "modern" else "point"
+        return structure.with_activations(activations, output_mode)
