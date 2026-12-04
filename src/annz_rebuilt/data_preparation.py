@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import BinaryIO, Iterator, Sequence
+from typing import BinaryIO, Iterator, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -271,12 +271,19 @@ def iter_prepared_batches(
     batch_size: int | None = None,
     separator: str | None = ",",
     shuffle_seed: int | None = None,
-) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    error_columns: Mapping[str, str] | None = None,
+) -> Iterator[tuple[np.ndarray, ...]]:
     """Yield normalized input and target arrays for one split in bounded batches.
 
     Rows are shuffled within each source chunk. Supplying a different
     shuffle_seed each epoch changes mini-batch order while remaining
     reproducible for a fixed seed and catalogue.
+
+    When error_columns maps input names to 1-sigma error columns, a third array
+    of input errors (divided by the input scale, i.e. in normalized units) is
+    yielded in the same row order. Inputs without a mapping, and missing,
+    non-finite or negative error values, get an error of zero. Rows are never
+    dropped because of their error values, so split assignments are unchanged.
     """
     if batch_size is None:
         batch_size = preparation.batch_size
@@ -294,6 +301,12 @@ def iter_prepared_batches(
     input_scale = np.asarray(preparation.input_scale)
     target_mean = np.asarray(preparation.target_mean)
     target_scale = np.asarray(preparation.target_scale)
+    error_columns = dict(error_columns or {})
+    unknown = set(error_columns).difference(preparation.input_columns)
+    if unknown:
+        raise ValueError(
+            "Error mappings refer to non-input columns: " + ", ".join(sorted(unknown))
+        )
 
     for chunk in _read_chunks(
         source,
@@ -313,13 +326,31 @@ def iter_prepared_batches(
         chosen = masks[split] & valid_inputs & valid_targets
         inputs = (input_values[chosen] - input_mean) / input_scale
         targets = (target_values[chosen] - target_mean) / target_scale
+        errors = None
+        if error_columns:
+            missing = [n for n in error_columns.values() if n not in chunk.columns]
+            if missing:
+                raise ValueError("Missing error columns: " + ", ".join(missing))
+            errors = np.zeros((int(chosen.sum()), len(preparation.input_columns)))
+            for index, name in enumerate(preparation.input_columns):
+                error_name = error_columns.get(name)
+                if error_name:
+                    column = pd.to_numeric(chunk[error_name], errors="coerce").to_numpy(
+                        dtype=np.float64
+                    )[chosen]
+                    usable = np.isfinite(column) & (column >= 0)
+                    errors[:, index] = np.where(usable, column, 0.0)
+            errors /= input_scale
 
         if len(inputs):
             order = shuffle_rng.permutation(len(inputs))
             inputs = inputs[order]
             targets = targets[order]
+            if errors is not None:
+                errors = errors[order]
             for start in range(0, len(inputs), batch_size):
-                yield (
-                    inputs[start : start + batch_size],
-                    targets[start : start + batch_size],
-                )
+                stop = start + batch_size
+                if errors is None:
+                    yield inputs[start:stop], targets[start:stop]
+                else:
+                    yield inputs[start:stop], targets[start:stop], errors[start:stop]
