@@ -1230,9 +1230,8 @@ if architecture is not None and preparation is not None:
         if report is not None:
             st.dataframe(report, hide_index=True, use_container_width=True)
             st.caption(
-                "Q2 is the external predictive coefficient of determination: "
-                "1 - PRESS / sum((observed target - training-set mean)^2). "
-                "R2 uses the evaluated split's own mean. For targets named z, "
+                "R2 = 1 - sum of squared errors / total variance of the "
+                "evaluated split. For targets named z, "
                 "redshift, z_spec, zspec, specz, or spec_z, the report also includes "
                 "the ANNz+ photo-z metrics: normalized sigma_RMS, sigma_68, and "
                 "outlier fraction (|delta z| >= 0.15). MAE/RMSE use original target units."
@@ -1390,9 +1389,6 @@ if (
             ),
             "committee_variance_rule": (
                 "M/(M-1) corrected member variance for M > 2; zero for M <= 2"
-            ),
-            "q2_definition": (
-                "Predictive Q2 = 1 - PRESS / sum((observed - training-set mean)^2)"
             ),
         },
     )

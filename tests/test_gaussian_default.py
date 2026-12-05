@@ -105,6 +105,7 @@ def test_point_baseline_trains_continues_evaluates_and_predicts(data):
         io.BytesIO(source), point, preparation, second["checkpoint_bytes"], device="cpu"
     )
     assert set(report.columns) >= {"MAE", "RMSE", "R2"}
+    assert "Q2" not in report.columns
     result = predict_single(
         np.array([[0.2, -0.4]]),
         point,
@@ -119,6 +120,14 @@ def test_point_baseline_trains_continues_evaluates_and_predicts(data):
     )
     _, metadata = unpack_committee(committee["checkpoint_bytes"])
     assert metadata["committee_type"] == "legacy" and "optimizer" not in metadata
+    legacy_report = evaluate_committee(
+        io.BytesIO(source),
+        point,
+        preparation,
+        committee["checkpoint_bytes"],
+        device="cpu",
+    )
+    assert "mean_committee_std" in legacy_report and "Q2" not in legacy_report
     assert "mean_committee_std" in evaluate_committee(
         io.BytesIO(source),
         point,

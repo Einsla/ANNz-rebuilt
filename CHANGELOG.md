@@ -51,6 +51,11 @@ output, point kept as baseline.
 - The activation search trains candidates in the chosen output mode (ranked
   by validation NLL for Gaussian, MSE for point).
 
+### Removed
+- Predictive Q2 is no longer reported by evaluation (single networks, legacy
+  and modern committees) or stored in model metadata. For large samples it is
+  almost identical to R2, which is still reported.
+
 ### Changed
 - Training choices are now **Output** (Gaussian default, Point (baseline)) and
   **Members**. Gaussian members always form a modern committee (one member =

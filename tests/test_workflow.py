@@ -152,7 +152,8 @@ def test_adam_loss_is_mean_over_all_targets_and_metrics_work(prepared):
         device="cpu",
     )
     assert set(report["target"]) == {"z", "mass"}
-    assert {"MAE", "RMSE", "R2", "Q2", "sigma_RMS"}.issubset(report.columns)
+    assert {"MAE", "RMSE", "R2", "sigma_RMS"}.issubset(report.columns)
+    assert "Q2" not in report.columns
 
 
 def test_prediction_export_skips_invalid_rows(prepared, tmp_path):
@@ -414,9 +415,7 @@ def test_portable_model_bundle_round_trip(prepared):
         ]
     )
     results = pd.DataFrame([{"architecture": 8, "validation_loss": 0.11}])
-    metrics = pd.DataFrame(
-        [{"target": "z", "MAE": 0.1, "RMSE": 0.2, "R2": 0.9, "Q2": 0.88}]
-    )
+    metrics = pd.DataFrame([{"target": "z", "MAE": 0.1, "RMSE": 0.2, "R2": 0.9}])
     artifact = create_model_bundle(
         architecture.to_config_dict(),
         preparation.to_config_dict(),

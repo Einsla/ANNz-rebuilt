@@ -38,7 +38,7 @@ The upstream repository contains one implementation directory per activation fun
 - Single-network prediction exports the propagated input uncertainty for each target. Committee prediction exports committee disagreement, propagated input uncertainty, and their quadrature total as separate columns.
 - The committee uncertainty path follows the original C++ Tanh/test.cpp implementation. Single-network Jacobian propagation is a mathematically valid extension of the same first-order error-propagation principle; the original C++ committee code is the reference for the ensemble path.
 - Error-column mappings are stored in the model bundle and restored when the model is loaded. Committee checkpoints are embedded in the existing .annzmodel bundle, so a saved committee can be reloaded for prediction without retraining.
-- Evaluation reports MAE, RMSE, split-relative R2 and external predictive Q2. For conventional redshift target names (`z`, `redshift`, `z_spec`, `zspec`, `specz`, `spec_z`), it also reports the three ANNz+ photo-z metrics.
+- Evaluation reports MAE, RMSE and split-relative R2. For conventional redshift target names (`z`, `redshift`, `z_spec`, `zspec`, `specz`, `spec_z`), it also reports the three ANNz+ photo-z metrics.
 - Portable project ZIPs preserve architecture, split/scaling settings, training configuration, search results, training history and checkpoints.
 
 ## Important differences from C++
@@ -63,11 +63,7 @@ For a recognised redshift target:
 - `sigma_68 = (quantile_84.1(delta_z) - quantile_15.9(delta_z)) / 2`
 - `outlier_fraction_percent = 100 * mean(abs(delta_z) >= 0.15)`
 
-Predictive Q2 is calculated as:
-
-`Q2 = 1 - PRESS / sum((y_i - mean_train(y))^2)`
-
-It uses the training-target mean as its reference. R2 uses the evaluated split's own mean. Q2 is not Pearson correlation squared and is not LOOCV.
+R2 is calculated as `1 - sum((y_i - prediction_i)^2) / sum((y_i - mean_split(y))^2)`, using the evaluated split's own mean. Predictive Q2 (the same formula referenced to the training-target mean) was removed in 5.0.0 because for large samples it is almost identical to R2.
 
 The optimisation objective is mean squared error in the scaled target space. The reported MAE/RMSE are converted back to the original target units.
 

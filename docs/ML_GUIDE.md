@@ -211,7 +211,6 @@ See [development/UNCERTAINTY.md](development/UNCERTAINTY.md) for when to leave
 | MAE | average size of the error, in target units |
 | RMSE | like MAE but punishes large errors more |
 | R2 | fraction of the target's variation that the model explains (1 = perfect) |
-| Q2 | like R2 but measured against the training mean (predictive check) |
 | coverage_68 | fraction of galaxies whose true value lies within prediction +/- sigma_total; about 0.68 means the uncertainties are the right size |
 
 ### Health check against the point baseline

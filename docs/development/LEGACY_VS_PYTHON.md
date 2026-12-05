@@ -26,7 +26,7 @@ This document distinguishes behaviour reproduced from the original [ANNzPlus C++
 | Committee scatter | Legacy sample-variance correction; zero for one or two members | Implements the same correction |
 | Input measurement errors | Input rows include measurement-error values; used by test/committee uncertainty calculation, not as extra network inputs | User maps named error columns at prediction time; errors are not added to network inputs |
 | Error propagation | Uses network Jacobians and committee rules | Uses PyTorch Jacobians and propagates independent errors in quadrature; committee path follows legacy equations |
-| Evaluation | Legacy photo-z outputs and metrics | MAE, RMSE, R-squared, predictive Q-squared and recognised photo-z metrics |
+| Evaluation | Legacy photo-z outputs and metrics | MAE, RMSE, R-squared and recognised photo-z metrics |
 | Modern committee | Not available | Python-only deep ensemble of Gaussian (mean + learned width) networks trained with Gaussian NLL using Adam; reports sigma_model, sigma_learned, sigma_input (Jacobian or Monte Carlo), sigma_total and 68% coverage. See [UNCERTAINTY.md](UNCERTAINTY.md) |
 | Model persistence | Legacy network state/weight files | Model bundles and project ZIPs preserve best-validation weights, matching Adam state, architecture, scaling, settings, full run history and a monotonic continuation counter |
 
@@ -64,7 +64,7 @@ predicts clearly worse or its 68% coverage is far from 0.68.
 3. **Input representation:** Python uses named CSV/TSV columns and explicit mappings from each input to its 1-sigma error column. The legacy format uses a fixed record layout containing inputs, input errors and optional targets.
 4. **Uncertainty assumptions:** Python's input-error propagation assumes independent input errors. Correlated measurement errors would require a covariance matrix. Single-network Jacobian propagation is a first-order extension; the committee equations follow the legacy implementation.
 5. **Data splitting:** Python currently uses deterministic random splitting, not survey-field/object grouping or a redshift-stratified strategy. The best scientific split depends on the generalisation question.
-6. **Metrics:** Python reports predictive Q-squared using the training-target mean as the reference denominator. Its R-squared uses the evaluated split's own mean. Predictive Q-squared is not LOOCV Q-squared and is not Pearson correlation squared.
+6. **Metrics:** Python reports R-squared using the evaluated split's own mean. Predictive Q-squared (referenced to the training-target mean) was removed in 5.0.0: for large samples it is almost identical to R-squared.
 7. **Parity evidence:** Passing software tests confirms code paths and regression behaviour, not scientific equivalence. Matched C++/Python fixtures and catalogue-level comparisons are still required.
 
 ## What is already implemented

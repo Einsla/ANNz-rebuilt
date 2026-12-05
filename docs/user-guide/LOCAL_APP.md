@@ -49,7 +49,7 @@ The web app saves the uploaded catalogue, settings, trained model, reports and p
 5. Choose the output (**Gaussian**, the default, or **Point (baseline)**) and describe the network: hidden-layer widths and one activation per layer.
 6. Optionally compare activation functions and learning rates. Each candidate is trained with Adam from fresh weights in the chosen output mode and ranked by validation loss (NLL for Gaussian, MSE for point), with optional early stopping. The search is capped at 24 candidates.
 7. Train with Adam. **Members** = 1 trains one network; more members train a committee.
-8. Evaluate on validation or test data using MAE, RMSE, predictive Q-squared, R-squared, and ANNz+ photo-z metrics when the target is a recognised redshift column.
+8. Evaluate on validation or test data using MAE, RMSE, R-squared, and ANNz+ photo-z metrics when the target is a recognised redshift column.
 9. Upload a catalogue with the selected input columns to write predictions as CSV.
 
 Map input measurement-error columns in the **Input measurement-error columns** box before section 6. The same mapping is used for modern-committee training noise, evaluation and prediction.

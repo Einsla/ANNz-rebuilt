@@ -114,6 +114,7 @@ def test_gaussian_nll_recovers_known_noise_level_and_coverage():
         device="cpu",
     )
     assert report.loc[0, "coverage_68"] == pytest.approx(0.68, abs=0.08)
+    assert "Q2" not in report.columns
     assert report.loc[0, "sigma_input_method"].startswith("none")
 
 

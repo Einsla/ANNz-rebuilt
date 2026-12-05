@@ -7,7 +7,7 @@ Reading guide (see docs/ML_GUIDE.md for the ideas behind each step):
 * train_model          - entry point: checks the settings, then trains with Adam.
     _train_adam        - the epoch loop for Adam, built from the helpers below:
       _start_or_resume_adam, _run_one_adam_epoch, _BestModelTracker
-* evaluate_model       - error metrics (MAE, RMSE, R2, Q2, photo-z) on a split.
+* evaluate_model       - error metrics (MAE, RMSE, R2, photo-z) on a split.
 * predict_single       - predictions plus Jacobian input-error propagation.
 * write_predictions_csv - predict a whole catalogue chunk by chunk.
 
@@ -615,11 +615,9 @@ def evaluate_model(
     device: str = "auto",
     redshift_targets: tuple[str, ...] | list[str] | None = None,
 ) -> pd.DataFrame:
-    """Calculate predictive Q2, R2, MAE/RMSE and ANNz+ photo-z metrics.
+    """Calculate R2, MAE/RMSE and ANNz+ photo-z metrics.
 
-    Q2 uses the training-target mean as its reference (external predictive
-    coefficient of determination). R2 uses the evaluated split's own mean.
-    Photo-z metrics are calculated only for explicitly selected redshift
+    R2 uses the evaluated split's own mean. Photo-z metrics are calculated only for explicitly selected redshift
     targets, or automatically for conventional redshift column names.
     """
     if split not in {"train", "validation", "test"}:
@@ -683,8 +681,6 @@ def evaluate_model(
     if count == 0:
         raise ValueError(f"The {split} split has no rows to evaluate.")
     split_total = np.maximum(squares - np.square(sums) / count, 0.0)
-    # External predictive Q2 is referenced to the training-set target mean.
-    q2_total = np.maximum(squares - 2.0 * mean * sums + count * np.square(mean), 0.0)
     result = []
     for i, name in enumerate(architecture.target_columns):
         row = {
@@ -695,7 +691,6 @@ def evaluate_model(
             "R2": 1 - sq_error[i] / split_total[i]
             if split_total[i] > 0
             else float("nan"),
-            "Q2": 1 - sq_error[i] / q2_total[i] if q2_total[i] > 0 else float("nan"),
         }
         if name in photoz_names:
             delta = np.concatenate(photoz_residuals[name])

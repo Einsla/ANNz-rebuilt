@@ -447,9 +447,6 @@ def evaluate_committee(
     if not count:
         raise ValueError(f"The {split} split has no rows to evaluate.")
     total = np.maximum(sum_y2 - np.square(sum_y) / count, 0.0)
-    q2_total = np.maximum(
-        sum_y2 - 2.0 * y_mean * sum_y + count * np.square(y_mean), 0.0
-    )
     return pd.DataFrame(
         [
             {
@@ -458,9 +455,6 @@ def evaluate_committee(
                 "MAE": sum_abs[i] / count,
                 "RMSE": np.sqrt(sum_sqerr[i] / count),
                 "R2": 1.0 - sum_sqerr[i] / total[i] if total[i] > 0 else float("nan"),
-                "Q2": 1.0 - sum_sqerr[i] / q2_total[i]
-                if q2_total[i] > 0
-                else float("nan"),
                 "mean_committee_std": sum_committee_std[i] / count,
             }
             for i, name in enumerate(architecture.target_columns)
@@ -953,9 +947,6 @@ def evaluate_modern_committee(
     if not count:
         raise ValueError(f"The {split} split has no rows to evaluate.")
     total = np.maximum(sums["y2"] - np.square(sums["y"]) / count, 0.0)
-    q2_total = np.maximum(
-        sums["y2"] - 2.0 * y_mean * sums["y"] + count * np.square(y_mean), 0.0
-    )
     rows = []
     for i, name in enumerate(architecture.target_columns):
         rows.append(
@@ -966,9 +957,6 @@ def evaluate_modern_committee(
                 "RMSE": float(np.sqrt(sums["sqerr"][i] / count)),
                 "R2": 1.0 - sums["sqerr"][i] / total[i]
                 if total[i] > 0
-                else float("nan"),
-                "Q2": 1.0 - sums["sqerr"][i] / q2_total[i]
-                if q2_total[i] > 0
                 else float("nan"),
                 "mean_sigma_input": sums["sigma_input"][i] / count,
                 "mean_sigma_model": sums["sigma_model"][i] / count,

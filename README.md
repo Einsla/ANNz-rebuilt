@@ -61,7 +61,7 @@ For development:
 5. Describe the network: the output (Gaussian by default, or Point as a baseline), the hidden-layer widths and an activation function for each hidden layer.
 6. Optionally search activation functions and learning rates; candidates are ranked by validation loss (NLL for Gaussian, MSE for point).
 7. Train with Adam: one network or a committee of N members. Gaussian members form a modern committee (deep ensemble); point members use the legacy ANNzPlus committee rules. Patience-based early stopping is optional.
-8. Evaluate using MAE, RMSE, predictive Q-squared, R-squared, and ANNz+ photo-z metrics for recognised redshift targets.
+8. Evaluate using MAE, RMSE, R-squared, and ANNz+ photo-z metrics for recognised redshift targets.
 9. Generate predictions for another catalogue and export them as CSV. Map each input variable to its 1-sigma error column to export Jacobian-propagated input uncertainty. The legacy committee additionally reports committee disagreement and the combined uncertainty. The modern committee reports `sigma_input` (Jacobian or Monte Carlo), `sigma_model`, `sigma_learned`, `sigma_total` and 68% bounds, and its evaluation reports `coverage_68`. See [docs/development/UNCERTAINTY.md](docs/development/UNCERTAINTY.md).
 10. Save a reusable settings ZIP or a full project ZIP with optional source data.
 
