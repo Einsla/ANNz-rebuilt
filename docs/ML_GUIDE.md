@@ -76,11 +76,16 @@ gradients, below). `torch.as_tensor(array)` converts a NumPy array.
 
 ### Point and Gaussian networks
 
-- A **point** network outputs one number per target: its best guess.
-- A **Gaussian** network outputs two per target: the guess `mu` and a width
-  `sigma` saying how uncertain it is for this galaxy. `split_output()` cuts
-  the raw output in half and passes the second half through `softplus`, a
-  smooth function that is always positive.
+- A **Gaussian** network (the default) outputs two numbers per target: the
+  guess `mu` and a width `sigma` saying how uncertain it is for this galaxy.
+  `split_output()` cuts the raw output in half and passes the second half
+  through `softplus`, a smooth function that is always positive, then adds
+  a small minimum (`sigma_floor`, default 0.001 in scaled units) so the
+  width can never shrink to zero.
+- A **point** network outputs one number per target: its best guess. It is
+  kept as a **baseline**: if a Gaussian network predicts clearly worse than
+  a point network of the same shape, something in the Gaussian training
+  needs attention (see the health check in section 6).
 
 ---
 
@@ -115,12 +120,27 @@ for every weight, how much the loss would change if that weight changed a
 tiny bit (the **gradient**). The **optimiser** then uses the gradients to
 update the weights. The **learning rate** sets how big the steps are.
 
-- **Adam** (`torch.optim.Adam`) is a popular optimiser that adapts the step
-  size for each weight separately. It updates after every mini-batch.
-- **Legacy vmmin** (`legacy_vmmin.py`) is a port of the original ANNzPlus
-  C++ optimiser. It looks at the whole training set before each step and
-  keeps a large matrix describing the curvature of the loss, so it is
-  memory-hungry for big networks.
+- **Adam** (`torch.optim.Adam`) is the only optimiser in this project. It
+  adapts the step size for each weight separately and updates after every
+  mini-batch. (The legacy ANNzPlus optimiser, vmmin, was removed in version
+  5.0.0; it is kept in git at tag `v2.0.0`.)
+
+### Keeping Gaussian training stable
+
+Learning a width as well as a mean is harder than learning the mean alone,
+so Gaussian training has a few safeguards (`train_model` arguments, also in
+the web page):
+
+- **Minimum sigma** (`sigma_floor`): if `sigma` could reach zero, the
+  `1/sigma^2` term would explode.
+- **MSE warm-start** (`mse_warmup_epochs`): fit the mean with plain MSE for
+  the first few epochs, then switch to NLL. Those epochs are never picked as
+  the best.
+- **beta-NLL** (`beta_nll`): multiplies each value's loss by `sigma^(2*beta)`
+  (without letting that factor affect the gradient), so the network cannot
+  "give up" on hard galaxies by declaring a large `sigma`. 0 = ordinary NLL.
+- **Gradient clipping** (`gradient_clip_norm`): if one update would be very
+  large, it is scaled down to this size (`clip_grad_norm_`).
 
 ### Epochs, validation and early stopping
 
@@ -194,6 +214,20 @@ See [development/UNCERTAINTY.md](development/UNCERTAINTY.md) for when to leave
 | Q2 | like R2 but measured against the training mean (predictive check) |
 | coverage_68 | fraction of galaxies whose true value lies within prediction +/- sigma_total; about 0.68 means the uncertainties are the right size |
 
+### Health check against the point baseline
+
+*File: `src/annz_rebuilt/baseline.py`, function `compare_point_and_gaussian()`*
+
+Trains a point and a Gaussian network with the same data split, shape,
+activations and seed, then compares them on held-out rows:
+
+- **RMSE and bias** of both: the Gaussian should predict about as well as the
+  point network (a warning appears if it is more than 10% worse).
+- **Mean `sigma_learned` versus the point model's RMS residual:** the learned
+  width estimates the scatter the network cannot explain, so the two should
+  be similar.
+- **coverage_68** of the Gaussian: about 0.68 when the widths are right.
+
 ---
 
 ## 7. Where the web page fits in
@@ -214,7 +248,8 @@ the background (`jobs.py`), and everything is saved in a workspace folder
    `_train_adam`
 4. `committee.py` - `train_committee`, `combine_modern_committee`
 5. `optimisation.py` - trying several activation functions
-6. `webapp/server.py` - how the page calls all of the above
+6. `baseline.py` - the Gaussian-versus-point health check
+7. `webapp/server.py` - how the page calls all of the above
 
 ## Glossary
 
@@ -225,7 +260,7 @@ the background (`jobs.py`), and everything is saved in a workspace folder
 - **gradient**: how the loss changes when one weight changes.
 - **hidden layer**: a layer between the inputs and the outputs.
 - **loss**: a single number measuring how wrong the predictions are.
-- **optimiser**: the rule that updates weights from gradients (Adam, vmmin).
+- **optimiser**: the rule that updates weights from gradients (here, Adam).
 - **overfitting**: learning the training rows by heart instead of the pattern.
 - **tensor**: PyTorch's array type.
 - **weight**: a number inside the network that training adjusts.

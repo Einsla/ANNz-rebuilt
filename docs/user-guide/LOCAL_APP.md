@@ -1,6 +1,6 @@
 # Local app quick start
 
-**Version 4.0.0** is the current release. Every hidden layer has its own activation function; files saved before 4.0.0 cannot be opened. The local web app is the default and the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
+**Version 5.0.0** is the current release. Adam is the only optimiser, the Gaussian output is the default and the point output is kept as a baseline; files saved before 5.0.0 cannot be opened. The local web app is the default and the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
 
 For the latest reviewed implementation state and known parity gaps, see the [22 November 2026 code-review checkpoint](../checkpoints/2026-11-22-deep-code-review.md).
 
@@ -46,40 +46,52 @@ The web app saves the uploaded catalogue, settings, trained model, reports and p
 2. Choose one or more input columns and target columns.
 3. Analyze the catalogue to review invalid values, summary statistics, and exploratory correlations.
 4. Prepare deterministic training, validation, and test splits. Invalid rows are excluded; input and target scaling is fitted from training rows only.
-5. Configure a manual network, or choose **Automatic** in the optimisation section to generate candidate hidden-layer layouts. Choose **Manual** to supply your own layouts.
-6. Choose Adam or legacy vmmin, then compare layouts and activation functions. Adam candidates can also compare learning rates. Each candidate starts from fresh weights and is ranked using validation loss. Adam uses early stopping; vmmin uses its original convergence rules. The search is capped at 24 candidates.
-7. Train or continue the selected network. Adam uses mini-batches and epochs; legacy vmmin uses full-objective optimisation iterations while streaming source chunks.
+5. Choose the output (**Gaussian**, the default, or **Point (baseline)**) and describe the network: hidden-layer widths and one activation per layer.
+6. Optionally compare activation functions and learning rates. Each candidate is trained with Adam from fresh weights in the chosen output mode and ranked by validation loss (NLL for Gaussian, MSE for point), with optional early stopping. The search is capped at 24 candidates.
+7. Train with Adam. **Members** = 1 trains one network; more members train a committee.
 8. Evaluate on validation or test data using MAE, RMSE, predictive Q-squared, R-squared, and ANNz+ photo-z metrics when the target is a recognised redshift column.
 9. Upload a catalogue with the selected input columns to write predictions as CSV.
 
 Map input measurement-error columns in the **Input measurement-error columns** box before section 6. The same mapping is used for modern-committee training noise, evaluation and prediction.
 
-### Training modes
+### Output and members
 
-- **Single network:** one point network (Adam or legacy vmmin).
-- **Legacy ANNzPlus committee:** independent point networks combined with the original C++ committee rules.
-- **Modern committee (deep ensemble):** N Gaussian networks (default 5) trained with the Gaussian negative log-likelihood using Adam, optionally with training-input noise from the mapped error columns. Choose Jacobian or Monte Carlo for `sigma_input`, and whether `sigma_input` is included in `sigma_total`, in the uncertainty settings above section 7. See the [uncertainty guide](../development/UNCERTAINTY.md).
+| Output | Members | What is trained |
+|---|---|---|
+| Gaussian (default) | 1 | one Gaussian network (mean + learned width) |
+| Gaussian | N | modern committee (deep ensemble) of N Gaussian networks |
+| Point (baseline) | 1 | one point network; training again continues it |
+| Point (baseline) | N | legacy ANNzPlus committee of N point networks |
+
+Gaussian networks can add training-input noise from the mapped error columns. Choose Jacobian or Monte Carlo for `sigma_input`, and whether `sigma_input` is included in `sigma_total`, in the uncertainty settings above section 7. See the [uncertainty guide](../development/UNCERTAINTY.md).
+
+### Gaussian training safeguards
+
+| Setting | Default | Purpose |
+|---|---|---|
+| Minimum sigma | 0.001 (scaled units) | stops the learned width collapsing to zero |
+| MSE warm-start epochs | 0 (off) | fits the mean with MSE first; those epochs are never chosen as the best |
+| beta-NLL | 0 (ordinary NLL) | 0.5 stops large widths from hiding a poor mean |
+| Gradient clipping norm | 5.0 (0 = off) | keeps early NLL training stable |
+
+### Health check against the point baseline
+
+In step 7, **Run health check** trains a point and a Gaussian network on the same split, architecture, activations and seed. Compare:
+
+- **RMSE and bias:** the Gaussian should predict about as well as the point baseline. A warning appears if its RMSE is more than 10% worse.
+- **mean sigma_learned vs the point RMS residual:** these should be similar; the learned width estimates the scatter the network cannot explain.
+- **coverage_68:** about 0.68 if the widths are well sized; a warning appears outside 0.60-0.76.
+
+If the Gaussian is clearly worse, try more epochs, an MSE warm-start, beta-NLL = 0.5 or a different learning rate.
 10. Download a reusable settings ZIP or a full project ZIP.
 
 **Important:** Use validation results for model selection. Keep the test split for final assessment after architecture and hyperparameters have been chosen. The optimiser does not inspect the test split.
 
-## Optimisers
+## Optimiser
 
-Adam is the default mini-batch optimiser and uses a learning-rate setting.
-Legacy vmmin ports the original ANNzPlus variable-metric quasi-Newton
-algorithm and supports all seven implemented hidden activations: Tanh, Sigmoid,
-Leaky ReLU, ReLU, Mish, Softplus and SiLU. It evaluates the complete training-set objective and gradient,
-streaming the catalogue in bounded chunks between evaluations; it is not
-mini-batch SGD. It uses a dense inverse-Hessian approximation (O(P**2) CPU
-memory for P weights), and follows
-the legacy convergence/reset rules rather than validation-patience early
-stopping. Use smaller networks with vmmin and Adam for larger architectures.
-Existing L-BFGS checkpoints can restore their model weights, but vmmin starts
-a fresh variable-metric quasi-Newton state when continuing from them.
-
-The port reproduces the optimiser mechanics and weight-decay schedule, but
-full scientific parity still requires matching C++ normalisation, weight
-initialisation and numerical execution. See the development parity notes.
+Adam is the only optimiser: it updates the weights after each mini-batch and
+uses a learning-rate setting. The legacy ANNzPlus vmmin port was removed in
+version 5.0.0 by decision; it is still available at git tag `v2.0.0`.
 
 ## Reusable architecture/settings ZIP
 
@@ -87,9 +99,9 @@ Choose **Download reusable settings ZIP** to save a portable configuration witho
 
 - Winning architecture: input/target columns, hidden-layer layout, and activation.
 - Data-preparation settings: split fractions, random seed, batch sizes, and training-only scaling values.
-- Training settings: optimiser, learning rate when applicable, automatic compute-device setting (CUDA when available, otherwise CPU), and epoch/iteration setting.
-- Checkpoint consistency: best-validation weights and their matching optimiser state are saved together with the full run history and a monotonic continuation counter. Continuing training therefore does not duplicate epoch/iteration numbers or discard the previous run history.
-- Optimisation recipe: automatic/manual mode, selected optimiser, candidate layouts, activations, learning rates when using Adam, maximum epochs/iterations, early-stopping patience, and validation-based selection metric.
+- Training settings: output mode, Gaussian safeguards, learning rate, automatic compute-device setting (CUDA when available, otherwise CPU), and number of epochs.
+- Checkpoint consistency: best-validation weights and their matching Adam state are saved together with the full run history and a monotonic continuation counter. Continuing training therefore does not duplicate epoch numbers or discard the previous run history.
+- Optimisation recipe: output mode, candidate activations per layer, learning rates, maximum epochs, early-stopping patience, and validation-based selection metric.
 - Ranked optimisation results, training history, and the model checkpoint when available.
 - Original catalogue filename and SHA-256 fingerprint, but not the catalogue itself.
 
@@ -104,7 +116,7 @@ To reuse after restarting the app:
 
 Choose **Download full project ZIP** to save reusable settings plus optional original catalogue data and available analysis reports. If source data is excluded, upload the matching catalogue when reopening the ZIP.
 
-The archive contains a versioned `project.json` manifest, a README, and optional `data/`, `analysis/`, and `training/` members. Project ZIP format 7 and model bundle format 4 are supported. Files from versions before 4.0.0 are rejected with a clear message; retrain and save them again.
+The archive contains a versioned `project.json` manifest, a README, and optional `data/`, `analysis/`, and `training/` members. Project ZIP format 8 and model bundle format 5 are supported. Files from versions before 5.0.0 are rejected with a clear message; retrain and save them again.
 
 ## Prediction output
 

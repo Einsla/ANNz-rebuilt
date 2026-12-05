@@ -1,9 +1,10 @@
 # Prediction uncertainty: legacy and modern committees
 
-Version 3.0.0 adds a **modern committee** (a deep ensemble of probabilistic
-networks) alongside the existing **legacy ANNzPlus committee**. Both remain
-available. This page explains what each uncertainty term means, how it is
-calculated, and when to include it.
+Gaussian networks are the default output (since 5.0.0). One Gaussian network,
+or a **modern committee** (deep ensemble) of several, is the main way to get
+predictions with uncertainties; the **legacy ANNzPlus committee** of point
+networks remains available as a baseline. This page explains what each
+uncertainty term means, how it is calculated, and when to include it.
 
 ## Probabilistic (Gaussian) members
 
@@ -11,17 +12,35 @@ A point network outputs one value per target and is trained with mean squared
 error. A Gaussian network outputs two values per target:
 
 - `mu`: the predicted mean;
-- `sigma_learned = softplus(raw) + 1e-6`: a learned 1-sigma width that is
-  always positive.
+- `sigma_learned = softplus(raw) + sigma_floor`: a learned 1-sigma width that
+  is always at least `sigma_floor` (default 0.001 in scaled target units).
 
 Gaussian networks are trained with the Gaussian negative log-likelihood
 
 `NLL = 0.5 * [log(sigma^2) + (y - mu)^2 / sigma^2]` (averaged, constant omitted)
 
 using Adam. The best epoch is chosen by **validation NLL** (validation MSE of
-`mu` is also recorded in the history). Legacy vmmin does not support Gaussian
-networks. Point networks with Adam or vmmin behave exactly as before; their
-saved configurations, checkpoint signatures and bundles are unchanged.
+`mu` is also recorded in the history). Adam is the only optimiser.
+
+### Training safeguards
+
+| Setting | Default | Effect |
+|---|---|---|
+| `sigma_floor` (part of the architecture) | 0.001 | smallest possible width, in scaled target units |
+| `mse_warmup_epochs` | 0 | first N epochs fit `mu` with MSE; never selected as the best epoch and not counted for early stopping |
+| `beta_nll` | 0 | beta-NLL (Seitz et al. 2022): each value's NLL is weighted by `sigma^(2*beta)`, held constant for the gradient; 0.5 is typical |
+| `gradient_clip_norm` | 5.0 (Gaussian), off (point) | largest allowed gradient norm per update; 0 turns it off |
+
+Validation selection always uses the ordinary NLL, whatever `beta_nll` is.
+
+### Point baseline and health check
+
+Point networks (MSE) are kept as a baseline. `compare_point_and_gaussian`
+(`baseline.py`, or **Run health check** in step 7 of the web app) trains a
+point and a Gaussian network on the same split, architecture, activations and
+seed and reports RMSE and bias for both, the Gaussian's mean `sigma_learned`
+next to the point RMS residual, and the Gaussian's `coverage_68`. It warns if
+the Gaussian RMSE is more than 10% worse or coverage is outside 0.60-0.76.
 
 `sigma_learned` estimates the scatter of the target around the mean that the
 network cannot explain from its inputs: intrinsic scatter, target measurement
@@ -112,7 +131,7 @@ Legacy-committee and single-network CSV columns are unchanged.
 
 - Committee checkpoints: format 2 (adds committee type, output mode and noise
   columns). Format 1 checkpoints load as legacy committees.
-- Model bundles (`.annzmodel`): format 4 (format 3 added `output_mode`,
-  committee type, input-noise columns and uncertainty settings; format 4
-  stores only per-layer `hidden_activations`). Older formats are rejected.
-- Project ZIPs: format 7. Older formats are rejected.
+- Model bundles (`.annzmodel`): format 5 (Adam-only checkpoints, `output_mode`
+  always written, `sigma_floor` and training safeguards). Older formats are
+  rejected.
+- Project ZIPs: format 8. Older formats are rejected.

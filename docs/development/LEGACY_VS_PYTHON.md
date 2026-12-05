@@ -16,42 +16,46 @@ This document distinguishes behaviour reproduced from the original [ANNzPlus C++
 | Network | Fully connected feed-forward network with biases and linear outputs | PyTorch fully connected network with biases and linear outputs |
 | Hidden activations | Tanh, Sigmoid, Leaky ReLU, ReLU, Mish, Softplus and SiLU, implemented in activation-specific source directories | Same seven activation choices; each hidden layer can have its own activation |
 | Architecture selection | User configures and compares network settings through legacy workflow | User describes layer widths; optimisation tests selected activation combinations while keeping the described topology fixed |
-| Optimisation | C++ variable-metric vmmin-style optimiser | Adam mini-batch training or a Python port of legacy vmmin |
-| vmmin activation support | Activation-specific C++ implementations exist for the seven activation variants | vmmin can train with all seven supported activations |
-| vmmin memory | Dense inverse-Hessian approximation | Dense inverse-Hessian approximation, O(P^2) CPU memory for P trainable parameters |
-| Adam | Not the legacy vmmin algorithm | Additional modern optimiser; mini-batch updates |
+| Optimisation | C++ variable-metric vmmin-style optimiser | Adam mini-batch training only. The Python vmmin port was removed in 5.0.0 by decision (available at git tag `v2.0.0`) |
+| Network output | One value per target, trained on squared error | Gaussian (mean + learned width, Gaussian NLL) by default; point output (MSE) kept as a baseline |
 | Normalisation | Legacy training code calculates normalisation using training and validation data | Scaling statistics are fitted on training rows only to avoid validation leakage |
 | Data splits | Legacy training and validation files; test workflow is separate | Deterministic train/validation/test split |
 | Validation/model selection | Validation RMS is used to select saved network state | Validation loss ranks candidate configurations and checkpoints; Adam can use patience-based early stopping |
-| Weight decay | Included in legacy vmmin objective and periodically updated by legacy procedure | Legacy-style periodic weight-decay update is ported in vmmin; Adam follows its own training path |
+| Weight decay | Included in legacy vmmin objective and periodically updated by legacy procedure | Not used: Adam training has no weight-decay term |
 | Committee prediction | Averages predictions from multiple trained networks | Independently trains committee members and averages their predictions |
 | Committee scatter | Legacy sample-variance correction; zero for one or two members | Implements the same correction |
 | Input measurement errors | Input rows include measurement-error values; used by test/committee uncertainty calculation, not as extra network inputs | User maps named error columns at prediction time; errors are not added to network inputs |
 | Error propagation | Uses network Jacobians and committee rules | Uses PyTorch Jacobians and propagates independent errors in quadrature; committee path follows legacy equations |
 | Evaluation | Legacy photo-z outputs and metrics | MAE, RMSE, R-squared, predictive Q-squared and recognised photo-z metrics |
 | Modern committee | Not available | Python-only deep ensemble of Gaussian (mean + learned width) networks trained with Gaussian NLL using Adam; reports sigma_model, sigma_learned, sigma_input (Jacobian or Monte Carlo), sigma_total and 68% coverage. See [UNCERTAINTY.md](UNCERTAINTY.md) |
-| Model persistence | Legacy network state/weight files | Model bundles and project ZIPs preserve best-validation weights, matching optimiser state, architecture, scaling, settings, full run history and a monotonic continuation counter |
+| Model persistence | Legacy network state/weight files | Model bundles and project ZIPs preserve best-validation weights, matching Adam state, architecture, scaling, settings, full run history and a monotonic continuation counter |
 
-## Optimisers in the Python app
+## Optimiser in the Python app
 
-### Adam
+Adam is the only optimiser (since 5.0.0).
 
-- Uses PyTorch Adam with mini-batch updates.
-- The learning rate is user-configurable.
+- Uses PyTorch Adam with mini-batch updates and a user-configurable learning rate.
 - The app automatically selects CUDA when available and otherwise uses CPU.
-- Adam is the practical default for larger networks because it does not allocate a dense P-by-P inverse-Hessian matrix.
-- Adam is an additional Python option, not a reproduction of the legacy vmmin optimiser.
+- Adam is not a reproduction of the legacy C++ optimiser. Reproducing the C++ optimiser is no longer a goal of this project.
 
-### Legacy vmmin port
+### Removal of the legacy vmmin port
 
-- Implements the legacy variable-metric approach in Python rather than using `torch.optim.LBFGS`.
-- Uses PyTorch autograd to calculate network gradients and NumPy float64 for the dense inverse-Hessian state.
-- Evaluates the full training objective and gradient by streaming through catalogue chunks. Chunk streaming limits memory use; it is not mini-batch optimisation. Parameters are updated after a full objective/gradient evaluation.
-- Includes the dense inverse-Hessian update, line search, reset/convergence rules and periodic legacy weight-decay update.
-- Supports the seven activation functions listed above. The original C++ project has separate activation-specific implementations; vmmin is not limited to Tanh.
-- Memory for the dense inverse-Hessian matrix grows approximately as 8P^2 bytes (before other process/model memory), so large networks can exceed the safety limit. Adam is recommended when P is large.
-- Validation is recorded for model selection, but vmmin uses its own convergence rules rather than Adam-style patience-based early stopping.
-- The returned checkpoint uses the best validation-loss weights and matching vmmin alpha/beta values. Its epoch counter and full loss history preserve the completed run, so a later continuation starts with the next epoch/iteration number rather than replaying or losing history.
+Versions 2.0.0 to 4.0.0 contained a Python port of the legacy variable-metric
+(vmmin) optimiser, with its dense inverse-Hessian update, line search,
+reset/convergence rules and periodic weight-decay update. The research team
+decided to use Adam only, and the port was removed in 5.0.0. It remains
+available at git tag `v2.0.0` (`src/annz_rebuilt/legacy_vmmin.py` and
+`vmmin_training.py`) for anyone who needs to reproduce the old behaviour.
+
+### Gaussian default and point baseline
+
+Gaussian networks (mean + learned width) are the default. They are trained
+with the Gaussian negative log-likelihood and have safeguards: a minimum sigma,
+an optional MSE warm-start, optional beta-NLL and gradient clipping. Point
+networks (one value per target, MSE) are kept as a baseline: the health check
+(`compare_point_and_gaussian`, or **Run health check** in step 7 of the web
+app) trains both on the same split and seed and warns if the Gaussian
+predicts clearly worse or its 68% coverage is far from 0.68.
 
 ## Important scientific differences and limitations
 
@@ -68,7 +72,7 @@ This document distinguishes behaviour reproduced from the original [ANNzPlus C++
 - Chunked CSV/TSV analysis and prediction.
 - Automatic CUDA/CPU selection.
 - Configurable fully connected architectures and per-hidden-layer activations.
-- Adam and legacy vmmin training paths.
+- Adam training with Gaussian (default) and point (baseline) outputs, Gaussian-training safeguards and a point-versus-Gaussian health check.
 - Activation-combination search with the described hidden-layer count and widths held fixed.
 - Train/validation/test workflow, metrics and model evaluation.
 - Committee training, mean prediction and legacy committee-scatter calculation.
@@ -78,7 +82,6 @@ This document distinguishes behaviour reproduced from the original [ANNzPlus C++
 ## Remaining parity work
 
 - Build controlled input/output fixtures from the compiled C++ implementation for every activation and compare forward values and derivatives.
-- Compare vmmin objective, gradient, line-search decisions, convergence and weight-decay updates against C++ on small deterministic networks.
 - Match or explicitly quantify normalisation and initialisation differences.
 - Compare committee predictions, committee scatter and propagated input uncertainties against C++ fixtures.
 - Run matched real catalogues and report prediction residuals and uncertainty differences.

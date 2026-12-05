@@ -24,13 +24,13 @@ The upstream repository contains one implementation directory per activation fun
 
 ## Current Python implementation
 
-- Streamlit app with CSV/TSV input and named columns.
+- Local web app (and the older Streamlit app) with CSV/TSV input and named columns.
 - Chunked catalogue analysis, row validation, deterministic train/validation/test split assignment, and scaling fitted on training rows only.
 - Fully connected PyTorch regression network with bias terms, configurable hidden-layer widths, seven activation choices assignable independently to each hidden layer, and linear outputs.
-- **Adam:** mini-batch training with a user-selected learning rate. Mini-batches are shuffled within source chunks with a deterministic epoch-specific seed.
-- **legacy vmmin:** A Python translation of the original dense variable-metric update, line-search acceptance, reset rules and periodic weight-decay hyperparameter update in the activation-specific C++ implementations.
-- Validation MSE is monitored during training. The optimiser keeps the user-described layer count and neuron widths fixed, exhaustively tests the selected activation-function combinations independently across hidden layers, and ranks candidates by validation loss. Adam candidates support early stopping; the test split is not used for model selection. The search is capped at 24 candidates.
-- Checkpoints preserve the best validation-loss weights and matching optimiser state, the full completed-run history, a monotonic completed-step counter, and a signature of the architecture/data-preparation settings. The history remains available when training is continued from the selected best checkpoint.
+- **Adam is the only optimiser:** mini-batch training with a user-selected learning rate. Mini-batches are shuffled within source chunks with a deterministic epoch-specific seed. The legacy vmmin port was removed in 5.0.0 (see below).
+- **Output:** Gaussian (mean + learned width, Gaussian NLL) by default; point (one value, MSE) kept as a baseline and for the legacy committee.
+- Validation loss (NLL for Gaussian, MSE for point) is monitored during training. The optimiser keeps the user-described layer count and neuron widths fixed, exhaustively tests the selected activation-function combinations independently across hidden layers, and ranks candidates by validation loss. Adam candidates support early stopping; the test split is not used for model selection. The search is capped at 24 candidates.
+- Checkpoints preserve the best validation-loss weights and matching Adam state, the full completed-run history, a monotonic completed-step counter, and a signature of the architecture/data-preparation settings. The history remains available when training is continued from the selected best checkpoint.
 - Prediction export is chunked and limits inference batch size on the selected device.
 - Committee training creates independently initialised members using the same architecture and fixed data splits; each member retains its best validation-loss checkpoint. Committee predictions are the arithmetic mean of member predictions.
 - Committee inference reproduces `Tanh/test.cpp`: for more than two members it uses the sample-variance correction `M/(M-1) * (mean(y_member^2) - mean(y_member)^2)`; for one or two members the committee scatter term is zero, as in the C++ implementation.
@@ -39,13 +39,13 @@ The upstream repository contains one implementation directory per activation fun
 - The committee uncertainty path follows the original C++ Tanh/test.cpp implementation. Single-network Jacobian propagation is a mathematically valid extension of the same first-order error-propagation principle; the original C++ committee code is the reference for the ensemble path.
 - Error-column mappings are stored in the model bundle and restored when the model is loaded. Committee checkpoints are embedded in the existing .annzmodel bundle, so a saved committee can be reloaded for prediction without retraining.
 - Evaluation reports MAE, RMSE, split-relative R2 and external predictive Q2. For conventional redshift target names (`z`, `redshift`, `z_spec`, `zspec`, `specz`, `spec_z`), it also reports the three ANNz+ photo-z metrics.
-- Portable project ZIPs preserve architecture, split/scaling settings, optimiser configuration, search results, training history and checkpoints.
+- Portable project ZIPs preserve architecture, split/scaling settings, training configuration, search results, training history and checkpoints.
 
 ## Important differences from C++
 
 1. Python fits scaling on training rows only to avoid validation leakage. The C++ code calculates its normalization using both training and validation rows.
-2. The Python vmmin path includes the legacy periodic weight-decay update. Adam is a separate optimiser path and does not reproduce the legacy vmmin weight-decay procedure.
-3. Python now ports the legacy vmmin update and line-search procedure. End-to-end parity still depends on matching data normalisation, weight initialisation, objective conventions and floating-point execution.
+2. Python trains with Adam only. It does not reproduce the C++ variable-metric optimiser or its periodic weight-decay update; optimiser parity is no longer a goal (decision recorded in 5.0.0).
+3. The default output is Gaussian (mean + learned width), which has no C++ counterpart. The point output and the legacy committee remain the closest comparison to C++.
 4. Python uses named CSV/TSV columns rather than the original whitespace-delimited ANNz+ record format.
 5. The Python implementation accepts named input/error-column mappings at prediction time rather than the original fixed-width whitespace record layout. Input errors are assumed independent; correlated measurement errors would require a covariance matrix. The single-network Jacobian path is an extension; the committee path follows the C++ ensemble equations.
 6. Committee inference and uncertainty propagation now follow the original `Tanh/test.cpp` equations. Numerical end-to-end parity against compiled C++ fixtures is still outstanding.
@@ -101,43 +101,14 @@ scatter for M <= 2, is unchanged and remains the parity reference. See
 5. Run matched train/validation/test catalogues and report prediction and uncertainty differences. A successful import or training run alone does not demonstrate scientific equivalence.
 
 
-## Legacy vmmin Python port (feature branch)
+## Legacy vmmin Python port (removed in 5.0.0)
 
-The Python implementation ports the algorithm in Tanh/train.cpp rather than
-using torch.optim.LBFGS. The translated procedure includes:
-
-- Dense symmetric inverse-Hessian approximation, initialised to identity.
-- Search direction -Gg and the original step acceptance test (acctol=1e-4).
-- Step-length backtracking by 0.2.
-- The source's weight-change test (reltest=10), objective tolerances, reset
-  behaviour and periodic reset after more than 2 * number_of_weights steps.
-- The lower-triangle BFGS inverse-Hessian update.
-- The original periodic (every >29 accepted iterations) "quick and dirty"
-  weight-decay update: alpha = number_of_weights / sum(weights**2) and
-  beta = number_of_training_rows / sum_squared_training_residuals.
-
-The objective and gradient are
-E = 0.5 * beta * sum_squared_residuals + 0.5 * alpha * sum(weights**2) and
-grad(E) = 0.5 * beta * grad(sum_squared_residuals) + alpha * weights.
-The implementation uses PyTorch autograd for network derivatives and NumPy
-float64 for the legacy dense variable-metric matrix.
-
-### Important constraints and parity gaps
-
-- The original C++ repository has activation-specific vmmin implementations for Tanh, Sigmoid, Leaky ReLU, ReLU, Mish, Softplus and SiLU. The Python vmmin path uses autograd and supports all seven activations; activation choice is not restricted to Tanh.
-- The inverse-Hessian approximation is dense, requiring O(P**2) CPU memory for
-  P network weights. A safety limit prevents excessive matrix allocation.
-  Adam is recommended for larger networks.
-- Training rows are streamed in bounded chunks for each complete objective and
-  gradient evaluation. This is not mini-batch optimisation: weights change
-  only after a full training-set objective/gradient has been evaluated.
-- Legacy vmmin uses its own convergence/reset rules; validation loss is
-  recorded for model selection but does not drive patience-based early stopping.
-- Python data preparation currently fits scaling on training rows, while C++
-  normalise() computes normalisation using both training and validation sets.
-  Initial weight generation and floating-point execution also differ.
-  Therefore this is an algorithm/objective port, not end-to-end parity.
-- The periodic hyperparameter update changes the objective during optimisation;
-  this behaviour is retained, including objective reevaluation.
-- Existing pre-port quasi-Newton checkpoints remain readable for model weights, but continuing
-  with vmmin starts a fresh variable-metric state.
+Versions 2.0.0 to 4.0.0 contained a Python translation of the Tanh/train.cpp
+variable-metric optimiser: dense inverse-Hessian approximation, the original
+step-acceptance test and backtracking, reset/convergence rules and the
+periodic "quick and dirty" weight-decay update of alpha and beta. By decision
+of the research team the project now uses Adam only, and the port was removed
+in version 5.0.0. It is preserved at git tag `v2.0.0`
+(`src/annz_rebuilt/legacy_vmmin.py`, `vmmin_training.py`), together with its
+tests and parity notes, for anyone who needs to reproduce the legacy
+optimiser.

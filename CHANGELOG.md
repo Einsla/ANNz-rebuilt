@@ -17,6 +17,52 @@ Each release updates `version` in `pyproject.toml`, `__version__` in
 `src/annz_rebuilt/__init__.py`, the version line in `README.md` and the user
 guide, and adds an entry below.
 
+## [5.0.0] - 2026-12-05
+
+vmmin removed; available in git tag v2.0.0; Gaussian is now the default
+output, point kept as baseline.
+
+### Breaking
+- The legacy ANNzPlus vmmin optimiser was removed by decision of the research
+  team (`legacy_vmmin.py`, `vmmin_training.py` and every vmmin code path,
+  option and validation). It remains available at git tag `v2.0.0`.
+- Adam is the only optimiser. The optimiser setting was removed completely:
+  `train_model()`, `train_committee()` and the activation search no longer
+  take `optimizer_name`, and saved configurations no longer contain an
+  `optimizer` field.
+- `output_mode` now defaults to `"gaussian"` everywhere (library, web app and
+  Streamlit) and is always written to saved architectures.
+- Model bundles are now format 5, project ZIPs format 8 and single-network
+  checkpoints format 2 (no vmmin state). Older files are rejected with a clear
+  message asking you to retrain and save again.
+
+### Added
+- Gaussian-training safeguards, shown in both interfaces:
+  `Architecture.sigma_floor` (minimum learned width, default 0.001 in scaled
+  units, replacing the fixed 1e-6), optional MSE warm-start for the mean
+  (`mse_warmup_epochs`, default 0), optional beta-NLL (`beta_nll`, default 0)
+  and gradient clipping (`gradient_clip_norm`, default 5.0 for Gaussian, off
+  for point).
+- Health check comparing a Gaussian network with the point baseline
+  (`compare_point_and_gaussian` in `baseline.py`, `POST /api/compare`, and a
+  panel in step 7 of the web app): RMSE and bias of both, the Gaussian's mean
+  sigma_learned against the point RMS residual, and 68% coverage, with
+  warnings when the Gaussian is clearly worse or its coverage is off.
+- The activation search trains candidates in the chosen output mode (ranked
+  by validation NLL for Gaussian, MSE for point).
+
+### Changed
+- Training choices are now **Output** (Gaussian default, Point (baseline)) and
+  **Members**. Gaussian members always form a modern committee (one member =
+  one Gaussian network); point members form a single network (1) or a legacy
+  ANNzPlus committee (more than 1).
+- `train_committee()` picks the committee type from the output mode when
+  `committee_type` is not given.
+
+### Unchanged
+- Normalisation, initialisation, the committee combination maths and the
+  error-propagation maths. Point-network Adam training is unchanged.
+
 ## [4.0.0] - 2026-12-05
 
 ### Breaking

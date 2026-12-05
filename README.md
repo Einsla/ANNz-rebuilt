@@ -1,6 +1,6 @@
 # ANNzPlus Python Rebuild
 
-**Version 4.0.0** - each hidden layer has its own activation (`hidden_activations`); the old single `activation` setting is gone, and files saved before 4.0.0 can no longer be opened. Version 3.1.0 added the local web app and the machine-learning guide; 3.0.0 added modern committee uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
+**Version 5.0.0** - Adam is the only optimiser (legacy vmmin was removed by decision; it remains available at git tag `v2.0.0`), the Gaussian (mean + learned width) output is the default, and the point (MSE) output is kept as a baseline for comparison and health checks. Files saved before 5.0.0 can no longer be opened. Version 4.0.0 introduced per-layer `hidden_activations`; 3.1.0 the local web app and ML guide; 3.0.0 modern committee uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
 
 ## Project overview
 
@@ -58,21 +58,24 @@ For development:
 2. Select input variables and target variable(s).
 3. Scan the catalogue in chunks for missing, non-numeric, infinite, and finite values; review summary statistics and exploratory correlations.
 4. Prepare deterministic training, validation, and test splits. Invalid selected rows are excluded, and scaling is fitted on training rows only.
-5. Describe the network by choosing hidden-layer widths and an activation function for each hidden layer.
-6. Optimise candidate architectures using validation loss. Automatic and manual candidate layouts are supported.
-7. Train or continue with Adam mini-batches or legacy vmmin. Validation loss ranks candidate networks; patience-based early stopping applies to Adam, while vmmin follows its own legacy convergence rules.
+5. Describe the network: the output (Gaussian by default, or Point as a baseline), the hidden-layer widths and an activation function for each hidden layer.
+6. Optionally search activation functions and learning rates; candidates are ranked by validation loss (NLL for Gaussian, MSE for point).
+7. Train with Adam: one network or a committee of N members. Gaussian members form a modern committee (deep ensemble); point members use the legacy ANNzPlus committee rules. Patience-based early stopping is optional.
 8. Evaluate using MAE, RMSE, predictive Q-squared, R-squared, and ANNz+ photo-z metrics for recognised redshift targets.
 9. Generate predictions for another catalogue and export them as CSV. Map each input variable to its 1-sigma error column to export Jacobian-propagated input uncertainty. The legacy committee additionally reports committee disagreement and the combined uncertainty. The modern committee reports `sigma_input` (Jacobian or Monte Carlo), `sigma_model`, `sigma_learned`, `sigma_total` and 68% bounds, and its evaluation reports `coverage_68`. See [docs/development/UNCERTAINTY.md](docs/development/UNCERTAINTY.md).
 10. Save a reusable settings ZIP or a full project ZIP with optional source data.
 
 The test split is held out from architecture and hyperparameter selection. It should be used for final assessment after model choices have been fixed.
 
-## Optimisers
+## Optimiser and outputs
 
-- **Adam:** mini-batch gradient optimisation with an explicit learning-rate setting. Each epoch passes through the full training split.
-- **Legacy vmmin:** Python port of the original ANNzPlus variable-metric optimiser (verified against the activation-specific C++ implementations), including its dense inverse-Hessian update, line search, reset rules and periodic weight-decay update. It uses the full training-set objective and gradient but streams the catalogue in chunks between evaluations. It supports all seven implemented hidden activations (Tanh, Sigmoid, Leaky ReLU, ReLU, Mish, Softplus and SiLU) and has O(P**2) CPU-memory cost, where P is the number of trainable parameters. Use smaller networks; Adam is recommended for larger catalogues or architectures.
+- **Adam is the only optimiser.** It updates the weights after each mini-batch; each epoch passes through the full training split. The legacy ANNzPlus vmmin port was removed in 5.0.0 by decision of the research team; it is preserved at git tag [`v2.0.0`](https://github.com/Einsla/ANNz-rebuilt/tree/v2.0.0) (`legacy_vmmin.py`, `vmmin_training.py`).
+- **Gaussian output (default):** each network predicts a mean and a learned width (`sigma_learned`) and is trained with the Gaussian negative log-likelihood. Safeguards: a minimum sigma (`sigma_floor`, default 0.001 in scaled units), an optional MSE warm-start for the mean, optional beta-NLL, and gradient clipping (default norm 5.0).
+- **Point output (baseline):** one value per target, trained with MSE. Use it to check that the Gaussian network predicts as well as a plain regression.
 
-The vmmin port is not yet end-to-end scientific parity: data normalisation, random initialisation and floating-point execution still differ from C++. See the parity assessment in docs/development/ANNZPLUS_PARITY.md.
+### Health check: Gaussian versus the point baseline
+
+Step 7 of the web app has a **Run health check** button (library function `compare_point_and_gaussian`). It trains one point and one Gaussian network on the same split, architecture, activations and seed, then shows side by side the RMSE and bias of both, the Gaussian's mean `sigma_learned` next to the point model's RMS residual, and the Gaussian's 68% coverage. It warns if the Gaussian RMSE is more than 10% worse than the point baseline, or if coverage is outside 0.60-0.76. In a healthy model the RMSEs are similar, the mean `sigma_learned` is close to the point RMS residual, and coverage is near 0.68.
 
 ## Repository map
 
@@ -91,9 +94,9 @@ The vmmin port is not yet end-to-end scientific parity: data normalisation, rand
 
 ## Project ZIP
 
-A standalone `.annzmodel` artifact can be downloaded after training. It contains the best-validation network weights, matching optimiser state when available, architecture, fitted input/target scaling, training configuration, complete epoch/iteration loss history, and optimisation results. Its continuation counter remains monotonic even when the selected weights came from an earlier best-validation epoch. It intentionally excludes the original catalogue. In a later session, load the `.annzmodel` file and upload a new catalogue with the saved input columns; the app runs prediction using the saved weights without retraining. The input catalogue is required for prediction, but it does not need the training targets.
+A standalone `.annzmodel` artifact can be downloaded after training. It contains the best-validation network weights, matching Adam state, architecture, fitted input/target scaling, training configuration, complete per-epoch loss history, and optimisation results. Its continuation counter remains monotonic even when the selected weights came from an earlier best-validation epoch. It intentionally excludes the original catalogue. In a later session, load the `.annzmodel` file and upload a new catalogue with the saved input columns; the app runs prediction using the saved weights without retraining. The input catalogue is required for prediction, but it does not need the training targets.
 
-Model bundles use format 4 and project ZIPs use format 7. Files saved before version 4.0.0 (older formats, which could store a single `activation`) are rejected with a message asking you to retrain and save again.
+Model bundles use format 5 and project ZIPs use format 8. Files saved before version 5.0.0 (older formats, which could contain vmmin state or a single `activation`) are rejected with a message asking you to retrain and save again.
 
 A full project ZIP can contain:
 

@@ -58,16 +58,17 @@ This guide complements explanations placed beside important library calls in the
 
 ## Main ANNz+ pipeline
 
-1. `app.py` collects files and settings through Streamlit.
+1. The web app (`webapp/server.py` and `webapp/static/`) or the older Streamlit `app.py` collects files and settings.
 2. `data_analysis.py` scans the catalogue in chunks and creates data-quality summaries.
 3. `architecture.py` separates `NetworkStructure` (input/target columns and hidden-layer sizes) from `Architecture` (the trainable model with one activation assigned to each hidden layer).
 4. `app.py` lets the user select activation candidates independently for each hidden layer; optimisation evaluates their combinations while keeping the selected network structure fixed.
 5. `data_preparation.py` creates train/validation/test splits, calculates scaling values and yields batches.
 6. `neural_network.py` builds, trains, evaluates and predicts with one network.
 7. `committee.py` trains independent networks, averages predictions and estimates committee uncertainty.
-8. `train_model()` dispatches explicitly to `_train_adam()` or `_train_vmmin()`; each function owns its optimiser's training workflow.
-9. `legacy_vmmin.py` and `vmmin_training.py` implement the legacy variable-metric quasi-Newton optimiser.
-10. `model_bundle.py` saves a trained model for later prediction; `project.py` saves the wider project and optional source catalogue/reports.
+8. `train_model()` checks the settings and trains with `_train_adam()`. Adam is the only optimiser: the legacy vmmin port (`legacy_vmmin.py`, `vmmin_training.py`) was removed in 5.0.0 by decision and remains available at git tag `v2.0.0`.
+9. Gaussian (mean + learned width) is the default output; point (MSE) is the baseline. `split_output()` applies `Architecture.sigma_floor`; `_gaussian_nll()` implements NLL and beta-NLL; `_run_one_adam_epoch()` applies the MSE warm-start and gradient clipping.
+10. `baseline.py` (`compare_point_and_gaussian`) trains a point and a Gaussian network identically and compares RMSE, bias, mean `sigma_learned` against the point RMS residual, and 68% coverage. Use it as a health check whenever the data or architecture changes.
+11. `model_bundle.py` saves a trained model for later prediction; `project.py` saves the wider project and optional source catalogue/reports.
 
 The exported `architecture_config.json`, trained-model bundle and project ZIP include `hidden_activations` as an explicit ordered list. Its first item belongs to hidden layer 1, its second item to hidden layer 2, and so on. This is written even when all layers use the same activation, so the saved architecture always shows the activation assigned to every layer. `hidden_activations` is the only activation setting: since version 4.0.0 there is no single `activation` field, `Architecture` requires exactly one supported name per hidden layer, and the checkpoint signature is built from this list.
 
