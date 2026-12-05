@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import io
 import json
@@ -18,8 +17,13 @@ PROJECT_ROOT = Path(__file__).parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from annz_rebuilt import architecture_from_selections  # noqa: E402
-from annz_rebuilt.architecture import SUPPORTED_ACTIVATIONS, NetworkStructure  # noqa: E402
+from annz_rebuilt.architecture import (  # noqa: E402
+    DEFAULT_SIGMA_FLOOR,
+    SUPPORTED_ACTIVATIONS,
+    NetworkStructure,
+)
 from annz_rebuilt.committee import (  # noqa: E402
+    _pack_committee,
     evaluate_committee,
     evaluate_modern_committee,
     train_committee,
@@ -54,11 +58,16 @@ st.write(
 SINGLE_MODE = "Single network"
 LEGACY_COMMITTEE_MODE = "Committee of networks"
 MODERN_COMMITTEE_MODE = "Modern committee (deep ensemble)"
-TRAINING_MODE_LABELS = {
-    SINGLE_MODE: "Single network",
-    LEGACY_COMMITTEE_MODE: "Legacy ANNzPlus committee",
-    MODERN_COMMITTEE_MODE: "Modern committee (deep ensemble)",
+OUTPUT_LABELS = {
+    "gaussian": "Gaussian (mean + learned width) - default",
+    "point": "Point (baseline)",
 }
+# Gaussian-training safeguards kept in session state, with their defaults.
+SAFEGUARD_KEYS = (
+    ("mse_warmup_epochs", 0),
+    ("beta_nll", 0.0),
+    ("gradient_clip_norm", 5.0),
+)
 UNCERTAINTY_KEYS = (
     ("sigma_input_method", "jacobian"),
     ("mc_draws", 100),
@@ -78,6 +87,28 @@ def _training_mode_from_config(training_config: dict) -> str:
 def _restore_uncertainty_settings(training_config: dict) -> None:
     for key, default in UNCERTAINTY_KEYS:
         st.session_state[key] = training_config.get(key, default)
+    saved_safeguards = training_config.get("safeguards") or {}
+    for key, default in SAFEGUARD_KEYS:
+        st.session_state[key] = saved_safeguards.get(key, default)
+    st.session_state["members"] = int(training_config.get("committee_size") or 1)
+
+
+def _restore_output_settings(architecture_config: dict) -> None:
+    st.session_state["output_mode"] = architecture_config.get("output_mode", "gaussian")
+    st.session_state["sigma_floor"] = float(
+        architecture_config.get("sigma_floor", DEFAULT_SIGMA_FLOOR)
+    )
+
+
+def _gaussian_training_options(output_mode: str) -> dict:
+    """Safeguard settings for train_model; point networks use none."""
+    if output_mode != "gaussian":
+        return {}
+    return {
+        "mse_warmup_epochs": int(st.session_state.get("mse_warmup_epochs", 0)),
+        "beta_nll": float(st.session_state.get("beta_nll", 0.0)),
+        "gradient_clip_norm": float(st.session_state.get("gradient_clip_norm", 5.0)),
+    }
 
 
 def _model_signature(architecture: dict, preparation: DataPreparation) -> str:
@@ -98,17 +129,10 @@ def restore_project(zip_bytes: bytes) -> None:
     st.session_state["training_config"] = saved_training
     st.session_state["auto_tuning_results"] = project.optimisation_results
     optimisation = saved_training.get("optimisation", {})
-    saved_optimizer = saved_training.get("optimizer", "adam")
-    if saved_optimizer in {"lbfgs", "quasinewton", "legacy_vmmin"}:
-        saved_optimizer = "vmmin"
-    saved_search_optimizer = optimisation.get("optimizer", saved_optimizer)
-    if saved_search_optimizer in {"lbfgs", "quasinewton", "legacy_vmmin"}:
-        saved_search_optimizer = "vmmin"
     if optimisation.get("completed"):
         st.session_state["auto_tuned_architecture"] = config
     for key, value in (
         ("search_mode", optimisation.get("mode", "Automatic")),
-        ("search_optimizer", saved_search_optimizer),
         ("search_activations", optimisation.get("activations", ["leaky_relu", "relu"])),
         ("search_learning_rates", optimisation.get("learning_rates", [0.0003, 0.001])),
         (
@@ -119,11 +143,10 @@ def restore_project(zip_bytes: bytes) -> None:
         ("search_patience", optimisation.get("patience", 10)),
         ("epochs", saved_training.get("additional_epochs", 10)),
         ("learning_rate", saved_training.get("learning_rate", 0.001)),
-        ("optimizer_name", saved_optimizer),
-        ("training_mode", _training_mode_from_config(saved_training)),
     ):
         st.session_state[key] = value
     _restore_uncertainty_settings(saved_training)
+    _restore_output_settings(config)
     st.session_state["loaded_project_fingerprint"] = hashlib.sha256(
         zip_bytes
     ).hexdigest()
@@ -189,7 +212,7 @@ model_upload = st.file_uploader(
     "Load a trained ANNzPlus model (.annzmodel)  -  no retraining required",
     type=["annzmodel"],
     key="trained_model_upload",
-    help="Restores network weights, architecture, fitted scaling, optimiser settings and loss history. Upload a prediction catalogue below.",
+    help="Restores network weights, architecture, fitted scaling, training settings and loss history. Upload a prediction catalogue below.",
 )
 if model_upload is not None:
     model_blob = model_upload.getvalue()
@@ -220,14 +243,9 @@ if model_upload is not None:
                     saved_error_mapping.get(input_name, "Not provided")
                 )
             st.session_state["prediction_error_columns"] = saved_error_mapping
-            st.session_state["training_mode"] = _training_mode_from_config(
-                bundle.training_config
-            )
             _restore_uncertainty_settings(bundle.training_config)
+            _restore_output_settings(config)
             st.session_state["auto_tuning_results"] = bundle.optimisation_results
-            st.session_state["optimizer_name"] = bundle.training_config.get(
-                "optimizer", "adam"
-            )
             st.session_state["learning_rate"] = (
                 bundle.training_config.get("learning_rate") or 0.001
             )
@@ -566,6 +584,32 @@ neurons = [
     )
     for layer in range(int(layer_count))
 ]
+st.session_state.setdefault("output_mode", "gaussian")
+st.session_state.setdefault("sigma_floor", DEFAULT_SIGMA_FLOOR)
+output_mode = st.radio(
+    "Output",
+    ["gaussian", "point"],
+    format_func=OUTPUT_LABELS.get,
+    horizontal=True,
+    key="output_mode",
+    help="Gaussian networks predict a mean and a learned width (sigma_learned). "
+    "Point networks predict one value with MSE and are kept as a baseline for "
+    "comparison and health checks.",
+)
+sigma_floor = DEFAULT_SIGMA_FLOOR
+if output_mode == "gaussian":
+    sigma_floor = float(
+        st.number_input(
+            "Minimum sigma (scaled target units)",
+            min_value=0.000001,
+            max_value=0.5,
+            step=0.0005,
+            format="%.6f",
+            key="sigma_floor",
+            help="The learned width can never be smaller than this. 0.001 is 0.1% "
+            "of the target's training standard deviation.",
+        )
+    )
 architecture = None
 network_structure = None
 try:
@@ -578,7 +622,9 @@ try:
     # Keep manual training and legacy loading compatible; optimisation selects
     # explicit per-layer functions and replaces this neutral placeholder.
     architecture = network_structure.with_activations(
-        configured_activations or ("tanh",) * len(network_structure.hidden_layers)
+        configured_activations or ("tanh",) * len(network_structure.hidden_layers),
+        output_mode,
+        sigma_floor=sigma_floor,
     )
     st.caption(
         f"Network structure: {len(network_structure.input_columns)} input(s)  ->  "
@@ -606,6 +652,8 @@ if (
         tuned_config["target_columns"],
         tuned_config["hidden_layers"],
         hidden_activations=tuned_config["hidden_activations"],
+        output_mode=output_mode,
+        sigma_floor=sigma_floor,
     )
 
 if architecture is not None and preparation is not None:
@@ -625,16 +673,10 @@ if architecture is not None and preparation is not None:
             "Set a validation share above 0% in section 3 before running optimisation."
         )
     else:
-        search_optimizer = st.selectbox(
-            "Optimisation method",
-            ["adam", "vmmin"],
-            format_func=lambda value: (
-                "Adam (mini-batch gradient optimisation)"
-                if value == "adam"
-                else "Legacy ANNzPlus vmmin"
-            ),
-            key="search_optimizer",
-            help="Both Adam and legacy vmmin support the listed activation functions. vmmin uses a dense inverse-Hessian approximation in CPU memory.",
+        st.caption(
+            f"Candidates are trained with Adam as {OUTPUT_LABELS[output_mode]} "
+            "networks and ranked by validation "
+            + ("NLL." if output_mode == "gaussian" else "MSE.")
         )
         st.markdown("**Activation functions to test in each hidden layer**")
         activation_choices = []
@@ -644,29 +686,21 @@ if architecture is not None and preparation is not None:
                 sorted(SUPPORTED_ACTIVATIONS),
                 default=[],
                 key=f"search_layer_{layer_index}_activations",
-                help="Select one or more functions. Every combination across layers will be tested with the selected optimiser.",
+                help="Select one or more functions. Every combination across layers will be tested.",
             )
             activation_choices.append(selected_activations)
 
         search_col1, search_col2 = st.columns(2)
         with search_col1:
-            if search_optimizer == "adam":
-                search_learning_rates = st.multiselect(
-                    "Learning rates to compare",
-                    [0.0001, 0.0003, 0.001, 0.003, 0.01],
-                    default=[0.0003, 0.001],
-                    key="search_learning_rates",
-                    format_func=lambda value: f"{value:g}",
-                )
-            else:
-                search_learning_rates = [1.0]
-                st.caption(
-                    "Legacy vmmin determines its step length internally; no Adam-style learning rate is required."
-                )
+            search_learning_rates = st.multiselect(
+                "Learning rates to compare",
+                [0.0001, 0.0003, 0.001, 0.003, 0.01],
+                default=[0.0003, 0.001],
+                key="search_learning_rates",
+                format_func=lambda value: f"{value:g}",
+            )
             search_epochs = st.number_input(
-                "Maximum epochs per candidate"
-                if search_optimizer == "adam"
-                else "Maximum legacy vmmin iterations per candidate",
+                "Maximum epochs per candidate",
                 5,
                 300,
                 80,
@@ -674,21 +708,15 @@ if architecture is not None and preparation is not None:
                 key="search_epochs",
             )
         with search_col2:
-            if search_optimizer == "adam":
-                search_patience = st.number_input(
-                    "Early-stopping patience",
-                    2,
-                    40,
-                    10,
-                    step=1,
-                    key="search_patience",
-                    help="Stop an Adam candidate after this many epochs without validation-loss improvement.",
-                )
-            else:
-                search_patience = None
-                st.caption(
-                    "Legacy vmmin uses its original objective and convergence rules; validation patience is not applied."
-                )
+            search_patience = st.number_input(
+                "Early-stopping patience",
+                2,
+                40,
+                10,
+                step=1,
+                key="search_patience",
+                help="Stop a candidate after this many epochs without validation-loss improvement.",
+            )
             st.write("**Fixed network architecture**")
             st.code(
                 "  ->  ".join(
@@ -702,26 +730,15 @@ if architecture is not None and preparation is not None:
                     )
                 )
             )
-        if search_optimizer == "vmmin":
-            st.warning(
-                "Legacy vmmin supports the listed activation functions, but stores a dense inverse-Hessian matrix in CPU memory. Large networks may exceed its safety limit."
-            )
-
         valid_activation_choices = all(activation_choices)
         activation_combinations = (
             list(product(*activation_choices)) if valid_activation_choices else []
         )
         candidate_count = len(activation_combinations) * len(search_learning_rates)
-        if search_optimizer == "adam":
-            search_summary = (
-                f"{len(activation_combinations)} activation combinations × "
-                f"{len(search_learning_rates)} learning-rate settings"
-            )
-        else:
-            search_summary = (
-                f"{len(activation_combinations)} activation combinations "
-                "(vmmin does not use a learning rate)"
-            )
+        search_summary = (
+            f"{len(activation_combinations)} activation combinations × "
+            f"{len(search_learning_rates)} learning-rate settings"
+        )
         st.caption(
             f"Planned search: {search_summary} = {candidate_count} candidates. "
             f"Architecture fixed at {list(architecture.hidden_layers)}."
@@ -748,20 +765,14 @@ if architecture is not None and preparation is not None:
                 def show_candidate(index, total, activations, rate):
                     search_status.write(
                         f"Candidate {index + 1}/{total}: layer activations "
-                        f"[{' / '.join(activations)}], "
-                        + (
-                            f"learning rate {rate:g}"
-                            if search_optimizer == "adam"
-                            else "legacy vmmin optimisation"
-                        )
+                        f"[{' / '.join(activations)}], learning rate {rate:g}"
                     )
                     search_progress.progress(index / total)
 
                 def show_epoch(event):
-                    step_label = "epoch" if search_optimizer == "adam" else "iteration"
                     message = (
                         f"Candidate {event['candidate']}/{event['candidates']}  -  "
-                        f"{step_label} {event['epoch']}"
+                        f"epoch {event['epoch']}"
                     )
                     if event["validation_loss"] is not None:
                         message += (
@@ -775,13 +786,15 @@ if architecture is not None and preparation is not None:
                     preparation,
                     activation_choices=activation_choices,
                     learning_rates=search_learning_rates,
-                    optimizer_name=search_optimizer,
+                    output_mode=output_mode,
+                    sigma_floor=sigma_floor,
                     max_epochs=int(search_epochs),
                     patience=search_patience,
                     separator=separator,
                     device=device_choice,
                     on_candidate=show_candidate,
                     on_epoch=show_epoch,
+                    **_gaussian_training_options(output_mode),
                 )
                 search_progress.progress(1.0)
                 best_architecture = search["architecture"]
@@ -796,25 +809,36 @@ if architecture is not None and preparation is not None:
                 st.session_state["configured_hidden_activations"] = list(
                     best_architecture.hidden_activations
                 )
-                st.session_state["trained_checkpoint"] = best_training[
-                    "checkpoint_bytes"
-                ]
+                winner_checkpoint = best_training["checkpoint_bytes"]
+                if best_architecture.is_probabilistic:
+                    # Gaussian models are modern committees; this one has one member.
+                    winner_checkpoint = _pack_committee(
+                        [winner_checkpoint],
+                        {
+                            "committee_size": 1,
+                            "committee_type": "modern",
+                            "output_mode": "gaussian",
+                            "input_noise_columns": {},
+                        },
+                    )
+                st.session_state["trained_checkpoint"] = winner_checkpoint
                 st.session_state["checkpoint_signature"] = _model_signature(
                     best_architecture.to_config_dict(), preparation
                 )
                 st.session_state["training_history"] = best_training["history"]
                 st.session_state["last_epoch"] = best_training["completed_epoch"]
-                if search_optimizer == "adam":
-                    st.session_state["learning_rate"] = best_result["learning_rate"]
-                st.session_state["optimizer_name"] = search_optimizer
+                st.session_state["learning_rate"] = best_result["learning_rate"]
                 st.session_state["training_config"] = {
-                    "optimizer": search_optimizer,
-                    "learning_rate": float(best_result["learning_rate"])
-                    if search_optimizer == "adam"
-                    else None,
+                    "learning_rate": float(best_result["learning_rate"]),
                     "device": device_choice,
                     "additional_epochs": 10,
                     "optimisation": optimisation_config,
+                    "output_mode": best_architecture.output_mode,
+                    "committee_size": 1,
+                    "committee_enabled": best_architecture.is_probabilistic,
+                    "committee_type": "modern"
+                    if best_architecture.is_probabilistic
+                    else None,
                 }
                 st.session_state["evaluation_report"] = None
                 st.session_state["auto_tuning_results"] = results_frame
@@ -851,16 +875,6 @@ if architecture is not None and preparation is not None:
             ):
                 st.session_state.pop(key, None)
             st.rerun()
-
-modern_committee_selected = (
-    st.session_state.get("training_mode") == MODERN_COMMITTEE_MODE
-)
-if architecture is not None:
-    # Modern-committee members predict a mean and a learned width per target.
-    architecture = dataclasses.replace(
-        architecture,
-        output_mode="gaussian" if modern_committee_selected else "point",
-    )
 
 if architecture is not None and preparation is not None:
     model_signature = _model_signature(architecture.to_config_dict(), preparation)
@@ -903,15 +917,26 @@ if architecture is not None and preparation is not None:
 
     st.subheader("6. Train the network")
     # Streamlit widgets return the selected value; keys retain widget values between reruns.
-    training_mode = st.radio(
-        "Training mode",
-        [SINGLE_MODE, LEGACY_COMMITTEE_MODE, MODERN_COMMITTEE_MODE],
-        format_func=TRAINING_MODE_LABELS.get,
-        horizontal=True,
-        key="training_mode",
+    st.session_state.setdefault("members", 1)
+    for key, default in SAFEGUARD_KEYS:
+        st.session_state.setdefault(key, default)
+    committee_size = int(
+        st.number_input(
+            "Members (1 = a single network)",
+            min_value=1,
+            max_value=20,
+            step=1,
+            key="members",
+            help="More members give a committee. Gaussian members form a modern "
+            "committee (deep ensemble); point members use the legacy ANNzPlus "
+            "committee rules.",
+        )
     )
-    is_committee_mode = training_mode in {LEGACY_COMMITTEE_MODE, MODERN_COMMITTEE_MODE}
-    committee_size = 1
+    if output_mode == "gaussian":
+        training_mode = MODERN_COMMITTEE_MODE
+    else:
+        training_mode = SINGLE_MODE if committee_size == 1 else LEGACY_COMMITTEE_MODE
+    is_committee_mode = training_mode != SINGLE_MODE
     input_noise_columns = {}
     if (
         st.session_state.get("trained_checkpoint")
@@ -923,26 +948,13 @@ if architecture is not None and preparation is not None:
         st.session_state["training_history"] = None
         st.session_state["evaluation_report"] = None
         st.session_state["training_config"] = {}
-    if is_committee_mode:
-        committee_size = int(
-            st.number_input(
-                "Number of independent networks",
-                min_value=1,
-                max_value=20,
-                value=5,
-                step=1,
-                help="Five is a practical starting point. Fewer than three members do not produce the original ANNzPlus committee variance estimate.",
-            )
-        )
-        st.caption(
-            "All members share the selected architecture and data splits, but use independent initial weights. Their predictions are averaged."
-        )
-    if training_mode == MODERN_COMMITTEE_MODE:
+    if output_mode == "gaussian":
         st.caption(
             "Each member outputs a mean and a learned width (sigma_learned) and is "
             "trained with the Gaussian negative log-likelihood using Adam. "
             "prediction = mean of member means; sigma_model = spread of member "
-            "means; sigma_learned = sqrt(mean of member widths squared)."
+            "means (0 with one member); sigma_learned = sqrt(mean of member widths "
+            "squared)."
         )
         use_input_noise = st.checkbox(
             "Add Gaussian noise to training inputs from the mapped error columns "
@@ -953,26 +965,43 @@ if architecture is not None and preparation is not None:
         )
         if use_input_noise and error_mapping:
             input_noise_columns = dict(error_mapping)
-        st.session_state["optimizer_name"] = "adam"
-        optimizer_choice = "adam"
-    else:
-        optimizer_choice = None
-    optimizer_choice = optimizer_choice or st.selectbox(
-        "Optimisation method",
-        ["adam", "vmmin"],
-        index=0 if st.session_state.get("optimizer_name", "adam") == "adam" else 1,
-        format_func=lambda value: (
-            "Adam" if value == "adam" else "Legacy ANNzPlus vmmin"
-        ),
-        key="optimizer_name",
-        help="Legacy ANNzPlus training method. It supports the listed activation functions but uses additional CPU memory for its dense inverse-Hessian approximation.",
-    )
+        with st.expander("Gaussian training safeguards", expanded=False):
+            safe_a, safe_b, safe_c = st.columns(3)
+            with safe_a:
+                st.number_input(
+                    "MSE warm-start epochs",
+                    min_value=0,
+                    max_value=1000,
+                    step=1,
+                    key="mse_warmup_epochs",
+                    help="Fit the mean with MSE first; these epochs are never chosen as the best.",
+                )
+            with safe_b:
+                st.number_input(
+                    "beta-NLL (0 = off, 0.5 typical)",
+                    min_value=0.0,
+                    max_value=1.0,
+                    step=0.1,
+                    key="beta_nll",
+                )
+            with safe_c:
+                st.number_input(
+                    "Gradient clipping norm (0 = off)",
+                    min_value=0.0,
+                    max_value=1000.0,
+                    step=0.5,
+                    key="gradient_clip_norm",
+                )
+    elif is_committee_mode:
+        st.caption(
+            "Point members share the architecture and data splits but start from "
+            "independent weights; they are combined with the legacy ANNzPlus rules. "
+            "Fewer than three members do not produce the committee variance estimate."
+        )
     train_left, train_mid = st.columns(2)
     with train_left:
         epochs = st.number_input(
-            "Additional epochs"
-            if optimizer_choice == "adam"
-            else "Additional legacy vmmin iterations",
+            "Additional epochs",
             1,
             500,
             10,
@@ -980,40 +1009,26 @@ if architecture is not None and preparation is not None:
             key="epochs",
         )
     with train_mid:
-        if optimizer_choice == "adam":
-            learning_rate = st.number_input(
-                "Learning rate",
-                min_value=0.000001,
-                max_value=1.0,
-                value=0.001,
-                format="%.6f",
-                key="learning_rate",
-            )
-        else:
-            learning_rate = 1.0
-            st.caption(
-                "legacy vmmin selects step lengths internally; the Adam learning-rate setting is not used."
-            )
-    if optimizer_choice == "vmmin":
-        st.warning(
-            "Legacy vmmin stores a dense inverse-Hessian approximation in CPU memory. Large networks may exceed its safety limit; use a smaller network or Adam."
+        learning_rate = st.number_input(
+            "Learning rate",
+            min_value=0.000001,
+            max_value=1.0,
+            value=0.001,
+            format="%.6f",
+            key="learning_rate",
         )
     st.caption(
-        "Adam updates weights after each mini-batch. Legacy vmmin evaluates the full training objective and gradient by streaming chunks; its dense inverse-Hessian approximation uses O(P²) CPU memory, where P is the number of trainable parameters. "
-        "When continuing with the same optimiser, its saved state is restored; switching optimisers "
-        "keeps the network weights but starts fresh optimiser state."
+        "Adam updates the weights after each mini-batch. Continuing a single point "
+        "network restores Adam's saved state; committees are retrained from scratch."
     )
     if st.button(
-        "Train committee" if is_committee_mode else "Start / continue training",
+        "Start / continue training" if training_mode == SINGLE_MODE else "Train",
         type="primary",
         disabled=(st.session_state.get("model_bundle_loaded", False)),
     ):
         progress = st.progress(0)
         status = st.empty()
         progress_state = {"steps_this_run": 0}
-        training_step_label = (
-            "epoch" if optimizer_choice == "adam" else "legacy vmmin iteration"
-        )
 
         def update_progress(event):
             progress_state["steps_this_run"] += 1
@@ -1026,7 +1041,7 @@ if architecture is not None and preparation is not None:
                 else ""
             )
             status.write(
-                f"{member_label}{'Epoch' if optimizer_choice == 'adam' else 'legacy vmmin iteration'} {event['epoch']}: {'training loss' if optimizer_choice == 'adam' else 'training objective'} {event['training_loss']:.6g}; "
+                f"{member_label}Epoch {event['epoch']}: training loss {event['training_loss']:.6g}; "
                 f"validation loss {event['validation_loss'] if event['validation_loss'] is not None else 'not available'} "
                 f"({event['device']})"
             )
@@ -1047,7 +1062,6 @@ if architecture is not None and preparation is not None:
                     committee_size=committee_size,
                     epochs=int(epochs),
                     learning_rate=float(learning_rate),
-                    optimizer_name=optimizer_choice,
                     separator=separator,
                     device=device_choice,
                     on_epoch=update_progress,
@@ -1055,6 +1069,7 @@ if architecture is not None and preparation is not None:
                     if training_mode == MODERN_COMMITTEE_MODE
                     else "legacy",
                     input_noise_columns=input_noise_columns or None,
+                    **_gaussian_training_options(output_mode),
                 )
             else:
                 result = train_model(
@@ -1063,7 +1078,6 @@ if architecture is not None and preparation is not None:
                     preparation,
                     epochs=int(epochs),
                     learning_rate=float(learning_rate),
-                    optimizer_name=optimizer_choice,
                     checkpoint_bytes=st.session_state.get("trained_checkpoint"),
                     separator=separator,
                     device=device_choice,
@@ -1074,10 +1088,7 @@ if architecture is not None and preparation is not None:
             st.session_state["training_history"] = result["history"]
             st.session_state["training_config"] = {
                 **st.session_state.get("training_config", {}),
-                "optimizer": optimizer_choice,
-                "learning_rate": float(learning_rate)
-                if optimizer_choice == "adam"
-                else None,
+                "learning_rate": float(learning_rate),
                 "device": device_choice,
                 "additional_epochs": int(epochs),
                 "committee_size": committee_size if is_committee_mode else 1,
@@ -1087,6 +1098,12 @@ if architecture is not None and preparation is not None:
                 else ("legacy" if is_committee_mode else None),
                 "output_mode": architecture.output_mode,
                 "input_noise_columns": input_noise_columns,
+                "safeguards": {
+                    "sigma_floor": architecture.sigma_floor,
+                    **_gaussian_training_options(output_mode),
+                }
+                if architecture.is_probabilistic
+                else None,
                 "committee_members": result.get("members", pd.DataFrame()).to_dict(
                     "records"
                 )
@@ -1097,7 +1114,7 @@ if architecture is not None and preparation is not None:
             st.session_state["evaluation_report"] = None
             progress.progress(1.0)
             st.success(
-                f"Training completed through {training_step_label} "
+                f"Training completed through epoch "
                 f"{result['completed_epoch']} on {result['device']}."
             )
         except (ValueError, RuntimeError, OSError) as exc:
@@ -1108,7 +1125,7 @@ if architecture is not None and preparation is not None:
         st.markdown("**Training history**")
         st.dataframe(history, hide_index=True, use_container_width=True)
         st.caption(
-            "The horizontal axis is an epoch for Adam or an optimisation iteration for legacy vmmin. Committee histories contain a separate series of records for each independently trained member."
+            "Each row is one epoch. Committee histories contain a separate series of records for each independently trained member; loss_type shows MSE warm-start epochs for Gaussian networks."
         )
         st.line_chart(history.set_index("epoch")[["training_loss", "validation_loss"]])
 
@@ -1331,8 +1348,6 @@ if (
 ):
     model_training_config = {
         **st.session_state.get("training_config", {}),
-        "optimizer": st.session_state.get("optimizer_name")
-        or st.session_state.get("training_config", {}).get("optimizer", "adam"),
         "prediction_error_columns": st.session_state.get(
             "prediction_error_columns",
             st.session_state.get("training_config", {}).get(
@@ -1386,7 +1401,7 @@ if (
         model_artifact,
         file_name="annzplus_trained_model.annzmodel",
         mime="application/zip",
-        help="Standalone model: architecture and per-layer activations, weights/committee members, fitted scaling, split/chunk/batch settings, optimiser and optimisation results, error-column mappings, uncertainty metadata and loss history. Does not include the training catalogue.",
+        help="Standalone model: architecture and per-layer activations, weights/committee members, fitted scaling, split/chunk/batch settings, training and optimisation results, error-column mappings, uncertainty metadata and loss history. Does not include the training catalogue.",
     )
     st.caption(
         "Load this .annzmodel file in a future session and upload a new catalogue with the saved input columns. Architecture, weights, preprocessing, optimisation settings, committee members and measurement-error mappings are restored; no retraining or original training catalogue is required."
@@ -1414,10 +1429,7 @@ if st.button("Prepare project ZIP"):
             training_history=st.session_state.get("training_history"),
             training_config={
                 **st.session_state.get("training_config", {}),
-                "optimizer": st.session_state.get("optimizer_name", "adam"),
-                "learning_rate": float(st.session_state.get("learning_rate", 0.001))
-                if st.session_state.get("optimizer_name", "adam") == "adam"
-                else None,
+                "learning_rate": float(st.session_state.get("learning_rate", 0.001)),
                 "device": "auto",
                 "additional_epochs": int(st.session_state.get("epochs", 10)),
                 "prediction_error_columns": st.session_state.get(
@@ -1441,10 +1453,7 @@ if st.button("Prepare project ZIP"):
             training_history=st.session_state.get("training_history"),
             training_config={
                 **st.session_state.get("training_config", {}),
-                "optimizer": st.session_state.get("optimizer_name", "adam"),
-                "learning_rate": float(st.session_state.get("learning_rate", 0.001))
-                if st.session_state.get("optimizer_name", "adam") == "adam"
-                else None,
+                "learning_rate": float(st.session_state.get("learning_rate", 0.001)),
                 "device": "auto",
                 "additional_epochs": int(st.session_state.get("epochs", 10)),
                 "prediction_error_columns": st.session_state.get(
