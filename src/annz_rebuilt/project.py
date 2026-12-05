@@ -12,8 +12,11 @@ from typing import Any
 
 import pandas as pd
 
-# Version 6 stores Gaussian output_mode and modern-committee settings.
-PROJECT_FORMAT_VERSION = 6
+from .architecture import Architecture
+
+# Version 7 (ANNzPlus Python 4.0.0) stores only per-layer hidden_activations.
+# Older project ZIPs are rejected with a clear message.
+PROJECT_FORMAT_VERSION = 7
 MANIFEST_NAME = "project.json"
 
 
@@ -57,6 +60,8 @@ def create_project_zip(
     optimisation_results: pd.DataFrame | None = None,
 ) -> bytes:
     """Package settings, optional data, reports, search results, and checkpoint."""
+    # Raises a clear ValueError for a wrong count or unknown activation name.
+    Architecture.from_config_dict(architecture_config)
     if data_source_bytes is not None and data_source_name is None:
         raise ValueError(
             "A data source filename is required when including its contents."
@@ -137,7 +142,7 @@ def create_project_zip(
 
 
 def open_project_zip(zip_bytes: bytes) -> ProjectArchive:
-    """Read a project ZIP created by this app or an earlier supported version."""
+    """Read a project ZIP created by ANNzPlus Python 4.0.0 or later (format 7)."""
     try:
         with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as archive:
             names = set(archive.namelist())
@@ -145,18 +150,20 @@ def open_project_zip(zip_bytes: bytes) -> ProjectArchive:
                 raise ValueError("This ZIP has no project.json manifest.")
             # read gets bytes; decode turns UTF-8 bytes into text; json.loads parses text into Python objects.
             manifest = json.loads(archive.read(MANIFEST_NAME).decode("utf-8"))
-            if manifest.get("format_version") not in {
-                1,
-                2,
-                3,
-                4,
-                5,
-                PROJECT_FORMAT_VERSION,
-            }:
+            version = manifest.get("format_version")
+            if isinstance(version, int) and version < PROJECT_FORMAT_VERSION:
+                raise ValueError(
+                    f"This project ZIP uses format {version}, written by ANNzPlus "
+                    "Python before version 4.0.0, and can no longer be opened (it "
+                    "may store the old single 'activation' setting). Recreate the "
+                    "project and save it again."
+                )
+            if version != PROJECT_FORMAT_VERSION:
                 raise ValueError("This project uses an unsupported format version.")
             architecture = manifest.get("architecture")
             if not isinstance(architecture, dict):
                 raise ValueError("The project has no valid architecture configuration.")
+            Architecture.from_config_dict(architecture)
             preparation = manifest.get("data_preparation")
             if preparation is not None and not isinstance(preparation, dict):
                 raise ValueError("The project data-preparation settings are invalid.")

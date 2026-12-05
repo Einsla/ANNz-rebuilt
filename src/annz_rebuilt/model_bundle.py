@@ -10,10 +10,25 @@ from typing import Any
 
 import pandas as pd
 
+from .architecture import Architecture
+
 # Version 3 adds Gaussian output_mode, modern-committee and uncertainty settings.
 # Versions 1 and 2 still load; missing settings mean the previous behaviour.
-MODEL_FORMAT_VERSION = 3
-SUPPORTED_FORMAT_VERSIONS = {1, 2, MODEL_FORMAT_VERSION}
+# Version 4 (ANNzPlus Python 4.0.0) stores only per-layer hidden_activations.
+# Older bundles are rejected with a clear message.
+MODEL_FORMAT_VERSION = 4
+SUPPORTED_FORMAT_VERSIONS = {MODEL_FORMAT_VERSION}
+
+
+def _older_format_error(kind: str, version) -> ValueError:
+    """A clear message for files written before ANNzPlus Python 4.0.0."""
+    return ValueError(
+        f"This {kind} uses format {version}, written by ANNzPlus Python before "
+        "version 4.0.0, and can no longer be opened (it may store the old single "
+        "'activation' setting). Retrain the model and save it again."
+    )
+
+
 MANIFEST_NAME = "model.json"
 
 
@@ -46,14 +61,8 @@ def create_model_bundle(
     """Create a self-contained model artifact without embedding the catalogue."""
     if not isinstance(checkpoint_bytes, bytes) or not checkpoint_bytes:
         raise ValueError("A trained model checkpoint is required.")
-    required_architecture = {
-        "input_columns",
-        "target_columns",
-        "hidden_layers",
-        "activation",
-    }
-    if not required_architecture.issubset(architecture):
-        raise ValueError("The model architecture configuration is incomplete.")
+    # Raises a clear ValueError for a wrong count or unknown activation name.
+    Architecture.from_config_dict(architecture)
     required_preparation = {
         "input_columns",
         "target_columns",
@@ -172,7 +181,7 @@ def create_model_bundle(
 
 
 def open_model_bundle(blob: bytes) -> ModelBundle:
-    """Read and validate a portable model bundle, including legacy v1 bundles."""
+    """Read and validate a portable model bundle (format 4 only)."""
     try:
         # BytesIO makes uploaded bytes file-like, allowing ZipFile to read its entries.
         with zipfile.ZipFile(io.BytesIO(blob), "r") as archive:
@@ -180,7 +189,10 @@ def open_model_bundle(blob: bytes) -> ModelBundle:
             if MANIFEST_NAME not in names:
                 raise ValueError("This file is not an ANNzPlus model bundle.")
             manifest = json.loads(archive.read(MANIFEST_NAME).decode("utf-8"))
-            if manifest.get("format_version") not in SUPPORTED_FORMAT_VERSIONS:
+            version = manifest.get("format_version")
+            if isinstance(version, int) and version < MODEL_FORMAT_VERSION:
+                raise _older_format_error("model file", version)
+            if version not in SUPPORTED_FORMAT_VERSIONS:
                 raise ValueError("This model bundle format is unsupported.")
             architecture = manifest.get("architecture")
             preparation = manifest.get("data_preparation")
@@ -192,6 +204,7 @@ def open_model_bundle(blob: bytes) -> ModelBundle:
                 )
             if not isinstance(training_config, dict) or not isinstance(files, dict):
                 raise ValueError("The model bundle manifest is invalid.")
+            Architecture.from_config_dict(architecture)
             checkpoint_path = files.get("checkpoint")
             if checkpoint_path != "model/checkpoint.pt" or checkpoint_path not in names:
                 raise ValueError("The model bundle checkpoint is missing or invalid.")
