@@ -76,6 +76,15 @@ def test_page_and_empty_state_are_served(client):
     assert client.get("/app.js").status_code == 200
     state = client.get("/api/state").json()
     assert state["has_catalogue"] is False and state["has_model"] is False
+    # Gaussian output is the default; the safeguards have their defaults.
+    assert state["state"]["output_mode"] == "gaussian"
+    assert state["state"]["safeguards"] == {
+        "sigma_floor": 0.001,
+        "mse_warmup_epochs": 0,
+        "beta_nll": 0.0,
+        "gradient_clip_norm": 5.0,
+    }
+    assert "vmmin" not in page.text.lower()
     error = client.post("/api/prepare", json={})
     assert error.status_code == 400 and "Upload" in error.json()["detail"]
 
@@ -93,7 +102,8 @@ def test_modern_committee_flow_through_the_api(client, tmp_path):
         client,
         "/api/settings",
         {
-            "training_mode": "modern",
+            "output_mode": "gaussian",
+            "mse_warmup_epochs": 1,
             "error_columns": {"g": "g_err", "r": "r_err"},
             "sigma_input_method": "monte_carlo",
             "mc_draws": 30,
@@ -102,7 +112,7 @@ def test_modern_committee_flow_through_the_api(client, tmp_path):
     job = _run(
         client,
         "/api/train",
-        {"epochs": 3, "learning_rate": 0.01, "committee_size": 2, "input_noise": True},
+        {"epochs": 3, "learning_rate": 0.01, "members": 2, "input_noise": True},
     )
     assert job["result"]["completed_epoch"] == 3
     state = client.get("/api/state").json()
@@ -158,12 +168,14 @@ def test_modern_committee_flow_through_the_api(client, tmp_path):
         )
         reopened = other.get("/api/state").json()
         assert reopened["has_catalogue"] and reopened["has_model"]
-        assert reopened["state"]["training_mode"] == "modern"
+        assert reopened["state"]["output_mode"] == "gaussian"
+        assert reopened["state"]["safeguards"]["mse_warmup_epochs"] == 1
         _run(other, "/api/evaluate", {"split": "validation"})
 
 
-def test_single_network_continues_and_settings_changes_clear_the_model(client):
+def test_point_baseline_continues_and_settings_changes_clear_the_model(client):
     _prepare(client)
+    _run(client, "/api/settings", {"output_mode": "point"})
     first = _run(client, "/api/train", {"epochs": 2, "learning_rate": 0.01})
     second = _run(client, "/api/train", {"epochs": 2, "learning_rate": 0.01})
     assert first["result"]["completed_epoch"] == 2
@@ -184,7 +196,6 @@ def test_optimisation_and_legacy_committee(client):
         client,
         "/api/optimise",
         {
-            "optimizer": "adam",
             "activation_choices": [["tanh", "relu"]],
             "learning_rates": [0.01],
             "max_epochs": 2,
@@ -194,11 +205,18 @@ def test_optimisation_and_legacy_committee(client):
     assert job["result"]["activations"][0] in {"tanh", "relu"}
     state = client.get("/api/state").json()
     assert len(state["tables"]["optimisation"]["rows"]) == 2
-    assert state["has_model"]
+    # The Gaussian winner is kept as a one-member modern committee.
+    assert state["has_model"] and state["trained_mode"] == "modern"
+    _run(client, "/api/evaluate", {"split": "test"})
+    assert (
+        "coverage_68"
+        in client.get("/api/state").json()["tables"]["evaluation"]["columns"]
+    )
 
-    _run(client, "/api/settings", {"training_mode": "legacy"})
+    # Switching to the point baseline clears the Gaussian model.
+    _run(client, "/api/settings", {"output_mode": "point"})
     assert not client.get("/api/state").json()["has_model"]
-    _run(client, "/api/train", {"epochs": 1, "committee_size": 3})
+    _run(client, "/api/train", {"epochs": 1, "members": 3})
     _run(client, "/api/evaluate", {"split": "test"})
     report = client.get("/api/state").json()["tables"]["evaluation"]
     assert "mean_committee_std" in report["columns"]
@@ -216,3 +234,28 @@ def test_jobs_can_be_stopped(client):
         time.sleep(0.05)
     assert client.get("/api/job").json()["status"] == "cancelled"
     assert not client.get("/api/state").json()["has_model"]
+
+
+def test_health_check_compares_point_and_gaussian(client):
+    _prepare(client)
+    job = _run(
+        client, "/api/compare", {"epochs": 3, "learning_rate": 0.01, "split": "test"}
+    )
+    assert "warnings" in job["result"]
+    state = client.get("/api/state").json()
+    table = state["tables"]["comparison"]
+    assert table["columns"][:2] == ["target", "model"]
+    assert [row[1] for row in table["rows"]] == ["point (baseline)", "gaussian"]
+    assert isinstance(state["state"]["comparison_warnings"], list)
+    # The health check never replaces the trained model.
+    assert not state["has_model"]
+
+
+def test_settings_validate_output_and_safeguards(client):
+    assert (
+        client.post("/api/settings", json={"output_mode": "vmmin"}).status_code == 400
+    )
+    assert client.post("/api/settings", json={"beta_nll": 2}).status_code == 422
+    _run(client, "/api/settings", {"beta_nll": 0.5, "gradient_clip_norm": 0})
+    safeguards = client.get("/api/state").json()["state"]["safeguards"]
+    assert safeguards["beta_nll"] == 0.5 and safeguards["gradient_clip_norm"] == 0

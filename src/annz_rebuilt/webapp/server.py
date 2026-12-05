@@ -28,8 +28,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .. import __version__
-from ..architecture import SUPPORTED_ACTIVATIONS, NetworkStructure
+from ..architecture import SUPPORTED_ACTIVATIONS, Architecture, NetworkStructure
+from ..baseline import compare_point_and_gaussian
 from ..committee import (
+    _pack_committee,
     evaluate_committee,
     evaluate_modern_committee,
     train_committee,
@@ -111,7 +113,11 @@ class NetworkBody(BaseModel):
 
 
 class SettingsBody(BaseModel):
-    training_mode: Optional[str] = None
+    output_mode: Optional[str] = None
+    sigma_floor: Optional[float] = Field(None, gt=0, lt=1)
+    mse_warmup_epochs: Optional[int] = Field(None, ge=0, le=1000)
+    beta_nll: Optional[float] = Field(None, ge=0, le=1)
+    gradient_clip_norm: Optional[float] = Field(None, ge=0, le=1000)
     error_columns: Optional[Dict[str, str]] = None
     sigma_input_method: Optional[str] = None
     mc_draws: Optional[int] = Field(None, ge=2, le=10_000)
@@ -119,7 +125,6 @@ class SettingsBody(BaseModel):
 
 
 class OptimiseBody(BaseModel):
-    optimizer: str = "adam"
     activation_choices: List[List[str]]
     learning_rates: List[float] = [0.0003, 0.001]
     max_epochs: int = Field(80, ge=1, le=1000)
@@ -129,12 +134,19 @@ class OptimiseBody(BaseModel):
 class TrainBody(BaseModel):
     epochs: int = Field(10, ge=1, le=5000)
     learning_rate: float = Field(0.001, gt=0, le=1)
-    optimizer: str = "adam"
-    committee_size: int = Field(5, ge=1, le=20)
+    # 1 = one network; more = a committee (Gaussian: modern, point: legacy).
+    members: int = Field(1, ge=1, le=20)
     input_noise: bool = False
 
 
 class EvaluateBody(BaseModel):
+    split: str = "test"
+
+
+class CompareBody(BaseModel):
+    epochs: int = Field(50, ge=1, le=5000)
+    learning_rate: float = Field(0.001, gt=0, le=1)
+    patience: Optional[int] = Field(None, ge=1, le=200)
     split: str = "test"
 
 
@@ -440,28 +452,39 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             ws.save()
         return {"ok": True}
 
-    # -- settings: training mode, error columns, uncertainty -----------------------
+    # -- settings: output, safeguards, error columns, uncertainty -----------------
 
     @app.post("/api/settings")
     def set_settings(body: SettingsBody):
         require_idle()
         with ws.lock:
-            if body.training_mode is not None:
-                if body.training_mode not in ("single", "legacy", "modern"):
-                    fail("Training mode must be single, legacy or modern.")
-                if (
-                    ws.state["model_loaded"]
-                    and body.training_mode != ws.state["training_mode"]
-                ):
-                    fail("The training mode of a loaded model cannot be changed.")
-                if body.training_mode != ws.state["training_mode"]:
-                    ws.state["training_mode"] = body.training_mode
-                    if (
-                        ws.checkpoint is not None
-                        and training_mode_from_config(ws.state["training_config"])
-                        != body.training_mode
-                    ):
-                        ws.clear_model()
+            # Output mode and sigma floor change the network itself, so a
+            # trained model no longer fits and is cleared.
+            changes_network = {}
+            if body.output_mode is not None:
+                if body.output_mode not in ("gaussian", "point"):
+                    fail("Output must be gaussian or point.")
+                changes_network["output_mode"] = body.output_mode
+            if body.sigma_floor is not None:
+                changes_network["sigma_floor"] = body.sigma_floor
+            current = {
+                "output_mode": ws.state["output_mode"],
+                "sigma_floor": ws.state["safeguards"]["sigma_floor"],
+            }
+            if any(current[k] != v for k, v in changes_network.items()):
+                if ws.state["model_loaded"]:
+                    fail("The output of a loaded model cannot be changed.")
+                if "output_mode" in changes_network:
+                    ws.state["output_mode"] = changes_network["output_mode"]
+                if "sigma_floor" in changes_network:
+                    ws.state["safeguards"]["sigma_floor"] = changes_network[
+                        "sigma_floor"
+                    ]
+                ws.clear_model()
+            for key in ("mse_warmup_epochs", "beta_nll", "gradient_clip_norm"):
+                value = getattr(body, key)
+                if value is not None:
+                    ws.state["safeguards"][key] = value
             if body.error_columns is not None:
                 mapping = {k: v for k, v in body.error_columns.items() if v}
                 unknown = set(mapping).difference(ws.state["inputs"])
@@ -482,30 +505,69 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
     # -- step 5: activation search ---------------------------------------------------
 
-    @app.post("/api/optimise")
-    def optimise(body: OptimiseBody):
-        require_idle()
-        require_training_allowed()
-        path = require_catalogue()
-        preparation = require_preparation()
+    def training_options() -> dict:
+        """Gaussian safeguards for train_model (point networks use none)."""
+        if ws.state["output_mode"] != "gaussian":
+            return {}
+        safeguards = ws.state["safeguards"]
+        return {
+            "mse_warmup_epochs": int(safeguards["mse_warmup_epochs"]),
+            "beta_nll": float(safeguards["beta_nll"]),
+            "gradient_clip_norm": float(safeguards["gradient_clip_norm"]),
+        }
+
+    def require_structure() -> NetworkStructure:
         try:
-            structure = NetworkStructure(
+            return NetworkStructure(
                 tuple(ws.state["inputs"]),
                 tuple(ws.state["targets"]),
                 tuple(ws.state["hidden_layers"]),
             )
         except ValueError as exc:
             fail(str(exc))
-        if body.optimizer not in ("adam", "vmmin"):
-            fail("Optimiser must be adam or vmmin.")
+
+    def report_epoch(runner, total_steps):
+        """A progress callback that counts epochs across members or models."""
+        done = {"steps": 0}
+
+        def on_epoch(event):
+            done["steps"] += 1
+            prefix = ""
+            if "member" in event:
+                prefix = f"Member {event['member']}/{event['committee_size']} - "
+            elif "model" in event:
+                prefix = f"{event['model'].capitalize()} network - "
+            loss = event["validation_loss"]
+            phase = (
+                " (MSE warm-start)" if event.get("loss_type") == "mse_warmup" else ""
+            )
+            runner.report(
+                f"{prefix}epoch {event['epoch']}{phase}: training loss "
+                f"{event['training_loss']:.6g}; validation loss "
+                + (f"{loss:.6g}" if loss is not None else "n/a")
+                + f" ({event['device']})",
+                done["steps"] / total_steps,
+            )
+
+        return on_epoch
+
+    @app.post("/api/optimise")
+    def optimise(body: OptimiseBody):
+        require_idle()
+        require_training_allowed()
+        path = require_catalogue()
+        preparation = require_preparation()
+        structure = require_structure()
         if len(body.activation_choices) != len(structure.hidden_layers):
             fail("Choose activations for every hidden layer.")
+        output_mode = ws.state["output_mode"]
+        sigma_floor = ws.state["safeguards"]["sigma_floor"]
 
         def work(runner):
             def on_candidate(index, total, activations, rate):
                 runner.report(
-                    f"Candidate {index + 1}/{total}: [{' / '.join(activations)}]"
-                    + (f", learning rate {rate:g}" if body.optimizer == "adam" else ""),
+                    f"Candidate {index + 1}/{total}: [{' / '.join(activations)}], "
+                    f"learning rate {rate:g}",
                     index / total,
                 )
 
@@ -513,7 +575,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 loss = event["validation_loss"]
                 runner.report(
                     f"Candidate {event['candidate']}/{event['candidates']} - "
-                    f"step {event['epoch']}"
+                    f"epoch {event['epoch']}"
                     + (f" - validation loss {loss:.6g}" if loss is not None else "")
                 )
 
@@ -523,13 +585,15 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 preparation,
                 activation_choices=body.activation_choices,
                 learning_rates=body.learning_rates,
-                optimizer_name=body.optimizer,
+                output_mode=output_mode,
+                sigma_floor=sigma_floor,
                 max_epochs=body.max_epochs,
                 patience=body.patience,
                 separator=ws.separator,
                 device=DEVICE,
                 on_candidate=on_candidate,
                 on_epoch=on_epoch,
+                **training_options(),
             )
             winner = search["architecture"]
             training = search["training"]
@@ -537,21 +601,35 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.state["hidden_activations"] = list(winner.hidden_activations)
                 ws.clear_model()
                 ws.write_table("optimisation", search["results"])
-                if ws.state["training_mode"] == "single":
-                    # The winning network can be used or trained further directly.
-                    ws.checkpoint = training["checkpoint_bytes"]
-                    ws.write_table("history", training["history"])
                 ws.state["training_config"] = {
-                    "optimizer": body.optimizer,
-                    "learning_rate": search["learning_rate"]
-                    if body.optimizer == "adam"
-                    else None,
+                    "learning_rate": search["learning_rate"],
                     "device": DEVICE,
                     "additional_epochs": 10,
                     "optimisation": search["config"],
                 }
-                if ws.state["training_mode"] != "single":
-                    ws.checkpoint = None
+                # Keep the winning network so it can be used straight away.
+                ws.write_table("history", training["history"])
+                if winner.is_probabilistic:
+                    # Gaussian models are modern committees; this one has
+                    # a single member.
+                    ws.checkpoint = _pack_committee(
+                        [training["checkpoint_bytes"]],
+                        {
+                            "committee_size": 1,
+                            "committee_type": "modern",
+                            "output_mode": "gaussian",
+                            "input_noise_columns": {},
+                        },
+                    )
+                    ws.state["training_config"].update(
+                        committee_size=1,
+                        committee_enabled=True,
+                        committee_type="modern",
+                        output_mode="gaussian",
+                    )
+                else:
+                    ws.checkpoint = training["checkpoint_bytes"]
+                    ws.state["training_config"]["output_mode"] = "point"
                 ws.save()
             return {
                 "best_validation_loss": search["best_validation_loss"],
@@ -569,36 +647,20 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         path = require_catalogue()
         preparation = require_preparation()
         architecture = require_architecture()
-        mode = ws.state["training_mode"]
-        optimizer = "adam" if mode == "modern" else body.optimizer
-        if optimizer not in ("adam", "vmmin"):
-            fail("Optimiser must be adam or vmmin.")
+        gaussian = architecture.is_probabilistic
+        # Gaussian: always a modern committee (1 member = one Gaussian network).
+        # Point: one member = a single network (can continue training); more
+        # members = the legacy ANNzPlus committee.
+        mode = "modern" if gaussian else ("single" if body.members == 1 else "legacy")
         noise = dict(ws.state["error_columns"]) if body.input_noise else {}
-        if mode == "modern" and body.input_noise and not noise:
+        if body.input_noise and not gaussian:
+            fail("Training-input noise is used with Gaussian output only.")
+        if body.input_noise and not noise:
             fail("Map at least one error column before using training noise.")
-        members = body.committee_size if mode != "single" else 1
-        total_steps = body.epochs * members
-        step_name = "epoch" if optimizer == "adam" else "vmmin iteration"
+        options = training_options()
 
         def work(runner):
-            done = {"steps": 0}
-
-            def on_epoch(event):
-                done["steps"] += 1
-                member = (
-                    f"Member {event['member']}/{event['committee_size']} - "
-                    if "member" in event
-                    else ""
-                )
-                loss = event["validation_loss"]
-                runner.report(
-                    f"{member}{step_name} {event['epoch']}: training loss "
-                    f"{event['training_loss']:.6g}; validation loss "
-                    + (f"{loss:.6g}" if loss is not None else "n/a")
-                    + f" ({event['device']})",
-                    done["steps"] / total_steps,
-                )
-
+            on_epoch = report_epoch(runner, body.epochs * body.members)
             if mode == "single":
                 result = train_model(
                     path,
@@ -606,8 +668,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     preparation,
                     epochs=body.epochs,
                     learning_rate=body.learning_rate,
-                    optimizer_name=optimizer,
-                    checkpoint_bytes=ws.checkpoint,
+                    checkpoint_bytes=ws.checkpoint
+                    if training_mode_from_config(ws.state["training_config"])
+                    == "single"
+                    else None,
                     separator=ws.separator,
                     device=DEVICE,
                     on_epoch=on_epoch,
@@ -617,15 +681,15 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     path,
                     architecture,
                     preparation,
-                    committee_size=members,
+                    committee_size=body.members,
                     epochs=body.epochs,
                     learning_rate=body.learning_rate,
-                    optimizer_name=optimizer,
                     separator=ws.separator,
                     device=DEVICE,
                     on_epoch=on_epoch,
                     committee_type=mode,
                     input_noise_columns=noise or None,
+                    **options,
                 )
             with ws.lock:
                 ws.checkpoint = result["checkpoint_bytes"]
@@ -633,17 +697,20 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.write_table("evaluation", None)
                 ws.state["training_config"] = {
                     **ws.state["training_config"],
-                    "optimizer": optimizer,
-                    "learning_rate": body.learning_rate
-                    if optimizer == "adam"
-                    else None,
+                    "learning_rate": body.learning_rate,
                     "device": DEVICE,
                     "additional_epochs": body.epochs,
-                    "committee_size": members,
+                    "committee_size": body.members,
                     "committee_enabled": mode != "single",
                     "committee_type": mode if mode != "single" else None,
                     "output_mode": architecture.output_mode,
                     "input_noise_columns": noise,
+                    "safeguards": {
+                        "sigma_floor": architecture.sigma_floor,
+                        **options,
+                    }
+                    if gaussian
+                    else None,
                     "committee_members": result["members"].to_dict("records")
                     if mode != "single"
                     else None,
@@ -655,6 +722,47 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             }
 
         return jobs.start("train", work)
+
+    # -- step 7: health check (point baseline vs Gaussian) ------------------------------
+
+    @app.post("/api/compare")
+    def compare(body: CompareBody):
+        require_idle()
+        require_training_allowed()
+        path = require_catalogue()
+        preparation = require_preparation()
+        structure = require_structure()
+        architecture = require_architecture()
+        if body.split not in ("train", "validation", "test"):
+            fail("Split must be train, validation or test.")
+        safeguards = ws.state["safeguards"]
+
+        def work(runner):
+            report = compare_point_and_gaussian(
+                path,
+                structure,
+                preparation,
+                hidden_activations=architecture.hidden_activations,
+                epochs=body.epochs,
+                learning_rate=body.learning_rate,
+                early_stopping_patience=body.patience,
+                seed=preparation.random_seed,
+                split=body.split,
+                sigma_floor=safeguards["sigma_floor"],
+                mse_warmup_epochs=int(safeguards["mse_warmup_epochs"]),
+                beta_nll=float(safeguards["beta_nll"]),
+                gradient_clip_norm=float(safeguards["gradient_clip_norm"]),
+                separator=ws.separator,
+                device=DEVICE,
+                on_epoch=report_epoch(runner, body.epochs * 2),
+            )
+            with ws.lock:
+                ws.write_table("comparison", report["table"])
+                ws.state["comparison_warnings"] = report["warnings"]
+                ws.save()
+            return {"warnings": len(report["warnings"])}
+
+        return jobs.start("compare", work)
 
     # -- step 7: evaluation -----------------------------------------------------------
 
@@ -851,7 +959,12 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         ws.state["hidden_layers"] = [int(n) for n in architecture["hidden_layers"]]
         ws.state["hidden_activations"] = list(architecture["hidden_activations"])
         ws.state["training_config"] = training_config
-        ws.state["training_mode"] = training_mode_from_config(training_config)
+        restored = Architecture.from_config_dict(architecture)
+        ws.state["output_mode"] = restored.output_mode
+        ws.state["safeguards"]["sigma_floor"] = restored.sigma_floor
+        for key, value in (training_config.get("safeguards") or {}).items():
+            if key in ws.state["safeguards"] and value is not None:
+                ws.state["safeguards"][key] = value
         ws.state["error_columns"] = dict(
             training_config.get("prediction_error_columns") or {}
         )

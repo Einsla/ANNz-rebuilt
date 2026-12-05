@@ -28,10 +28,9 @@ from typing import Any
 
 import pandas as pd
 
-from ..architecture import Architecture, NetworkStructure
+from ..architecture import DEFAULT_SIGMA_FLOOR, Architecture, NetworkStructure
 from ..data_preparation import DataPreparation
-
-TRAINING_MODES = ("single", "legacy", "modern")
+from ..neural_network import DEFAULT_GAUSSIAN_CLIP_NORM
 
 DEFAULT_STATE: dict[str, Any] = {
     "catalogue_name": None,
@@ -42,7 +41,18 @@ DEFAULT_STATE: dict[str, Any] = {
     "preparation": None,
     "hidden_layers": [10],
     "hidden_activations": None,
-    "training_mode": "single",
+    # "gaussian" (default) or "point" (baseline). With Gaussian output every
+    # model is a modern committee (1 member = a single Gaussian network); with
+    # point output, 1 member is a single network and more use the legacy
+    # ANNzPlus committee rules.
+    "output_mode": "gaussian",
+    "safeguards": {
+        "sigma_floor": DEFAULT_SIGMA_FLOOR,
+        "mse_warmup_epochs": 0,
+        "beta_nll": 0.0,
+        "gradient_clip_norm": DEFAULT_GAUSSIAN_CLIP_NORM,
+    },
+    "comparison_warnings": [],
     "training_config": {},
     "error_columns": {},
     "uncertainty": {
@@ -60,11 +70,14 @@ TABLE_FILES = {
     "optimisation": "optimisation.csv",
     "quality": "quality.csv",
     "correlations": "correlations.csv",
+    "comparison": "comparison.csv",
 }
 
 
 def training_mode_from_config(training_config: dict) -> str:
-    """Which training mode produced a saved model ("single", "legacy" or "modern")."""
+    """How a saved model combines its networks: "modern" (Gaussian committee,
+    including a single Gaussian network), "legacy" (point committee) or
+    "single" (one point network)."""
     if training_config.get("committee_type") == "modern":
         return "modern"
     if training_config.get("committee_enabled", False):
@@ -87,9 +100,13 @@ class Workspace:
         if state_file.exists():
             try:
                 saved = json.loads(state_file.read_text(encoding="utf-8"))
-                self.state.update(
-                    {k: v for k, v in saved.items() if k in DEFAULT_STATE}
-                )
+                for key, value in saved.items():
+                    if key not in DEFAULT_STATE:
+                        continue  # settings from older versions are ignored
+                    if isinstance(DEFAULT_STATE[key], dict) and isinstance(value, dict):
+                        self.state[key].update(value)  # keep new default keys
+                    else:
+                        self.state[key] = value
             except (OSError, json.JSONDecodeError):
                 pass  # A damaged state file just means starting fresh.
 
@@ -185,9 +202,10 @@ class Workspace:
         """Drop the trained model and its reports (after settings change)."""
         with self.lock:
             self.checkpoint = None
-            for name in ("history", "evaluation", "optimisation"):
+            for name in ("history", "evaluation", "optimisation", "comparison"):
                 self.write_table(name, None)
             self.state["training_config"] = {}
+            self.state["comparison_warnings"] = []
 
     # -- objects used by the ML code ------------------------------------------
 
@@ -210,5 +228,8 @@ class Workspace:
         if not activations or len(activations) != len(structure.hidden_layers):
             # Without an optimisation result every hidden layer uses tanh.
             activations = ["tanh"] * len(structure.hidden_layers)
-        output_mode = "gaussian" if self.state["training_mode"] == "modern" else "point"
-        return structure.with_activations(activations, output_mode)
+        return structure.with_activations(
+            activations,
+            self.state["output_mode"],
+            sigma_floor=self.state["safeguards"]["sigma_floor"],
+        )

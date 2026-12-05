@@ -16,7 +16,7 @@ from typing import BinaryIO, Callable, Sequence
 
 import pandas as pd
 
-from .architecture import NetworkStructure
+from .architecture import DEFAULT_SIGMA_FLOOR, NetworkStructure
 from .data_preparation import DataPreparation
 from .neural_network import train_model
 
@@ -48,6 +48,7 @@ def run_activation_search(
     activation_choices: Sequence[Sequence[str]],
     learning_rates: Sequence[float],
     output_mode: str = "gaussian",
+    sigma_floor: float = DEFAULT_SIGMA_FLOOR,
     max_epochs: int = 80,
     patience: int | None = 10,
     separator: str = ",",
@@ -78,7 +79,9 @@ def run_activation_search(
     for index, (activations, rate) in enumerate(candidates):
         if on_candidate:
             on_candidate(index, len(candidates), activations, rate)
-        architecture = network_structure.with_activations(activations, output_mode)
+        architecture = network_structure.with_activations(
+            activations, output_mode, sigma_floor=sigma_floor
+        )
 
         def candidate_epoch(event, index=index):
             if on_epoch:

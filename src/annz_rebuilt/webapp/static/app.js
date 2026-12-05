@@ -76,6 +76,7 @@ const JOB_NAMES = {
   train: "Training",
   evaluate: "Evaluating",
   predict: "Predicting",
+  compare: "Health check",
 };
 
 async function watchJob() {
@@ -107,6 +108,7 @@ function describeResult(job) {
   if (job.kind === "predict") return ` ${r.predicted_rows} rows written, ${r.skipped_rows} skipped.`;
   if (job.kind === "analyse") return ` ${r.rows} rows scanned.`;
   if (job.kind === "prepare") return ` ${r.usable_rows} usable rows.`;
+  if (job.kind === "compare") return r.warnings ? ` ${r.warnings} warning(s) - see step 7.` : " No warnings.";
   return "";
 }
 
@@ -219,13 +221,25 @@ function drawLossChart(history) {
 // Redraw everything from the server's state
 // ---------------------------------------------------------------------------
 
-const MODE_HELP = {
-  single: "One network. Continue training adds epochs to the current model.",
-  legacy: "Several point networks combined with the original ANNzPlus C++ committee rules.",
-  modern:
-    "Several Gaussian networks (mean + learned width), trained with Adam. Reports sigma_model, " +
-    "sigma_learned, sigma_input and sigma_total.",
+const OUTPUT_HELP = {
+  gaussian:
+    "Each network predicts a mean and a learned width (sigma_learned), trained with the Gaussian " +
+    "negative log-likelihood. Predictions report sigma_model, sigma_learned, sigma_input and sigma_total.",
+  point:
+    "Baseline: each network predicts one value, trained with mean squared error. Use it for " +
+    "comparison and health checks.",
 };
+
+function membersHelp(output, members) {
+  if (output === "gaussian") {
+    return members === 1
+      ? "One Gaussian network (sigma_model is 0 with a single member)."
+      : `A modern committee (deep ensemble) of ${members} Gaussian networks.`;
+  }
+  return members === 1
+    ? "One point network. Training again continues from the current model."
+    : `A legacy ANNzPlus committee of ${members} point networks.`;
+}
 
 async function refresh() {
   current = await api("GET", "/api/state");
@@ -267,6 +281,18 @@ async function refresh() {
       (arch.output_mode === "gaussian" ? " × 2 (mean and width)" : "")
     : "Choose inputs and targets first.";
 
+  // Output mode (step 4) and safeguards (steps 4 and 6)
+  document.querySelectorAll('input[name="output"]').forEach((r) => {
+    r.checked = r.value === s.output_mode;
+  });
+  $("output-help").textContent = OUTPUT_HELP[s.output_mode];
+  showWhen(".gaussian-only", s.output_mode === "gaussian");
+  const g = s.safeguards;
+  $("sigma-floor").value = g.sigma_floor;
+  $("mse-warmup").value = g.mse_warmup_epochs;
+  $("beta-nll").value = g.beta_nll;
+  $("clip-norm").value = g.gradient_clip_norm;
+
   // Step 5
   drawSearchChoices(s.hidden_layers.length);
   const optimisation = current.tables.optimisation;
@@ -274,10 +300,7 @@ async function refresh() {
 
   // Step 6
   drawErrorColumns(s);
-  document.querySelectorAll('input[name="mode"]').forEach((r) => {
-    r.checked = r.value === s.training_mode;
-  });
-  updateModeVisibility();
+  updateMembersHelp();
   drawLossChart(current.tables.history);
   drawTable("history", current.tables.history);
 
@@ -288,11 +311,20 @@ async function refresh() {
   });
   $("mc-draws").value = u.mc_draws;
   $("include-sigma-input").checked = u.include_sigma_input;
-  showWhen(".modern-model-only", current.trained_mode === "modern" || s.training_mode === "modern");
+  showWhen(".modern-model-only", current.trained_mode === "modern" || s.output_mode === "gaussian");
   drawTable("evaluation", current.tables.evaluation);
   $("coverage-help").hidden = !(
     current.tables.evaluation && current.tables.evaluation.columns.includes("coverage_68")
   );
+
+  drawTable("comparison", current.tables.comparison);
+  const warnings = s.comparison_warnings || [];
+  $("comparison-warnings").className = warnings.length ? "warnings" : "warnings ok";
+  $("comparison-warnings").innerHTML = current.tables.comparison
+    ? (warnings.length ? warnings : ["Gaussian network is consistent with the point baseline."])
+        .map((w) => `<li>${w}</li>`)
+        .join("")
+    : "";
 
   // Step 8
   $("prediction-files").innerHTML = current.predictions
@@ -372,15 +404,12 @@ function drawErrorColumns(s) {
     : '<p class="muted">Choose inputs in step 1 first.</p>';
 }
 
-function updateModeVisibility() {
-  const mode = (document.querySelector('input[name="mode"]:checked') || {}).value || "single";
-  $("mode-help").textContent = MODE_HELP[mode];
-  showWhen(".committee-only", mode !== "single");
-  showWhen(".modern-only", mode === "modern");
-  showWhen(".not-modern", mode !== "modern");
-  const optimizer = mode === "modern" ? "adam" : $("train-optimizer").value;
-  showWhen(".adam-train", optimizer === "adam");
-  $("train").textContent = mode === "single" ? "Start / continue training" : "Train committee";
+function updateMembersHelp() {
+  const output = current.state.output_mode;
+  const members = Math.max(1, Number($("members").value) || 1);
+  $("members-help").textContent = membersHelp(output, members);
+  $("train").textContent =
+    output === "point" && members === 1 ? "Start / continue training" : "Train";
 }
 
 function updateSearchCount() {
@@ -388,10 +417,7 @@ function updateSearchCount() {
   const layers = current.state.hidden_layers.length;
   let combos = 1;
   for (let i = 0; i < layers; i++) combos *= checkedValues(`search-${i}`).length;
-  const adam = $("search-optimizer").value === "adam";
-  const rates = adam ? checkedValues("rate").length : 1;
-  const total = combos * rates;
-  showWhen(".adam-only", adam);
+  const total = combos * checkedValues("rate").length;
   $("search-count").textContent =
     `${total} candidates planned` +
     (total > current.max_search_candidates ? ` - too many (maximum ${current.max_search_candidates}).` : ".");
@@ -471,12 +497,10 @@ $("save-network").onclick = () => {
 
 $("search-layers").onchange = updateSearchCount;
 $("search-rates").onchange = updateSearchCount;
-$("search-optimizer").onchange = updateSearchCount;
 $("optimise").onclick = () => {
   const layers = current.state.hidden_layers.length;
   act(() =>
     api("POST", "/api/optimise", {
-      optimizer: $("search-optimizer").value,
       activation_choices: [...Array(layers).keys()].map((i) => checkedValues(`search-${i}`)),
       learning_rates: checkedValues("rate").map(Number),
       max_epochs: Number($("search-epochs").value),
@@ -496,19 +520,30 @@ $("error-columns").onchange = () => {
   act(() => api("POST", "/api/settings", { error_columns: mapping }));
 };
 
-document.querySelectorAll('input[name="mode"]').forEach((radio) => {
-  radio.onchange = () => act(() => api("POST", "/api/settings", { training_mode: radio.value }));
+// Changing the output or the sigma floor changes the network, so the server
+// clears any trained model; the other safeguards only affect future training.
+document.querySelectorAll('input[name="output"]').forEach((radio) => {
+  radio.onchange = () => act(() => api("POST", "/api/settings", { output_mode: radio.value }));
 });
-$("train-optimizer").onchange = updateModeVisibility;
+$("sigma-floor").onchange = () =>
+  act(() => api("POST", "/api/settings", { sigma_floor: Number($("sigma-floor").value) }));
+$("safeguards").onchange = () =>
+  act(() =>
+    api("POST", "/api/settings", {
+      mse_warmup_epochs: Number($("mse-warmup").value),
+      beta_nll: Number($("beta-nll").value),
+      gradient_clip_norm: Number($("clip-norm").value),
+    }),
+  );
+$("members").oninput = updateMembersHelp;
 
 $("train").onclick = () =>
   act(() =>
     api("POST", "/api/train", {
       epochs: Number($("epochs").value),
       learning_rate: Number($("learning-rate").value),
-      optimizer: $("train-optimizer").value,
-      committee_size: Number($("committee-size").value),
-      input_noise: $("input-noise").checked,
+      members: Number($("members").value),
+      input_noise: current.state.output_mode === "gaussian" && $("input-noise").checked,
     }),
   );
 
@@ -520,6 +555,15 @@ function saveUncertainty() {
     include_sigma_input: $("include-sigma-input").checked,
   });
 }
+
+$("compare").onclick = () =>
+  act(() =>
+    api("POST", "/api/compare", {
+      epochs: Number($("compare-epochs").value),
+      learning_rate: Number($("compare-rate").value),
+      split: $("compare-split").value,
+    }),
+  );
 
 $("evaluate").onclick = () =>
   act(async () => {

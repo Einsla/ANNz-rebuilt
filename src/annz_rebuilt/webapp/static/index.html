@@ -72,6 +72,13 @@
   <section id="s4" data-title="Network" class="training-only">
     <h2>4. Describe the network</h2>
     <p class="hint">Each hidden layer has some neurons and an activation function. Step 5 can choose the activations for you.</p>
+    <h3>Output</h3>
+    <div class="row" id="output-choice">
+      <label><input type="radio" name="output" value="gaussian"> Gaussian (mean + learned width) &middot; default</label>
+      <label><input type="radio" name="output" value="point"> Point (baseline)</label>
+      <label class="gaussian-only">Minimum sigma (scaled units) <input type="number" id="sigma-floor" min="0.000001" max="0.5" step="0.0005"></label>
+    </div>
+    <p class="hint" id="output-help"></p>
     <div class="row">
       <label>Hidden layers <input type="number" id="layer-count" value="1" min="1" max="10"></label>
     </div>
@@ -83,16 +90,13 @@
   <!-- 5 ------------------------------------------------------------------>
   <section id="s5" data-title="Optimise" class="training-only">
     <h2>5. Optimise the activation functions (optional)</h2>
-    <p class="hint">The layer sizes stay fixed. Every combination of the activations you tick is trained, and the lowest validation loss wins.</p>
+    <p class="hint">The layer sizes stay fixed. Every combination of the activations and learning rates you tick is trained with Adam in the chosen output mode, and the lowest validation loss wins (NLL for Gaussian, MSE for point).</p>
     <div class="row">
-      <label>Optimiser
-        <select id="search-optimizer"><option value="adam">Adam</option><option value="vmmin">Legacy ANNzPlus vmmin</option></select>
-      </label>
       <label>Max epochs per candidate <input type="number" id="search-epochs" value="80" min="1"></label>
-      <label class="adam-only">Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
+      <label>Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
     </div>
     <div id="search-layers"></div>
-    <div class="adam-only"><h3>Learning rates</h3><div id="search-rates" class="checklist inline"></div></div>
+    <div><h3>Learning rates</h3><div id="search-rates" class="checklist inline"></div></div>
     <p id="search-count" class="muted"></p>
     <button id="optimise">Run optimisation</button>
     <div id="optimisation" class="table-wrap"></div>
@@ -102,25 +106,26 @@
   <section id="s6" data-title="Train">
     <h2>6. Measurement errors and training</h2>
     <h3>Input measurement-error columns</h3>
-    <p class="hint">For each input, choose the column holding its 1-sigma uncertainty (same units). Errors are never network inputs; they are used for uncertainties and, optionally, as training noise in a modern committee.</p>
+    <p class="hint">For each input, choose the column holding its 1-sigma uncertainty (same units). Errors are never network inputs; they are used for uncertainties and, optionally, as training noise for Gaussian networks.</p>
     <div id="error-columns" class="grid-form"></div>
 
     <div class="training-only">
-      <h3>Training mode</h3>
-      <div class="row" id="mode-choice">
-        <label><input type="radio" name="mode" value="single"> Single network</label>
-        <label><input type="radio" name="mode" value="legacy"> Legacy ANNzPlus committee</label>
-        <label><input type="radio" name="mode" value="modern"> Modern committee (deep ensemble)</label>
-      </div>
-      <p class="hint" id="mode-help"></p>
+      <h3>Training (Adam)</h3>
       <div class="row">
-        <label class="committee-only">Members <input type="number" id="committee-size" value="5" min="1" max="20"></label>
-        <label class="not-modern">Optimiser
-          <select id="train-optimizer"><option value="adam">Adam</option><option value="vmmin">Legacy ANNzPlus vmmin</option></select>
-        </label>
+        <label>Members <input type="number" id="members" value="1" min="1" max="20"></label>
         <label>Epochs <input type="number" id="epochs" value="10" min="1"></label>
-        <label class="adam-train">Learning rate <input type="number" id="learning-rate" value="0.001" step="0.0001" min="0.000001"></label>
-        <label class="modern-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
+        <label>Learning rate <input type="number" id="learning-rate" value="0.001" step="0.0001" min="0.000001"></label>
+        <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
+      </div>
+      <p class="hint" id="members-help"></p>
+      <div class="gaussian-only">
+        <h3>Gaussian training safeguards</h3>
+        <div class="row" id="safeguards">
+          <label>MSE warm-start epochs <input type="number" id="mse-warmup" min="0" max="1000" step="1"></label>
+          <label>beta-NLL (0 = off, 0.5 typical) <input type="number" id="beta-nll" min="0" max="1" step="0.1"></label>
+          <label>Gradient clipping norm (0 = off) <input type="number" id="clip-norm" min="0" max="1000" step="0.5"></label>
+        </div>
+        <p class="hint">Warm-start fits the mean with MSE before learning the width; those epochs are never chosen as the best. beta-NLL stops large learned widths from hiding a poor mean. Clipping limits each update, which keeps early NLL training stable.</p>
       </div>
       <button id="train" class="primary">Train</button>
     </div>
@@ -148,6 +153,19 @@
     </div>
     <div id="evaluation" class="table-wrap"></div>
     <p class="hint" id="coverage-help" hidden>coverage_68 is the fraction of objects whose true value lies within prediction &plusmn; sigma_total. Well-sized uncertainties give about 0.68.</p>
+
+    <div class="training-only">
+      <h3>Health check: Gaussian vs point baseline</h3>
+      <p class="hint">Trains one point network and one Gaussian network on the same split, architecture, activations and seed, then compares them. The Gaussian's mean sigma_learned should be close to the point model's RMS residual, and its coverage close to 0.68.</p>
+      <div class="row">
+        <label>Epochs (each) <input type="number" id="compare-epochs" value="50" min="1"></label>
+        <label>Learning rate <input type="number" id="compare-rate" value="0.001" step="0.0001" min="0.000001"></label>
+        <label>Split <select id="compare-split"><option>test</option><option>validation</option></select></label>
+        <button id="compare" class="secondary">Run health check</button>
+      </div>
+      <ul id="comparison-warnings" class="warnings"></ul>
+      <div id="comparison" class="table-wrap"></div>
+    </div>
   </section>
 
   <!-- 8 ------------------------------------------------------------------>

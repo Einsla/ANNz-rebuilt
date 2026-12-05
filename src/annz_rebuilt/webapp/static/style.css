@@ -93,6 +93,8 @@ td:first-child, th:first-child { text-align: left; }
   max-width: 1150px; margin: 0.8rem auto 0; padding: 0.6rem 1rem; border-radius: 8px;
   background: var(--accent-soft); border: 1px solid var(--accent);
 }
+.warnings li { color: var(--bad); margin: 0.3rem 0; }
+.warnings.ok li { color: var(--good); }
 .notice.error { background: #fbeaea; border-color: var(--bad); color: var(--bad); }
 
 .job {
