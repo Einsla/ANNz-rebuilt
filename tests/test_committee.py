@@ -37,7 +37,7 @@ def _fixture(rows=120):
         validation_fraction=0.15,
         random_seed=12,
     )
-    architecture = Architecture(("x1", "x2"), ("z",), (6,), "tanh")
+    architecture = Architecture(("x1", "x2"), ("z",), (6,), ("tanh",))
     return source, preparation, architecture
 
 
@@ -62,7 +62,7 @@ def test_committee_members_have_independent_seeds_and_checkpoint_roundtrips():
 
 def test_vmmin_committee_supports_non_tanh_activation():
     source, preparation, _ = _fixture()
-    architecture = Architecture(("x1", "x2"), ("z",), (2,), "relu")
+    architecture = Architecture(("x1", "x2"), ("z",), (2,), ("relu",))
     trained = train_committee(
         io.BytesIO(source),
         architecture,

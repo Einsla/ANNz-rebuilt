@@ -13,6 +13,7 @@ from annz_rebuilt.data_preparation import (
     fit_data_preparation,
     iter_prepared_batches,
 )
+from annz_rebuilt.model_bundle import create_model_bundle, open_model_bundle
 from annz_rebuilt.neural_network import (
     build_network,
     evaluate_model,
@@ -47,13 +48,13 @@ def prepared():
         validation_fraction=0.15,
         random_seed=19,
     )
-    architecture = Architecture(("x1", "x2"), ("z", "mass"), (8,), "tanh")
+    architecture = Architecture(("x1", "x2"), ("z", "mass"), (8,), ("tanh",))
     return source, preparation, architecture
 
 
 def test_architecture_rejects_input_target_overlap():
     with pytest.raises(ValueError, match="distinct"):
-        Architecture(("x",), ("x",), (8,))
+        Architecture(("x",), ("x",), (8,), ("tanh",))
 
 
 def test_network_structure_is_activation_independent():
@@ -65,22 +66,21 @@ def test_network_structure_is_activation_independent():
     }
     model_architecture = structure.with_activations(("relu", "tanh"))
     assert model_architecture.hidden_layers == (16, 8)
-    assert model_architecture.effective_activations == ("relu", "tanh")
+    assert model_architecture.hidden_activations == ("relu", "tanh")
     assert model_architecture.to_config_dict()["hidden_activations"] == [
         "relu",
         "tanh",
     ]
 
 
-def test_architecture_export_always_lists_each_hidden_activation():
+def test_config_always_lists_each_hidden_activation_and_never_activation():
     architecture = NetworkStructure(("g",), ("z",), (8, 4)).with_activations(
         ("tanh", "tanh")
     )
-    assert "hidden_activations" not in architecture.to_config_dict()
-    assert architecture.to_export_config_dict()["hidden_activations"] == [
-        "tanh",
-        "tanh",
-    ]
+    config = architecture.to_config_dict()
+    assert config["hidden_activations"] == ["tanh", "tanh"]
+    assert "activation" not in config
+    assert architecture.to_export_config_dict() == config
 
 
 def test_network_structure_rejects_invalid_topology():
@@ -215,7 +215,6 @@ def test_network_supports_a_different_activation_in_each_hidden_layer(prepared):
         ["x1", "x2"],
         ["z", "mass"],
         [8, 4, 3],
-        "relu",
         hidden_activations=["relu", "tanh", "softplus"],
     )
     model = build_network(architecture)
@@ -230,21 +229,94 @@ def test_network_supports_a_different_activation_in_each_hidden_layer(prepared):
     assert model(x).shape == (2, 2)
 
 
-def test_architecture_requires_one_activation_per_hidden_layer():
+@pytest.mark.parametrize("activations", [("relu",), ("relu", "tanh", "silu"), ()])
+def test_architecture_rejects_wrong_number_of_activations(activations):
     with pytest.raises(ValueError, match="exactly one activation"):
-        Architecture(
-            ("x",),
-            ("z",),
-            (8, 4),
-            "relu",
-            hidden_activations=("relu",),
+        Architecture(("x",), ("z",), (8, 4), activations)
+
+
+def test_architecture_rejects_unknown_activation():
+    with pytest.raises(ValueError, match="Unsupported hidden-layer activations: swish"):
+        Architecture(("x",), ("z",), (8, 4), ("relu", "swish"))
+
+
+def test_architecture_rejects_a_bare_activation_string():
+    # "tanh" must be ("tanh",); a plain string would be split into letters.
+    with pytest.raises(ValueError, match="one activation per hidden layer"):
+        Architecture(("x",), ("z",), (8,), "tanh")
+
+
+def test_mixed_activations_round_trip_through_bundle_and_project(prepared):
+    source, preparation, _ = prepared
+    architecture = NetworkStructure(
+        ("x1", "x2"), ("z", "mass"), (6, 5, 4)
+    ).with_activations(("relu", "tanh", "softplus"))
+    trained = train_model(
+        io.BytesIO(source), architecture, preparation, epochs=2, device="cpu"
+    )
+    inputs = np.array([[0.3, -0.1], [-1.2, 0.4]])
+    expected = predict_single(
+        inputs, architecture, preparation, trained["checkpoint_bytes"], device="cpu"
+    )["prediction"]
+
+    bundle = open_model_bundle(
+        create_model_bundle(
+            architecture.to_export_config_dict(),
+            preparation.to_config_dict(),
+            trained["checkpoint_bytes"],
+            training_config={"optimizer": "adam"},
         )
+    )
+    project = open_project_zip(
+        create_project_zip(
+            architecture.to_export_config_dict(),
+            data_preparation_config=preparation.to_config_dict(),
+            checkpoint_bytes=trained["checkpoint_bytes"],
+        )
+    )
+    for saved_architecture, checkpoint in (
+        (bundle.architecture, bundle.checkpoint_bytes),
+        (project.architecture, project.checkpoint_bytes),
+    ):
+        assert saved_architecture["hidden_activations"] == ["relu", "tanh", "softplus"]
+        assert "activation" not in saved_architecture
+        restored = Architecture.from_config_dict(saved_architecture)
+        assert restored == architecture
+        result = predict_single(
+            inputs,
+            restored,
+            DataPreparation.from_config_dict(bundle.data_preparation),
+            checkpoint,
+            device="cpu",
+        )
+        np.testing.assert_array_equal(result["prediction"], expected)
 
 
-def test_uniform_activation_config_remains_backward_compatible():
-    architecture = Architecture(("x",), ("z",), (4, 3), "tanh")
-    assert architecture.effective_activations == ("tanh", "tanh")
-    assert "hidden_activations" not in architecture.to_config_dict()
+def test_saving_rejects_an_invalid_architecture_config(prepared):
+    source, preparation, architecture = prepared
+    trained = train_model(
+        io.BytesIO(source), architecture, preparation, epochs=1, device="cpu"
+    )
+    config = architecture.to_config_dict()
+    config["hidden_activations"] = ["tanh", "relu"]  # two names, one layer
+    with pytest.raises(ValueError, match="exactly one activation"):
+        create_model_bundle(
+            config, preparation.to_config_dict(), trained["checkpoint_bytes"]
+        )
+    with pytest.raises(ValueError, match="exactly one activation"):
+        create_project_zip(config)
+
+
+def test_old_single_activation_config_is_rejected_clearly():
+    with pytest.raises(ValueError, match="before version 4.0.0"):
+        Architecture.from_config_dict(
+            {
+                "input_columns": ["x"],
+                "target_columns": ["z"],
+                "hidden_layers": [4],
+                "activation": "tanh",
+            }
+        )
 
 
 def test_mixed_activation_checkpoint_can_be_reloaded(prepared):
@@ -255,7 +327,6 @@ def test_mixed_activation_checkpoint_can_be_reloaded(prepared):
         ["x1", "x2"],
         ["z", "mass"],
         [8, 4],
-        "relu",
         hidden_activations=["relu", "tanh"],
     )
     trained = train_model(
@@ -348,7 +419,7 @@ def test_vmmin_trains_with_each_supported_activation(prepared, activation):
         ("x1", "x2"),
         ("z", "mass"),
         (4,),
-        activation,
+        (activation,),
     )
     trained = train_model(
         io.BytesIO(source),
@@ -387,8 +458,8 @@ def test_project_zip_round_trip(prepared):
 
 def test_project_zip_rejects_unsafe_member_path():
     manifest = (
-        '{"format_version":5,"architecture":{"input_columns":["x"],'
-        '"target_columns":["z"],"hidden_layers":[4],"activation":"tanh"},'
+        '{"format_version":7,"architecture":{"input_columns":["x"],'
+        '"target_columns":["z"],"hidden_layers":[4],"hidden_activations":["tanh"]},'
         '"files":{"data_source":"../outside.csv"}}'
     )
     buffer = io.BytesIO()

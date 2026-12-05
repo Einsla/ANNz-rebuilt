@@ -24,7 +24,7 @@ from annz_rebuilt.committee import (
 )
 from annz_rebuilt.data_preparation import fit_data_preparation, iter_prepared_batches
 from annz_rebuilt.model_bundle import create_model_bundle, open_model_bundle
-from annz_rebuilt.neural_network import predict_single, train_model
+from annz_rebuilt.neural_network import train_model
 from annz_rebuilt.project import create_project_zip, open_project_zip
 
 pytest.importorskip("torch")
@@ -62,7 +62,11 @@ def _prepare(source, batch_size=128, rows_per_batch=1000):
 
 def _gaussian_architecture(hidden=(16,)):
     return Architecture(
-        ("x1", "x2"), ("logsigma",), hidden, "tanh", output_mode="gaussian"
+        ("x1", "x2"),
+        ("logsigma",),
+        hidden,
+        ("tanh",) * len(hidden),
+        output_mode="gaussian",
     )
 
 
@@ -117,7 +121,7 @@ def test_gaussian_network_is_adam_only_and_committee_types_are_checked():
     source = _linear_catalogue(200, 0.1, seed=2)
     preparation = _prepare(source, batch_size=32, rows_per_batch=100)
     gaussian = _gaussian_architecture((4,))
-    point = Architecture(("x1", "x2"), ("logsigma",), (4,), "tanh")
+    point = Architecture(("x1", "x2"), ("logsigma",), (4,), ("tanh",))
     with pytest.raises(ValueError, match="Adam only"):
         train_model(io.BytesIO(source), gaussian, preparation, optimizer_name="vmmin")
     with pytest.raises(ValueError, match="only available with Adam"):
@@ -361,50 +365,35 @@ def _rewrite_manifest(blob, manifest_name, update):
     return output.getvalue()
 
 
-@pytest.mark.parametrize("old_version", [1, 2])
-def test_old_point_model_bundles_still_load_and_predict(old_version):
-    source = _linear_catalogue(200, 0.1, seed=6, error=0.05)
+@pytest.mark.parametrize("old_version", [1, 2, 3])
+def test_older_model_bundles_are_rejected_with_a_clear_message(old_version):
+    source = _linear_catalogue(200, 0.1, seed=6)
     preparation = _prepare(source, batch_size=32, rows_per_batch=100)
-    point = Architecture(("x1", "x2"), ("logsigma",), (5,), "tanh")
+    point = Architecture(("x1", "x2"), ("logsigma",), (5,), ("tanh",))
     trained = train_model(
-        io.BytesIO(source), point, preparation, epochs=2, device="cpu"
+        io.BytesIO(source), point, preparation, epochs=1, device="cpu"
     )
     bundle = create_model_bundle(
         point.to_config_dict(),
         preparation.to_config_dict(),
         trained["checkpoint_bytes"],
-        training_config={
-            "optimizer": "adam",
-            "prediction_error_columns": {"x1": "x1_err"},
-        },
+        training_config={"optimizer": "adam"},
     )
 
     def make_old(manifest):
         manifest["format_version"] = old_version
-        if old_version == 1:
-            manifest.pop("committee_metadata", None)
-            manifest.pop("bundle_metadata", None)
+        # Files from before 4.0.0 stored a single activation.
+        manifest["architecture"].pop("hidden_activations")
+        manifest["architecture"]["activation"] = "tanh"
 
-    old_bundle = _rewrite_manifest(bundle, "model.json", make_old)
-    restored = open_model_bundle(old_bundle)
-    architecture = Architecture.from_config_dict(restored.architecture)
-    assert architecture == point and architecture.output_mode == "point"
-    result = predict_single(
-        np.array([[0.1, -0.2]]),
-        architecture,
-        preparation,
-        restored.checkpoint_bytes,
-        input_errors=np.array([[0.05, 0.0]]),
-        device="cpu",
-    )
-    assert result["prediction"].shape == (1, 1)
-    assert result["input_error_std"][0, 0] > 0
+    with pytest.raises(ValueError, match=f"format {old_version}.*before version 4.0.0"):
+        open_model_bundle(_rewrite_manifest(bundle, "model.json", make_old))
 
 
 def test_format_one_committee_checkpoint_still_predicts():
     source = _linear_catalogue(200, 0.1, seed=8)
     preparation = _prepare(source, batch_size=32, rows_per_batch=100)
-    point = Architecture(("x1", "x2"), ("logsigma",), (5,), "tanh")
+    point = Architecture(("x1", "x2"), ("logsigma",), (5,), ("tanh",))
     trained = train_committee(
         io.BytesIO(source), point, preparation, committee_size=3, epochs=1, device="cpu"
     )
@@ -448,7 +437,7 @@ def test_modern_bundle_and_project_round_trip(modern_committee):
         training_config=training_config,
     )
     manifest = json.loads(zipfile.ZipFile(io.BytesIO(blob)).read("model.json"))
-    assert manifest["format_version"] == 3
+    assert manifest["format_version"] == 4
     bundle = open_model_bundle(blob)
     assert Architecture.from_config_dict(bundle.architecture) == architecture
     for key, value in training_config.items():
@@ -467,12 +456,13 @@ def test_modern_bundle_and_project_round_trip(modern_committee):
     assert project.training_config["committee_type"] == "modern"
 
 
-def test_format_five_project_zip_still_opens():
-    architecture = Architecture(("x1", "x2"), ("logsigma",), (5,), "tanh")
+@pytest.mark.parametrize("old_version", [5, 6])
+def test_older_project_zips_are_rejected_with_a_clear_message(old_version):
+    architecture = Architecture(("x1", "x2"), ("logsigma",), (5,), ("tanh",))
     blob = create_project_zip(architecture.to_config_dict())
 
     def make_old(manifest):
-        manifest["format_version"] = 5
+        manifest["format_version"] = old_version
 
-    project = open_project_zip(_rewrite_manifest(blob, "project.json", make_old))
-    assert Architecture.from_config_dict(project.architecture) == architecture
+    with pytest.raises(ValueError, match=f"format {old_version}.*before version 4.0.0"):
+        open_project_zip(_rewrite_manifest(blob, "project.json", make_old))
