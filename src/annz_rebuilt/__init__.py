@@ -1,6 +1,7 @@
 """Core components for local galaxy neural-network analysis."""
 
 from .architecture import Architecture, NetworkStructure, architecture_from_selections
+from .baseline import compare_point_and_gaussian
 from .committee import (
     combine_modern_committee,
     evaluate_modern_committee,
@@ -33,6 +34,7 @@ __all__ = [
     "architecture_from_selections",
     "build_network",
     "combine_modern_committee",
+    "compare_point_and_gaussian",
     "create_project_zip",
     "evaluate_model",
     "evaluate_modern_committee",
