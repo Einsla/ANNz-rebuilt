@@ -20,9 +20,15 @@ SUPPORTED_ACTIVATIONS = {
     "silu",
 }
 
-# "point": one value per target trained with MSE (legacy behaviour).
-# "gaussian": a mean and a learned width per target trained with Gaussian NLL.
-OUTPUT_MODES = ("point", "gaussian")
+# "gaussian" (default): a mean and a learned width per target, Gaussian NLL.
+# "point" (baseline): one value per target, trained with MSE. Kept for
+# comparison and health checks.
+OUTPUT_MODES = ("gaussian", "point")
+DEFAULT_OUTPUT_MODE = "gaussian"
+# Smallest learned width a Gaussian network can output, in scaled target units
+# (1e-3 = 0.1% of the target's training standard deviation). It stops the
+# width collapsing towards zero during training.
+DEFAULT_SIGMA_FLOOR = 1e-3
 
 
 @dataclass(frozen=True)
@@ -60,7 +66,10 @@ class NetworkStructure:
         }
 
     def with_activations(
-        self, activations: Sequence[str], output_mode: str = "point"
+        self,
+        activations: Sequence[str],
+        output_mode: str = DEFAULT_OUTPUT_MODE,
+        sigma_floor: float = DEFAULT_SIGMA_FLOOR,
     ) -> "Architecture":
         """Create a trainable architecture after activation choices are known."""
         return Architecture(
@@ -69,6 +78,7 @@ class NetworkStructure:
             self.hidden_layers,
             hidden_activations=tuple(activations),
             output_mode=output_mode,
+            sigma_floor=sigma_floor,
         )
 
 
@@ -84,7 +94,8 @@ class Architecture:
     target_columns: tuple[str, ...]
     hidden_layers: tuple[int, ...]
     hidden_activations: tuple[str, ...]
-    output_mode: str = "point"
+    output_mode: str = DEFAULT_OUTPUT_MODE
+    sigma_floor: float = DEFAULT_SIGMA_FLOOR
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "input_columns", tuple(self.input_columns))
@@ -102,8 +113,11 @@ class Architecture:
             tuple(str(name).strip().lower() for name in self.hidden_activations),
         )
         object.__setattr__(
-            self, "output_mode", str(self.output_mode or "point").strip().lower()
+            self,
+            "output_mode",
+            str(self.output_mode or DEFAULT_OUTPUT_MODE).strip().lower(),
         )
+        object.__setattr__(self, "sigma_floor", float(self.sigma_floor))
         self.validate()
 
     @property
@@ -135,6 +149,8 @@ class Architecture:
             )
         if self.output_mode not in OUTPUT_MODES:
             raise ValueError(f"Unsupported output mode: {self.output_mode}")
+        if not 0 < self.sigma_floor < 1:
+            raise ValueError("The sigma floor must be between 0 and 1 (scaled units).")
         if len(self.hidden_activations) != len(self.hidden_layers):
             raise ValueError(
                 "Provide exactly one activation function per hidden layer."
@@ -205,10 +221,10 @@ class Architecture:
             "target_columns": list(self.target_columns),
             "hidden_layers": list(self.hidden_layers),
             "hidden_activations": list(self.hidden_activations),
+            "output_mode": self.output_mode,
         }
-        # Only written for probabilistic networks; point networks omit it.
-        if self.output_mode != "point":
-            config["output_mode"] = self.output_mode
+        if self.is_probabilistic:
+            config["sigma_floor"] = self.sigma_floor
         return config
 
     @classmethod
@@ -222,7 +238,12 @@ class Architecture:
             )
         missing = [
             key
-            for key in ("input_columns", "target_columns", "hidden_layers")
+            for key in (
+                "input_columns",
+                "target_columns",
+                "hidden_layers",
+                "output_mode",
+            )
             if key not in config
         ]
         if missing:
@@ -234,7 +255,8 @@ class Architecture:
             tuple(config["target_columns"]),
             tuple(int(size) for size in config["hidden_layers"]),
             hidden_activations=config["hidden_activations"],
-            output_mode=config.get("output_mode", "point"),
+            output_mode=config["output_mode"],
+            sigma_floor=config.get("sigma_floor", DEFAULT_SIGMA_FLOOR),
         )
 
     def to_export_config_dict(self) -> dict[str, Any]:
@@ -255,7 +277,8 @@ def architecture_from_selections(
     target_columns: Sequence[str],
     hidden_layers: Sequence[int],
     hidden_activations: Sequence[str],
-    output_mode: str = "point",
+    output_mode: str = DEFAULT_OUTPUT_MODE,
+    sigma_floor: float = DEFAULT_SIGMA_FLOOR,
 ) -> Architecture:
     """Create a validated architecture from UI selections."""
     return Architecture(
@@ -264,4 +287,5 @@ def architecture_from_selections(
         tuple(int(size) for size in hidden_layers),
         hidden_activations=hidden_activations,
         output_mode=output_mode,
+        sigma_floor=sigma_floor,
     )

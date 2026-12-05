@@ -117,27 +117,21 @@ def test_gaussian_nll_recovers_known_noise_level_and_coverage():
     assert report.loc[0, "sigma_input_method"].startswith("none")
 
 
-def test_gaussian_network_is_adam_only_and_committee_types_are_checked():
+def test_committee_types_follow_the_output_mode():
     source = _linear_catalogue(200, 0.1, seed=2)
     preparation = _prepare(source, batch_size=32, rows_per_batch=100)
     gaussian = _gaussian_architecture((4,))
-    point = Architecture(("x1", "x2"), ("logsigma",), (4,), ("tanh",))
-    with pytest.raises(ValueError, match="Adam only"):
-        train_model(io.BytesIO(source), gaussian, preparation, optimizer_name="vmmin")
-    with pytest.raises(ValueError, match="only available with Adam"):
-        train_model(
-            io.BytesIO(source),
-            point,
-            preparation,
-            optimizer_name="vmmin",
-            input_noise_columns={"x1": "x1_err"},
-        )
+    point = Architecture(("x1", "x2"), ("logsigma",), (4,), ("tanh",), "point")
     with pytest.raises(ValueError, match="Gaussian"):
         train_committee(io.BytesIO(source), point, preparation, committee_type="modern")
     with pytest.raises(ValueError, match="point-output"):
-        train_committee(io.BytesIO(source), gaussian, preparation)
-    # Point networks keep their old config, so old checkpoint signatures match.
-    assert "output_mode" not in point.to_config_dict()
+        train_committee(
+            io.BytesIO(source), gaussian, preparation, committee_type="legacy"
+        )
+    with pytest.raises(ValueError, match="only apply to Gaussian"):
+        train_model(io.BytesIO(source), point, preparation, beta_nll=0.5)
+    # The output mode is always written, and both modes round-trip.
+    assert point.to_config_dict()["output_mode"] == "point"
     assert gaussian.to_config_dict()["output_mode"] == "gaussian"
     assert Architecture.from_config_dict(gaussian.to_config_dict()) == gaussian
     assert Architecture.from_config_dict(point.to_config_dict()) == point
@@ -369,7 +363,7 @@ def _rewrite_manifest(blob, manifest_name, update):
 def test_older_model_bundles_are_rejected_with_a_clear_message(old_version):
     source = _linear_catalogue(200, 0.1, seed=6)
     preparation = _prepare(source, batch_size=32, rows_per_batch=100)
-    point = Architecture(("x1", "x2"), ("logsigma",), (5,), ("tanh",))
+    point = Architecture(("x1", "x2"), ("logsigma",), (5,), ("tanh",), "point")
     trained = train_model(
         io.BytesIO(source), point, preparation, epochs=1, device="cpu"
     )
@@ -377,7 +371,7 @@ def test_older_model_bundles_are_rejected_with_a_clear_message(old_version):
         point.to_config_dict(),
         preparation.to_config_dict(),
         trained["checkpoint_bytes"],
-        training_config={"optimizer": "adam"},
+        training_config={"learning_rate": 0.001},
     )
 
     def make_old(manifest):
@@ -393,7 +387,7 @@ def test_older_model_bundles_are_rejected_with_a_clear_message(old_version):
 def test_format_one_committee_checkpoint_still_predicts():
     source = _linear_catalogue(200, 0.1, seed=8)
     preparation = _prepare(source, batch_size=32, rows_per_batch=100)
-    point = Architecture(("x1", "x2"), ("logsigma",), (5,), ("tanh",))
+    point = Architecture(("x1", "x2"), ("logsigma",), (5,), ("tanh",), "point")
     trained = train_committee(
         io.BytesIO(source), point, preparation, committee_size=3, epochs=1, device="cpu"
     )
@@ -420,7 +414,6 @@ def test_format_one_committee_checkpoint_still_predicts():
 def test_modern_bundle_and_project_round_trip(modern_committee):
     _, preparation, architecture, checkpoint = modern_committee
     training_config = {
-        "optimizer": "adam",
         "committee_enabled": True,
         "committee_size": 3,
         "committee_type": "modern",

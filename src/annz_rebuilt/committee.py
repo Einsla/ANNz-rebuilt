@@ -90,24 +90,32 @@ def train_committee(
     committee_size: int = 5,
     epochs: int = 100,
     learning_rate: float = 0.001,
-    optimizer_name: str = "adam",
     separator: str = ",",
     device: str = "auto",
     early_stopping_patience: int | None = None,
     base_seed: int | None = None,
     on_member: Callable[[dict], None] | None = None,
     on_epoch: Callable[[dict], None] | None = None,
-    committee_type: str = "legacy",
+    committee_type: str | None = None,
     input_noise_columns: dict[str, str] | None = None,
+    **training_options,
 ) -> dict:
     """Train independent members against the same fixed data splits.
 
-    A modern committee needs a Gaussian-output architecture and Adam. It can
+    committee_type defaults to the architecture's output mode: Gaussian
+    members form a modern committee, point (baseline) members a legacy
+    ANNzPlus committee.
+
+    A modern committee needs a Gaussian-output architecture. It can
     optionally add input noise drawn from mapped 1-sigma error columns; each
     member redraws that noise every epoch from its own seed.
+    training_options (Gaussian safeguards such as mse_warmup_epochs, beta_nll
+    and gradient_clip_norm) are passed to train_model for every member.
     """
     if not 1 <= committee_size <= 100:
         raise ValueError("Committee size must be between 1 and 100.")
+    if committee_type is None:
+        committee_type = "modern" if architecture.is_probabilistic else "legacy"
     committee_type = str(committee_type).strip().lower()
     if committee_type not in COMMITTEE_TYPES:
         raise ValueError("Committee type must be 'legacy' or 'modern'.")
@@ -117,8 +125,6 @@ def train_committee(
             raise ValueError(
                 "A modern committee needs Gaussian (mean + learned width) members."
             )
-        if str(optimizer_name).strip().lower() != "adam":
-            raise ValueError("A modern committee is trained with Adam only.")
     else:
         if architecture.is_probabilistic:
             raise ValueError(
@@ -144,13 +150,13 @@ def train_committee(
             preparation,
             epochs=epochs,
             learning_rate=learning_rate,
-            optimizer_name=optimizer_name,
             separator=separator,
             device=device,
             early_stopping_patience=early_stopping_patience,
             initialization_seed=member_seed,
             on_epoch=member_epoch,
             input_noise_columns=noise_columns or None,
+            **training_options,
         )
         checkpoints.append(result["checkpoint_bytes"])
         history = result["history"].copy()
@@ -173,7 +179,6 @@ def train_committee(
         {
             "committee_size": committee_size,
             "base_seed": seed,
-            "optimizer": optimizer_name,
             "members": member_summaries,
             "committee_type": committee_type,
             "output_mode": architecture.output_mode,

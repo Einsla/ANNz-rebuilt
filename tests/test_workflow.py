@@ -48,7 +48,9 @@ def prepared():
         validation_fraction=0.15,
         random_seed=19,
     )
-    architecture = Architecture(("x1", "x2"), ("z", "mass"), (8,), ("tanh",))
+    architecture = Architecture(
+        ("x1", "x2"), ("z", "mass"), (8,), ("tanh",), output_mode="point"
+    )
     return source, preparation, architecture
 
 
@@ -136,7 +138,6 @@ def test_adam_loss_is_mean_over_all_targets_and_metrics_work(prepared):
         preparation,
         epochs=1,
         learning_rate=1e-12,
-        optimizer_name="adam",
         device="cpu",
     )
     assert result["history"].iloc[0]["training_loss"] == pytest.approx(
@@ -152,37 +153,6 @@ def test_adam_loss_is_mean_over_all_targets_and_metrics_work(prepared):
     )
     assert set(report["target"]) == {"z", "mass"}
     assert {"MAE", "RMSE", "R2", "Q2", "sigma_RMS"}.issubset(report.columns)
-
-
-def test_vmmin_training_and_checkpoint_resume(prepared):
-    torch = pytest.importorskip("torch")
-    source, preparation, architecture = prepared
-    first = train_model(
-        io.BytesIO(source),
-        architecture,
-        preparation,
-        epochs=2,
-        optimizer_name="vmmin",
-        device="cpu",
-    )
-    assert first["completed_epoch"] >= 1
-    state = torch.load(
-        io.BytesIO(first["checkpoint_bytes"]), map_location="cpu", weights_only=True
-    )
-    assert state["optimizer_name"] == "vmmin"
-    assert state["optimizer_state"] is None
-    assert state["vmmin_alpha"] > 0
-    assert state["vmmin_beta"] > 0
-    resumed = train_model(
-        io.BytesIO(source),
-        architecture,
-        preparation,
-        epochs=1,
-        optimizer_name="vmmin",
-        checkpoint_bytes=first["checkpoint_bytes"],
-        device="cpu",
-    )
-    assert resumed["completed_epoch"] >= first["completed_epoch"]
 
 
 def test_prediction_export_skips_invalid_rows(prepared, tmp_path):
@@ -226,7 +196,8 @@ def test_network_supports_a_different_activation_in_each_hidden_layer(prepared):
         "softplus",
     ]
     x = torch.zeros((2, 2), dtype=torch.float32)
-    assert model(x).shape == (2, 2)
+    # Gaussian (the default) outputs a mean and a width for each of 2 targets.
+    assert model(x).shape == (2, 4)
 
 
 @pytest.mark.parametrize("activations", [("relu",), ("relu", "tanh", "silu"), ()])
@@ -264,7 +235,7 @@ def test_mixed_activations_round_trip_through_bundle_and_project(prepared):
             architecture.to_export_config_dict(),
             preparation.to_config_dict(),
             trained["checkpoint_bytes"],
-            training_config={"optimizer": "adam"},
+            training_config={"learning_rate": 0.001},
         )
     )
     project = open_project_zip(
@@ -344,9 +315,7 @@ def test_mixed_activation_checkpoint_can_be_reloaded(prepared):
     assert architecture.to_config_dict()["hidden_activations"] == ["relu", "tanh"]
 
 
-def _assert_selected_checkpoint_history_matches_saved_checkpoint(
-    prepared, monkeypatch, optimizer_name
-):
+def test_selected_checkpoint_history_is_consistent(prepared, monkeypatch):
     source, preparation, architecture = prepared
     validation_losses = iter([1.0, 0.5, 0.8, 0.9, 0.4, 0.6, 0.7])
 
@@ -361,7 +330,6 @@ def _assert_selected_checkpoint_history_matches_saved_checkpoint(
         architecture,
         preparation,
         epochs=3,
-        optimizer_name=optimizer_name,
         device="cpu",
     )
     torch = pytest.importorskip("torch")
@@ -383,7 +351,6 @@ def _assert_selected_checkpoint_history_matches_saved_checkpoint(
         architecture,
         preparation,
         epochs=1,
-        optimizer_name=optimizer_name,
         checkpoint_bytes=trained["checkpoint_bytes"],
         device="cpu",
     )
@@ -400,39 +367,6 @@ def _assert_selected_checkpoint_history_matches_saved_checkpoint(
     )
 
 
-@pytest.mark.parametrize("optimizer_name", ["adam", "vmmin"])
-def test_selected_checkpoint_history_is_consistent(
-    prepared, monkeypatch, optimizer_name
-):
-    _assert_selected_checkpoint_history_matches_saved_checkpoint(
-        prepared, monkeypatch, optimizer_name
-    )
-
-
-@pytest.mark.parametrize(
-    "activation",
-    ["tanh", "sigmoid", "leaky_relu", "relu", "mish", "softplus", "silu"],
-)
-def test_vmmin_trains_with_each_supported_activation(prepared, activation):
-    source, preparation, _ = prepared
-    architecture = Architecture(
-        ("x1", "x2"),
-        ("z", "mass"),
-        (4,),
-        (activation,),
-    )
-    trained = train_model(
-        io.BytesIO(source),
-        architecture,
-        preparation,
-        epochs=2,
-        optimizer_name="vmmin",
-        device="cpu",
-    )
-    assert trained["checkpoint_bytes"]
-    assert trained["completed_epoch"] >= 1
-
-
 def test_project_zip_round_trip(prepared):
     source, preparation, architecture = prepared
     blob = create_project_zip(
@@ -441,14 +375,12 @@ def test_project_zip_round_trip(prepared):
         data_source_name="sample.csv",
         data_source_bytes=source,
         training_config={
-            "optimizer": "adam",
             "prediction_error_columns": {"x1": "x1_err"},
         },
     )
     restored = open_project_zip(blob)
     assert restored.architecture == architecture.to_config_dict()
     assert restored.data_source_bytes == source
-    assert restored.training_config["optimizer"] == "adam"
     assert restored.training_config["prediction_error_columns"] == {"x1": "x1_err"}
     assert (
         DataPreparation.from_config_dict(restored.data_preparation).input_columns
@@ -470,78 +402,6 @@ def test_project_zip_rejects_unsafe_member_path():
         open_project_zip(buffer.getvalue())
 
 
-def test_switching_between_adam_and_vmmin_keeps_model_weights(prepared):
-    source, preparation, architecture = prepared
-    adam = train_model(
-        io.BytesIO(source),
-        architecture,
-        preparation,
-        epochs=1,
-        optimizer_name="adam",
-        device="cpu",
-    )
-    quasi_newton = train_model(
-        io.BytesIO(source),
-        architecture,
-        preparation,
-        epochs=1,
-        optimizer_name="vmmin",
-        checkpoint_bytes=adam["checkpoint_bytes"],
-        device="cpu",
-    )
-    switched_back = train_model(
-        io.BytesIO(source),
-        architecture,
-        preparation,
-        epochs=1,
-        optimizer_name="adam",
-        checkpoint_bytes=quasi_newton["checkpoint_bytes"],
-        device="cpu",
-    )
-    assert quasi_newton["checkpoint_bytes"]
-    assert switched_back["checkpoint_bytes"]
-    assert switched_back["completed_epoch"] >= 1
-
-
-def test_legacy_vmmin_minimises_quadratic_objective():
-    from annz_rebuilt.legacy_vmmin import vmmin
-
-    target = np.array([1.5, -2.0, 0.25], dtype=np.float64)
-
-    def objective(weights):
-        difference = weights - target
-        return 0.5 * float(np.dot(difference, difference))
-
-    def gradient(weights):
-        return weights - target
-
-    result = vmmin(
-        np.array([8.0, 4.0, -5.0]),
-        objective,
-        gradient,
-        max_iterations=30,
-    )
-    assert result.objective < 1e-10
-    np.testing.assert_allclose(result.weights, target, atol=1e-5)
-
-
-def test_vmmin_training_on_cuda_when_available(prepared):
-    torch = pytest.importorskip("torch")
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA is not available")
-    source, preparation, architecture = prepared
-    result = train_model(
-        io.BytesIO(source),
-        architecture,
-        preparation,
-        epochs=1,
-        optimizer_name="vmmin",
-        device="cuda",
-    )
-    assert result["checkpoint_bytes"]
-    assert result["device"].startswith("cuda")
-
-
 def test_portable_model_bundle_round_trip(prepared):
     from annz_rebuilt.model_bundle import create_model_bundle, open_model_bundle
 
@@ -561,7 +421,6 @@ def test_portable_model_bundle_round_trip(prepared):
         preparation.to_config_dict(),
         b"synthetic-checkpoint-bytes",
         training_config={
-            "optimizer": "adam",
             "learning_rate": 0.001,
             "prediction_error_columns": {"x1": "x1_err"},
             "chunk_rows": preparation.rows_per_batch,
@@ -579,7 +438,6 @@ def test_portable_model_bundle_round_trip(prepared):
 
     assert DataPreparation.from_config_dict(restored.data_preparation) == preparation
     assert restored.checkpoint_bytes == b"synthetic-checkpoint-bytes"
-    assert restored.training_config["optimizer"] == "adam"
     assert restored.training_config["prediction_error_columns"] == {"x1": "x1_err"}
     assert restored.training_config["chunk_rows"] == preparation.rows_per_batch
     assert (
@@ -669,7 +527,7 @@ def test_saved_model_bundle_predicts_without_retraining(prepared, tmp_path):
         architecture.to_config_dict(),
         preparation.to_config_dict(),
         trained["checkpoint_bytes"],
-        training_config={"optimizer": "adam", "learning_rate": 0.001},
+        training_config={"learning_rate": 0.001},
         training_history=trained["history"],
     )
     restored = open_model_bundle(artifact)

@@ -37,7 +37,9 @@ def _fixture(rows=120):
         validation_fraction=0.15,
         random_seed=12,
     )
-    architecture = Architecture(("x1", "x2"), ("z",), (6,), ("tanh",))
+    architecture = Architecture(
+        ("x1", "x2"), ("z",), (6,), ("tanh",), output_mode="point"
+    )
     return source, preparation, architecture
 
 
@@ -49,7 +51,6 @@ def test_committee_members_have_independent_seeds_and_checkpoint_roundtrips():
         preparation,
         committee_size=3,
         epochs=2,
-        optimizer_name="adam",
         device="cpu",
         base_seed=90,
     )
@@ -58,24 +59,6 @@ def test_committee_members_have_independent_seeds_and_checkpoint_roundtrips():
     assert metadata["committee_size"] == 3
     assert len(set(row["seed"] for row in metadata["members"])) == 3
     assert trained["history"]["member"].nunique() == 3
-
-
-def test_vmmin_committee_supports_non_tanh_activation():
-    source, preparation, _ = _fixture()
-    architecture = Architecture(("x1", "x2"), ("z",), (2,), ("relu",))
-    trained = train_committee(
-        io.BytesIO(source),
-        architecture,
-        preparation,
-        committee_size=2,
-        epochs=2,
-        optimizer_name="vmmin",
-        device="cpu",
-        base_seed=17,
-    )
-    members, metadata = unpack_committee(trained["checkpoint_bytes"])
-    assert len(members) == 2
-    assert metadata["committee_size"] == 2
 
 
 def test_committee_uncertainties_match_cxx_variance_and_quadrature():
@@ -193,7 +176,6 @@ def test_committee_bundle_can_be_reloaded_without_retraining():
         training_config={
             "committee_enabled": True,
             "committee_size": 3,
-            "optimizer": "adam",
             "prediction_error_columns": {"x1": "x1_err", "x2": "x2_err"},
         },
         training_history=trained["history"],
