@@ -68,7 +68,7 @@ def build_network(architecture: Architecture):
     layers = []
     width = architecture.n_inputs
     for next_width, activation_name in zip(
-        architecture.hidden_layers, architecture.effective_activations
+        architecture.hidden_layers, architecture.hidden_activations
     ):
         if activation_name not in activations:
             raise ValueError(f"Unsupported activation: {activation_name}")

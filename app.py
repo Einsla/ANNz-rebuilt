@@ -605,8 +605,7 @@ if (
         tuned_config["input_columns"],
         tuned_config["target_columns"],
         tuned_config["hidden_layers"],
-        tuned_config["activation"],
-        hidden_activations=tuned_config.get("hidden_activations"),
+        hidden_activations=tuned_config["hidden_activations"],
     )
 
 if architecture is not None and preparation is not None:
@@ -795,7 +794,7 @@ if architecture is not None and preparation is not None:
                     best_architecture.to_config_dict()
                 )
                 st.session_state["configured_hidden_activations"] = list(
-                    best_architecture.effective_activations
+                    best_architecture.hidden_activations
                 )
                 st.session_state["trained_checkpoint"] = best_training[
                     "checkpoint_bytes"
@@ -822,7 +821,7 @@ if architecture is not None and preparation is not None:
                 architecture = best_architecture
                 st.success(
                     f"Optimisation complete. Best validation loss: {best_score:.6g}; "
-                    f"best layer activations: {list(best_architecture.effective_activations)}."
+                    f"best layer activations: {list(best_architecture.hidden_activations)}."
                 )
             except (ValueError, RuntimeError, OSError) as exc:
                 st.error(f"Automatic optimisation did not finish: {exc}")

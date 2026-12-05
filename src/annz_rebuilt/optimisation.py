@@ -146,7 +146,7 @@ def run_activation_search(
         "best_epoch": int(best["training"]["best_epoch"]),
         "best_learning_rate": float(best["rate"]) if optimizer_name == "adam" else None,
         "best_hidden_layers": list(winner.hidden_layers),
-        "best_hidden_activations": list(winner.effective_activations),
+        "best_hidden_activations": list(winner.hidden_activations),
     }
     return {
         "results": pd.DataFrame(rows).sort_values(

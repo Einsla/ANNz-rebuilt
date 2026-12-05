@@ -534,7 +534,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             winner = search["architecture"]
             training = search["training"]
             with ws.lock:
-                ws.state["hidden_activations"] = list(winner.effective_activations)
+                ws.state["hidden_activations"] = list(winner.hidden_activations)
                 ws.clear_model()
                 ws.write_table("optimisation", search["results"])
                 if ws.state["training_mode"] == "single":
@@ -555,7 +555,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.save()
             return {
                 "best_validation_loss": search["best_validation_loss"],
-                "activations": list(winner.effective_activations),
+                "activations": list(winner.hidden_activations),
             }
 
         return jobs.start("optimise", work)
@@ -849,9 +849,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         ws.state["inputs"] = list(architecture["input_columns"])
         ws.state["targets"] = list(architecture["target_columns"])
         ws.state["hidden_layers"] = [int(n) for n in architecture["hidden_layers"]]
-        ws.state["hidden_activations"] = architecture.get("hidden_activations") or [
-            architecture.get("activation", "tanh")
-        ] * len(architecture["hidden_layers"])
+        ws.state["hidden_activations"] = list(architecture["hidden_activations"])
         ws.state["training_config"] = training_config
         ws.state["training_mode"] = training_mode_from_config(training_config)
         ws.state["error_columns"] = dict(

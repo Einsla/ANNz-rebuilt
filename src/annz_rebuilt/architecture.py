@@ -63,50 +63,48 @@ class NetworkStructure:
         self, activations: Sequence[str], output_mode: str = "point"
     ) -> "Architecture":
         """Create a trainable architecture after activation choices are known."""
-        names = tuple(str(name).strip().lower() for name in activations)
-        if not names:
-            raise ValueError("Choose an activation function for every hidden layer.")
         return Architecture(
             self.input_columns,
             self.target_columns,
             self.hidden_layers,
-            names[0],
-            names,
-            output_mode,
+            hidden_activations=tuple(activations),
+            output_mode=output_mode,
         )
 
 
 @dataclass(frozen=True)
 class Architecture:
-    """A trainable network configuration, including its chosen activations."""
+    """A trainable network configuration: topology plus one activation per layer.
+
+    hidden_activations[i] is the activation function of hidden layer i, so it
+    must have exactly one entry per hidden layer.
+    """
 
     input_columns: tuple[str, ...]
     target_columns: tuple[str, ...]
     hidden_layers: tuple[int, ...]
-    activation: str = "leaky_relu"
-    hidden_activations: tuple[str, ...] | None = None
+    hidden_activations: tuple[str, ...]
     output_mode: str = "point"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "input_columns", tuple(self.input_columns))
         object.__setattr__(self, "target_columns", tuple(self.target_columns))
         object.__setattr__(self, "hidden_layers", tuple(self.hidden_layers))
-        object.__setattr__(self, "activation", self.activation.strip().lower())
-        activations = self.hidden_activations
-        if activations is None:
-            activations = (self.activation,) * len(self.hidden_layers)
-        else:
-            activations = tuple(str(name).strip().lower() for name in activations)
-        object.__setattr__(self, "hidden_activations", activations)
+        if isinstance(self.hidden_activations, str) or self.hidden_activations is None:
+            # A bare string such as "tanh" would otherwise become ("t", "a", ...).
+            raise ValueError(
+                "hidden_activations must be a list with one activation per hidden "
+                f"layer, for example ['tanh'], not {self.hidden_activations!r}."
+            )
+        object.__setattr__(
+            self,
+            "hidden_activations",
+            tuple(str(name).strip().lower() for name in self.hidden_activations),
+        )
         object.__setattr__(
             self, "output_mode", str(self.output_mode or "point").strip().lower()
         )
         self.validate()
-
-    @property
-    def effective_activations(self) -> tuple[str, ...]:
-        """Return the activation function assigned to each hidden layer."""
-        return self.hidden_activations or ()
 
     @property
     def n_inputs(self) -> int:
@@ -137,14 +135,12 @@ class Architecture:
             )
         if self.output_mode not in OUTPUT_MODES:
             raise ValueError(f"Unsupported output mode: {self.output_mode}")
-        if self.activation not in SUPPORTED_ACTIVATIONS:
-            raise ValueError(f"Unsupported activation: {self.activation}")
-        if len(self.effective_activations) != len(self.hidden_layers):
+        if len(self.hidden_activations) != len(self.hidden_layers):
             raise ValueError(
                 "Provide exactly one activation function per hidden layer."
             )
         unsupported = sorted(
-            set(self.effective_activations).difference(SUPPORTED_ACTIVATIONS)
+            set(self.hidden_activations).difference(SUPPORTED_ACTIVATIONS)
         )
         if unsupported:
             raise ValueError(
@@ -199,47 +195,51 @@ class Architecture:
         )
 
     def to_config_dict(self) -> dict[str, Any]:
+        """Return the JSON-ready description stored in checkpoints and files.
+
+        This dictionary is also the architecture part of the checkpoint
+        signature, so it must only change when the network itself changes.
+        """
         config = {
             "input_columns": list(self.input_columns),
             "target_columns": list(self.target_columns),
             "hidden_layers": list(self.hidden_layers),
-            "activation": self.activation,
+            "hidden_activations": list(self.hidden_activations),
         }
-        # Keep old single-activation configs and checkpoint signatures unchanged.
-        if len(set(self.effective_activations)) > 1 or (
-            self.effective_activations
-            and self.effective_activations[0] != self.activation
-        ):
-            config["hidden_activations"] = list(self.effective_activations)
-        # Only written for probabilistic networks so that existing point-network
-        # configs, checkpoint signatures and bundles stay byte-for-byte unchanged.
+        # Only written for probabilistic networks; point networks omit it.
         if self.output_mode != "point":
             config["output_mode"] = self.output_mode
         return config
 
     @classmethod
     def from_config_dict(cls, config: dict[str, Any]) -> "Architecture":
-        """Rebuild an architecture saved by to_config_dict (old or new format)."""
-        hidden_activations = config.get("hidden_activations")
+        """Rebuild an architecture saved by to_config_dict."""
+        if "hidden_activations" not in config:
+            raise ValueError(
+                "This architecture was saved by ANNzPlus Python before version "
+                "4.0.0 (single 'activation' setting) and can no longer be read. "
+                "Retrain the model and save it again."
+            )
+        missing = [
+            key
+            for key in ("input_columns", "target_columns", "hidden_layers")
+            if key not in config
+        ]
+        if missing:
+            raise ValueError(
+                "The architecture configuration is missing: " + ", ".join(missing)
+            )
         return cls(
             tuple(config["input_columns"]),
             tuple(config["target_columns"]),
             tuple(int(size) for size in config["hidden_layers"]),
-            config.get("activation", "leaky_relu"),
-            tuple(hidden_activations) if hidden_activations else None,
-            config.get("output_mode", "point"),
+            hidden_activations=config["hidden_activations"],
+            output_mode=config.get("output_mode", "point"),
         )
 
     def to_export_config_dict(self) -> dict[str, Any]:
-        """Return a self-describing export with one activation per hidden layer.
-
-        The internal config keeps legacy single-activation files compact. Exports
-        spell out every layer assignment so users can inspect and recreate the
-        optimised network without inferring repeated activations.
-        """
-        config = self.to_config_dict()
-        config["hidden_activations"] = list(self.effective_activations)
-        return config
+        """Return the configuration written to exported JSON and saved files."""
+        return self.to_config_dict()
 
     def write_config(self, path: str | Path) -> Path:
         destination = Path(path)
@@ -254,8 +254,7 @@ def architecture_from_selections(
     input_columns: Sequence[str],
     target_columns: Sequence[str],
     hidden_layers: Sequence[int],
-    activation: str = "leaky_relu",
-    hidden_activations: Sequence[str] | None = None,
+    hidden_activations: Sequence[str],
     output_mode: str = "point",
 ) -> Architecture:
     """Create a validated architecture from UI selections."""
@@ -263,7 +262,6 @@ def architecture_from_selections(
         tuple(input_columns),
         tuple(target_columns),
         tuple(int(size) for size in hidden_layers),
-        activation,
-        tuple(hidden_activations) if hidden_activations is not None else None,
-        output_mode,
+        hidden_activations=hidden_activations,
+        output_mode=output_mode,
     )
