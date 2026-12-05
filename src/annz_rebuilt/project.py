@@ -15,8 +15,9 @@ import pandas as pd
 from .architecture import Architecture
 
 # Version 7 (ANNzPlus Python 4.0.0) stores only per-layer hidden_activations.
-# Older project ZIPs are rejected with a clear message.
-PROJECT_FORMAT_VERSION = 7
+# Version 8 (5.0.0): Adam-only checkpoints, output_mode always written, Gaussian
+# sigma_floor and training safeguards. Older project ZIPs are rejected clearly.
+PROJECT_FORMAT_VERSION = 8
 MANIFEST_NAME = "project.json"
 
 
@@ -142,7 +143,7 @@ def create_project_zip(
 
 
 def open_project_zip(zip_bytes: bytes) -> ProjectArchive:
-    """Read a project ZIP created by ANNzPlus Python 4.0.0 or later (format 7)."""
+    """Read a project ZIP created by ANNzPlus Python 5.0.0 or later (format 8)."""
     try:
         with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as archive:
             names = set(archive.namelist())
@@ -154,9 +155,9 @@ def open_project_zip(zip_bytes: bytes) -> ProjectArchive:
             if isinstance(version, int) and version < PROJECT_FORMAT_VERSION:
                 raise ValueError(
                     f"This project ZIP uses format {version}, written by ANNzPlus "
-                    "Python before version 4.0.0, and can no longer be opened (it "
-                    "may store the old single 'activation' setting). Recreate the "
-                    "project and save it again."
+                    "Python before version 5.0.0, and can no longer be opened (it "
+                    "may contain legacy vmmin state or the old single 'activation' "
+                    "setting). Recreate the project and save it again."
                 )
             if version != PROJECT_FORMAT_VERSION:
                 raise ValueError("This project uses an unsupported format version.")

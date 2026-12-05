@@ -359,7 +359,7 @@ def _rewrite_manifest(blob, manifest_name, update):
     return output.getvalue()
 
 
-@pytest.mark.parametrize("old_version", [1, 2, 3])
+@pytest.mark.parametrize("old_version", [1, 2, 3, 4])
 def test_older_model_bundles_are_rejected_with_a_clear_message(old_version):
     source = _linear_catalogue(200, 0.1, seed=6)
     preparation = _prepare(source, batch_size=32, rows_per_batch=100)
@@ -376,11 +376,11 @@ def test_older_model_bundles_are_rejected_with_a_clear_message(old_version):
 
     def make_old(manifest):
         manifest["format_version"] = old_version
-        # Files from before 4.0.0 stored a single activation.
+        # Files from before 5.0.0 could hold vmmin state or a single activation.
         manifest["architecture"].pop("hidden_activations")
         manifest["architecture"]["activation"] = "tanh"
 
-    with pytest.raises(ValueError, match=f"format {old_version}.*before version 4.0.0"):
+    with pytest.raises(ValueError, match=f"format {old_version}.*before version 5.0.0"):
         open_model_bundle(_rewrite_manifest(bundle, "model.json", make_old))
 
 
@@ -430,7 +430,7 @@ def test_modern_bundle_and_project_round_trip(modern_committee):
         training_config=training_config,
     )
     manifest = json.loads(zipfile.ZipFile(io.BytesIO(blob)).read("model.json"))
-    assert manifest["format_version"] == 4
+    assert manifest["format_version"] == 5
     bundle = open_model_bundle(blob)
     assert Architecture.from_config_dict(bundle.architecture) == architecture
     for key, value in training_config.items():
@@ -449,7 +449,7 @@ def test_modern_bundle_and_project_round_trip(modern_committee):
     assert project.training_config["committee_type"] == "modern"
 
 
-@pytest.mark.parametrize("old_version", [5, 6])
+@pytest.mark.parametrize("old_version", [5, 6, 7])
 def test_older_project_zips_are_rejected_with_a_clear_message(old_version):
     architecture = Architecture(("x1", "x2"), ("logsigma",), (5,), ("tanh",))
     blob = create_project_zip(architecture.to_config_dict())
@@ -457,5 +457,5 @@ def test_older_project_zips_are_rejected_with_a_clear_message(old_version):
     def make_old(manifest):
         manifest["format_version"] = old_version
 
-    with pytest.raises(ValueError, match=f"format {old_version}.*before version 4.0.0"):
+    with pytest.raises(ValueError, match=f"format {old_version}.*before version 5.0.0"):
         open_project_zip(_rewrite_manifest(blob, "project.json", make_old))

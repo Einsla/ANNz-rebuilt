@@ -390,8 +390,9 @@ def test_project_zip_round_trip(prepared):
 
 def test_project_zip_rejects_unsafe_member_path():
     manifest = (
-        '{"format_version":7,"architecture":{"input_columns":["x"],'
-        '"target_columns":["z"],"hidden_layers":[4],"hidden_activations":["tanh"]},'
+        '{"format_version":8,"architecture":{"input_columns":["x"],'
+        '"target_columns":["z"],"hidden_layers":[4],"hidden_activations":["tanh"],'
+        '"output_mode":"point"},'
         '"files":{"data_source":"../outside.csv"}}'
     )
     buffer = io.BytesIO()

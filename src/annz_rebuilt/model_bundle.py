@@ -15,17 +15,20 @@ from .architecture import Architecture
 # Version 3 adds Gaussian output_mode, modern-committee and uncertainty settings.
 # Versions 1 and 2 still load; missing settings mean the previous behaviour.
 # Version 4 (ANNzPlus Python 4.0.0) stores only per-layer hidden_activations.
+# Version 5 (5.0.0): Adam-only checkpoints (no vmmin state), output_mode always
+# written, Gaussian sigma_floor and training safeguards.
 # Older bundles are rejected with a clear message.
-MODEL_FORMAT_VERSION = 4
+MODEL_FORMAT_VERSION = 5
 SUPPORTED_FORMAT_VERSIONS = {MODEL_FORMAT_VERSION}
 
 
 def _older_format_error(kind: str, version) -> ValueError:
-    """A clear message for files written before ANNzPlus Python 4.0.0."""
+    """A clear message for files written before ANNzPlus Python 5.0.0."""
     return ValueError(
         f"This {kind} uses format {version}, written by ANNzPlus Python before "
-        "version 4.0.0, and can no longer be opened (it may store the old single "
-        "'activation' setting). Retrain the model and save it again."
+        "version 5.0.0, and can no longer be opened (it may contain legacy vmmin "
+        "state or the old single 'activation' setting). Retrain the model and "
+        "save it again."
     )
 
 
