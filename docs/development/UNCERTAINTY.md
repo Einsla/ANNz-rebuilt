@@ -112,7 +112,7 @@ Legacy-committee and single-network CSV columns are unchanged.
 
 - Committee checkpoints: format 2 (adds committee type, output mode and noise
   columns). Format 1 checkpoints load as legacy committees.
-- Model bundles (`.annzmodel`): format 3 (adds `output_mode`, committee type,
-  input-noise columns and uncertainty settings). Formats 1 and 2 still load;
-  missing settings mean the previous behaviour.
-- Project ZIPs: format 6. Formats 1 to 5 still load.
+- Model bundles (`.annzmodel`): format 4 (format 3 added `output_mode`,
+  committee type, input-noise columns and uncertainty settings; format 4
+  stores only per-layer `hidden_activations`). Older formats are rejected.
+- Project ZIPs: format 7. Older formats are rejected.

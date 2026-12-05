@@ -22,7 +22,7 @@ from .neural_network import (
 )
 from .project import ProjectArchive, create_project_zip, open_project_zip
 
-__version__ = "3.1.0"
+__version__ = "4.0.0"
 
 __all__ = [
     "Architecture",

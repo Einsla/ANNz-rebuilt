@@ -1,6 +1,6 @@
 # ANNzPlus Python Rebuild
 
-**Version 3.1.0** - new local web app (HTML page + Python server on your own computer) and a beginner-friendly machine-learning guide. Version 3.0.0 added modern committee (deep ensemble) uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
+**Version 4.0.0** - each hidden layer has its own activation (`hidden_activations`); the old single `activation` setting is gone, and files saved before 4.0.0 can no longer be opened. Version 3.1.0 added the local web app and the machine-learning guide; 3.0.0 added modern committee uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
 
 ## Project overview
 
@@ -58,7 +58,7 @@ For development:
 2. Select input variables and target variable(s).
 3. Scan the catalogue in chunks for missing, non-numeric, infinite, and finite values; review summary statistics and exploratory correlations.
 4. Prepare deterministic training, validation, and test splits. Invalid selected rows are excluded, and scaling is fitted on training rows only.
-5. Describe the network by choosing hidden-layer widths and an activation function.
+5. Describe the network by choosing hidden-layer widths and an activation function for each hidden layer.
 6. Optimise candidate architectures using validation loss. Automatic and manual candidate layouts are supported.
 7. Train or continue with Adam mini-batches or legacy vmmin. Validation loss ranks candidate networks; patience-based early stopping applies to Adam, while vmmin follows its own legacy convergence rules.
 8. Evaluate using MAE, RMSE, predictive Q-squared, R-squared, and ANNz+ photo-z metrics for recognised redshift targets.
@@ -93,7 +93,7 @@ The vmmin port is not yet end-to-end scientific parity: data normalisation, rand
 
 A standalone `.annzmodel` artifact can be downloaded after training. It contains the best-validation network weights, matching optimiser state when available, architecture, fitted input/target scaling, training configuration, complete epoch/iteration loss history, and optimisation results. Its continuation counter remains monotonic even when the selected weights came from an earlier best-validation epoch. It intentionally excludes the original catalogue. In a later session, load the `.annzmodel` file and upload a new catalogue with the saved input columns; the app runs prediction using the saved weights without retraining. The input catalogue is required for prediction, but it does not need the training targets.
 
-Model bundles use format 3 and project ZIPs use format 6; older bundles (formats 1 and 2) and project ZIPs (formats 1 to 5) still load.
+Model bundles use format 4 and project ZIPs use format 7. Files saved before version 4.0.0 (older formats, which could store a single `activation`) are rejected with a message asking you to retrain and save again.
 
 A full project ZIP can contain:
 

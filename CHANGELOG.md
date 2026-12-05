@@ -17,6 +17,30 @@ Each release updates `version` in `pyproject.toml`, `__version__` in
 `src/annz_rebuilt/__init__.py`, the version line in `README.md` and the user
 guide, and adds an entry below.
 
+## [4.0.0] - 2026-12-05
+
+### Breaking
+- `Architecture` no longer has a single `activation` field. `hidden_activations`
+  is required and is the only activation setting: exactly one supported name
+  per hidden layer. A plain string such as `"tanh"` is rejected; use
+  `("tanh",)`.
+- Model bundles are now format 4 and project ZIPs format 7. Files saved by
+  earlier versions are rejected with a clear message asking you to retrain and
+  save again.
+- Checkpoint signatures are built from `hidden_activations`, so checkpoints
+  from earlier versions cannot be continued.
+
+### Changed
+- `to_config_dict()` and `to_export_config_dict()` always write
+  `hidden_activations` and never `activation`; `from_config_dict()` requires it.
+- `effective_activations` is removed; use `hidden_activations`.
+- `NetworkStructure.with_activations()` and `architecture_from_selections()` no
+  longer take a single activation.
+- Saving a bundle or project now validates the architecture (count and names).
+
+### Unchanged
+- Training, normalisation, committee and error-propagation behaviour.
+
 ## [3.1.0] - 2026-12-05
 
 ### Added

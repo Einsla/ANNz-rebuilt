@@ -1,6 +1,6 @@
 # Local app quick start
 
-**Version 3.1.0** is the current release. It adds the local web app; the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
+**Version 4.0.0** is the current release. Every hidden layer has its own activation function; files saved before 4.0.0 cannot be opened. The local web app is the default and the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
 
 For the latest reviewed implementation state and known parity gaps, see the [22 November 2026 code-review checkpoint](../checkpoints/2026-11-22-deep-code-review.md).
 
@@ -104,7 +104,7 @@ To reuse after restarting the app:
 
 Choose **Download full project ZIP** to save reusable settings plus optional original catalogue data and available analysis reports. If source data is excluded, upload the matching catalogue when reopening the ZIP.
 
-The archive contains a versioned `project.json` manifest, a README, and optional `data/`, `analysis/`, and `training/` members. Project ZIP formats 1 through 6 are supported. Model bundle formats 1 through 3 are supported.
+The archive contains a versioned `project.json` manifest, a README, and optional `data/`, `analysis/`, and `training/` members. Project ZIP format 7 and model bundle format 4 are supported. Files from versions before 4.0.0 are rejected with a clear message; retrain and save them again.
 
 ## Prediction output
 

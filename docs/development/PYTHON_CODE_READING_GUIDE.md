@@ -69,7 +69,7 @@ This guide complements explanations placed beside important library calls in the
 9. `legacy_vmmin.py` and `vmmin_training.py` implement the legacy variable-metric quasi-Newton optimiser.
 10. `model_bundle.py` saves a trained model for later prediction; `project.py` saves the wider project and optional source catalogue/reports.
 
-The exported `architecture_config.json`, trained-model bundle and project ZIP include `hidden_activations` as an explicit ordered list. Its first item belongs to hidden layer 1, its second item to hidden layer 2, and so on. This is written even when all layers use the same activation, so the saved architecture always shows the activation assigned to every layer.
+The exported `architecture_config.json`, trained-model bundle and project ZIP include `hidden_activations` as an explicit ordered list. Its first item belongs to hidden layer 1, its second item to hidden layer 2, and so on. This is written even when all layers use the same activation, so the saved architecture always shows the activation assigned to every layer. `hidden_activations` is the only activation setting: since version 4.0.0 there is no single `activation` field, `Architecture` requires exactly one supported name per hidden layer, and the checkpoint signature is built from this list.
 
 ## Understanding the uncertainty calculation
 
