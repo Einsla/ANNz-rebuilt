@@ -7,6 +7,7 @@ Reading guide (see docs/ML_GUIDE.md for the ideas behind each step):
 * train_model          - entry point: checks the settings, then trains with Adam.
     _train_adam        - the epoch loop for Adam, built from the helpers below:
       _start_or_resume_adam, _run_one_adam_epoch, _BestModelTracker
+      _make_lr_scheduler - optional ReduceLROnPlateau (off by default)
 * evaluate_model       - error metrics (MAE, RMSE, R2, photo-z) on a split.
 * predict_single       - predictions plus Jacobian input-error propagation.
 * write_predictions_csv - predict a whole catalogue chunk by chunk.
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import io
 import json
+import warnings
 from pathlib import Path
 from typing import BinaryIO, Callable
 
@@ -32,6 +34,17 @@ from .data_preparation import DataPreparation, iter_prepared_batches
 # Default gradient-norm limit for Gaussian training (point training: off).
 # The 1/sigma^2 term of the NLL can produce very large gradients early on.
 DEFAULT_GAUSSIAN_CLIP_NORM = 5.0
+
+# Optional learning-rate scheduler (ReduceLROnPlateau). It is off unless
+# train_model receives lr_scheduler={...}; these are the defaults for any
+# setting left out. When the validation loss has not improved for `patience`
+# epochs, the learning rate is multiplied by `factor`, but never below
+# `min_lr`.
+DEFAULT_LR_SCHEDULER = {"factor": 0.5, "patience": 10, "min_lr": 1e-6}
+
+# Checkpoint key for the scheduler's memory. It is only written when the
+# scheduler is on; checkpoints without it simply start a fresh scheduler.
+LR_SCHEDULER_STATE_KEY = "lr_scheduler_state"
 
 
 def _torch():
@@ -260,6 +273,7 @@ def train_model(
     mse_warmup_epochs: int = 0,
     beta_nll: float = 0.0,
     gradient_clip_norm: float | None = None,
+    lr_scheduler: dict | None = None,
 ) -> dict:
     """Check the settings, then train the network with Adam.
 
@@ -275,6 +289,13 @@ def train_model(
     gradient_clip_norm - largest allowed gradient norm per update. None uses
         the default for the output mode (5.0 for Gaussian, off for point);
         0 turns clipping off.
+
+    lr_scheduler - None (default) keeps the learning rate constant. A dict
+        turns on ReduceLROnPlateau with keys factor, patience and min_lr
+        (defaults in DEFAULT_LR_SCHEDULER; {} uses all defaults). It watches
+        the same validation loss as early stopping and is not stepped during
+        MSE warm-start epochs. Without a validation split it is switched off
+        and the result's "training_notes" says so.
     """
     if epochs < 1:
         raise ValueError("The number of training epochs must be positive.")
@@ -303,6 +324,7 @@ def train_model(
         )
     if gradient_clip_norm < 0 or not np.isfinite(gradient_clip_norm):
         raise ValueError("The gradient clipping norm must be 0 (off) or positive.")
+    lr_scheduler = normalise_lr_scheduler(lr_scheduler, learning_rate)
     return _train_adam(
         source,
         architecture,
@@ -319,7 +341,81 @@ def train_model(
         mse_warmup_epochs=int(mse_warmup_epochs),
         beta_nll=float(beta_nll),
         gradient_clip_norm=float(gradient_clip_norm),
+        lr_scheduler=lr_scheduler,
     )
+
+
+def normalise_lr_scheduler(settings: dict | None, learning_rate: float) -> dict | None:
+    """Fill in defaults and check the scheduler settings (None = off)."""
+    if settings is None:
+        return None
+    unknown = set(settings).difference(DEFAULT_LR_SCHEDULER)
+    if unknown:
+        raise ValueError(
+            "Unknown learning-rate scheduler setting(s): " + ", ".join(sorted(unknown))
+        )
+    merged = {**DEFAULT_LR_SCHEDULER, **settings}
+    factor = float(merged["factor"])
+    patience = merged["patience"]
+    min_lr = float(merged["min_lr"])
+    if not 0.0 < factor < 1.0:
+        raise ValueError("The scheduler factor must be between 0 and 1.")
+    if int(patience) != patience or patience < 1:
+        raise ValueError("The scheduler patience must be a whole number of at least 1.")
+    if not np.isfinite(min_lr) or min_lr < 0:
+        raise ValueError("The scheduler minimum learning rate must be 0 or positive.")
+    if min_lr > learning_rate:
+        raise ValueError(
+            "The scheduler minimum learning rate cannot be larger than the "
+            "starting learning rate."
+        )
+    return {"factor": factor, "patience": int(patience), "min_lr": min_lr}
+
+
+def _make_lr_scheduler(
+    torch, optimizer, settings, saved_state, *, has_validation, early_stopping_patience
+):
+    """Build the optional ReduceLROnPlateau scheduler.
+
+    Returns (scheduler or None, notes). On resume, the saved plateau memory
+    (best loss so far, epochs without improvement, cooldown) is restored, then
+    the settings chosen now replace the saved factor, patience and min_lr. The
+    learning rate itself has already been set to the newly chosen value, so any
+    later reduction starts from that value.
+    """
+    notes: list[str] = []
+    if settings is None:
+        return None, notes
+    if not has_validation:
+        notes.append(
+            "Learning-rate scheduler disabled: it needs a validation split to "
+            "watch, and this dataset has none."
+        )
+        return None, notes
+    if (
+        early_stopping_patience is not None
+        and settings["patience"] >= early_stopping_patience
+    ):
+        message = (
+            f"Scheduler patience ({settings['patience']}) is not smaller than "
+            f"early-stopping patience ({early_stopping_patience}): training will "
+            "usually stop before the learning rate gets a chance to drop."
+        )
+        warnings.warn(message, UserWarning, stacklevel=4)
+        notes.append(message)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer,
+        mode="min",
+        factor=settings["factor"],
+        patience=settings["patience"],
+        min_lr=settings["min_lr"],
+    )
+    if saved_state:
+        scheduler.load_state_dict(saved_state)
+        scheduler.factor = settings["factor"]
+        scheduler.patience = settings["patience"]
+        scheduler.min_lrs = [settings["min_lr"]] * len(optimizer.param_groups)
+    return scheduler, notes
 
 
 def _check_adam_settings(learning_rate, early_stopping_patience, preparation) -> None:
@@ -341,7 +437,13 @@ def _start_or_resume_adam(
     """
     if not checkpoint_bytes:
         start = _pack_checkpoint(torch, model, optimizer, 0, signature, [])
-        return {"history": [], "epoch": 0, "best_epoch": 0, "checkpoint": start}
+        return {
+            "history": [],
+            "epoch": 0,
+            "best_epoch": 0,
+            "checkpoint": start,
+            "lr_scheduler_state": None,
+        }
 
     state = _read_checkpoint(checkpoint_bytes, torch, device, signature)
     model.load_state_dict(state["model_state"])
@@ -352,6 +454,7 @@ def _start_or_resume_adam(
         "epoch": epoch,
         "best_epoch": int(state.get("best_epoch", epoch)),
         "checkpoint": checkpoint_bytes,
+        "lr_scheduler_state": state.get(LR_SCHEDULER_STATE_KEY),
     }
     # The learning rate chosen now wins over the one stored in the checkpoint.
     for parameter_group in optimizer.param_groups:
@@ -476,6 +579,7 @@ def _train_adam(
     mse_warmup_epochs=0,
     beta_nll=0.0,
     gradient_clip_norm=0.0,
+    lr_scheduler=None,
 ) -> dict:
     """Train the network with PyTorch's mini-batch Adam optimiser.
 
@@ -483,6 +587,8 @@ def _train_adam(
     update the weights, (2) score the network on the validation split,
     (3) remember the best-scoring weights, (4) optionally stop early when the
     validation score has not improved for `early_stopping_patience` epochs.
+    With the optional scheduler, step (2) is also used to lower the learning
+    rate when the validation score stops improving.
 
     Point networks minimise MSE. Gaussian networks minimise the Gaussian
     negative log-likelihood, and the best epoch is chosen by validation NLL.
@@ -512,6 +618,19 @@ def _train_adam(
         signature,
     )
     history = start["history"]
+    scheduler, training_notes = _make_lr_scheduler(
+        torch,
+        optimizer,
+        lr_scheduler,
+        start["lr_scheduler_state"],
+        has_validation=preparation.validation_fraction > 0,
+        early_stopping_patience=early_stopping_patience,
+    )
+
+    def scheduler_extra():
+        if scheduler is None:
+            return None
+        return {LR_SCHEDULER_STATE_KEY: scheduler.state_dict()}
 
     def score_on_validation():
         """Return (selection score, validation MSE) for the current weights."""
@@ -539,6 +658,8 @@ def _train_adam(
     stopped_early = False
     completed_epoch = start["epoch"]
     for epoch in range(start["epoch"] + 1, start["epoch"] + epochs + 1):
+        # The learning rate used for this epoch's updates (before any drop).
+        epoch_learning_rate = optimizer.param_groups[0]["lr"]
         training_loss = _run_one_adam_epoch(
             model,
             optimizer,
@@ -561,6 +682,7 @@ def _train_adam(
             "epoch": epoch,
             "training_loss": training_loss,
             "validation_loss": validation_loss,
+            "learning_rate": epoch_learning_rate,
         }
         if architecture.is_probabilistic:
             record["loss_type"] = (
@@ -570,7 +692,16 @@ def _train_adam(
             )
             record["validation_mse"] = validation_mse
         history.append(record)
-        latest = _pack_checkpoint(torch, model, optimizer, epoch, signature, history)
+        if (
+            scheduler is not None
+            and not is_warmup(epoch)
+            and validation_loss is not None
+        ):
+            # Lowers the learning rate if the validation loss has plateaued.
+            scheduler.step(validation_loss)
+        latest = _pack_checkpoint(
+            torch, model, optimizer, epoch, signature, history, scheduler_extra()
+        )
         completed_epoch = epoch
         if is_warmup(epoch):
             pass  # warm-start epochs are never selected and never count down
@@ -601,6 +732,10 @@ def _train_adam(
     model.load_state_dict(selected_state["model_state"])
     optimizer.load_state_dict(selected_state["optimizer_state"])
     best_epoch = best.epoch if best.has_score else completed_epoch
+    final_extra = {"best_epoch": best_epoch}
+    if scheduler is not None and selected_state.get(LR_SCHEDULER_STATE_KEY):
+        # Keep the scheduler memory that belongs to the selected weights.
+        final_extra[LR_SCHEDULER_STATE_KEY] = selected_state[LR_SCHEDULER_STATE_KEY]
     return {
         "checkpoint_bytes": _pack_checkpoint(
             torch,
@@ -609,7 +744,7 @@ def _train_adam(
             completed_epoch,
             signature,
             history,
-            {"best_epoch": best_epoch},
+            final_extra,
         ),
         "history": pd.DataFrame(history),
         "completed_epoch": completed_epoch,
@@ -617,6 +752,7 @@ def _train_adam(
         "best_validation_loss": best.score if best.has_score else None,
         "stopped_early": stopped_early,
         "device": str(target_device),
+        "training_notes": training_notes,
         "training_settings": {
             "output_mode": architecture.output_mode,
             "sigma_floor": architecture.sigma_floor
@@ -625,6 +761,7 @@ def _train_adam(
             "mse_warmup_epochs": mse_warmup_epochs,
             "beta_nll": beta_nll,
             "gradient_clip_norm": gradient_clip_norm or None,
+            "lr_scheduler": dict(lr_scheduler) if scheduler is not None else None,
         },
     }
 
