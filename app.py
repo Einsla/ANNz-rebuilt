@@ -68,6 +68,13 @@ SAFEGUARD_KEYS = (
     ("beta_nll", 0.0),
     ("gradient_clip_norm", 5.0),
 )
+# Optional learning-rate scheduler (off by default), kept in session state.
+LR_SCHEDULER_KEYS = (
+    ("lr_enabled", False),
+    ("lr_factor", 0.5),
+    ("lr_patience", 10),
+    ("lr_min_lr", 1e-6),
+)
 UNCERTAINTY_KEYS = (
     ("sigma_input_method", "jacobian"),
     ("mc_draws", 100),
@@ -91,6 +98,9 @@ def _restore_uncertainty_settings(training_config: dict) -> None:
     for key, default in SAFEGUARD_KEYS:
         st.session_state[key] = saved_safeguards.get(key, default)
     st.session_state["members"] = int(training_config.get("committee_size") or 1)
+    saved_scheduler = training_config.get("lr_scheduler_settings") or {}
+    for key, default in LR_SCHEDULER_KEYS:
+        st.session_state[key] = saved_scheduler.get(key.removeprefix("lr_"), default)
 
 
 def _restore_output_settings(architecture_config: dict) -> None:
@@ -108,6 +118,25 @@ def _gaussian_training_options(output_mode: str) -> dict:
         "mse_warmup_epochs": int(st.session_state.get("mse_warmup_epochs", 0)),
         "beta_nll": float(st.session_state.get("beta_nll", 0.0)),
         "gradient_clip_norm": float(st.session_state.get("gradient_clip_norm", 5.0)),
+    }
+
+
+def _lr_scheduler_option() -> dict | None:
+    """Scheduler settings for train_model, or None for a constant learning rate."""
+    if not st.session_state.get("lr_enabled", False):
+        return None
+    return {
+        "factor": float(st.session_state["lr_factor"]),
+        "patience": int(st.session_state["lr_patience"]),
+        "min_lr": float(st.session_state["lr_min_lr"]),
+    }
+
+
+def _lr_scheduler_settings() -> dict:
+    """The scheduler form, saved with projects so it can be restored."""
+    return {
+        key.removeprefix("lr_"): st.session_state.get(key, default)
+        for key, default in LR_SCHEDULER_KEYS
     }
 
 
@@ -998,6 +1027,48 @@ if architecture is not None and preparation is not None:
             "independent weights; they are combined with the legacy ANNzPlus rules. "
             "Fewer than three members do not produce the committee variance estimate."
         )
+    for key, default in LR_SCHEDULER_KEYS:
+        st.session_state.setdefault(key, default)
+    with st.expander("Learning-rate scheduler (optional)", expanded=False):
+        st.checkbox(
+            "Reduce the learning rate when the validation loss stops improving",
+            key="lr_enabled",
+            help="Off = constant learning rate (the default). Needs a validation split.",
+        )
+        lr_a, lr_b, lr_c = st.columns(3)
+        scheduler_off = not st.session_state["lr_enabled"]
+        with lr_a:
+            st.number_input(
+                "Factor",
+                min_value=0.01,
+                max_value=0.99,
+                step=0.05,
+                key="lr_factor",
+                disabled=scheduler_off,
+            )
+        with lr_b:
+            st.number_input(
+                "Patience (epochs)",
+                min_value=1,
+                max_value=1000,
+                step=1,
+                key="lr_patience",
+                disabled=scheduler_off,
+            )
+        with lr_c:
+            st.number_input(
+                "Minimum learning rate",
+                min_value=0.0,
+                max_value=1.0,
+                format="%.7f",
+                key="lr_min_lr",
+                disabled=scheduler_off,
+            )
+        st.caption(
+            "After the validation loss has not improved for the patience number of "
+            "epochs, the learning rate is multiplied by the factor (never below the "
+            "minimum). Warm-start epochs are not counted."
+        )
     train_left, train_mid = st.columns(2)
     with train_left:
         epochs = st.number_input(
@@ -1069,6 +1140,7 @@ if architecture is not None and preparation is not None:
                     if training_mode == MODERN_COMMITTEE_MODE
                     else "legacy",
                     input_noise_columns=input_noise_columns or None,
+                    lr_scheduler=_lr_scheduler_option(),
                     **_gaussian_training_options(output_mode),
                 )
             else:
@@ -1082,6 +1154,7 @@ if architecture is not None and preparation is not None:
                     separator=separator,
                     device=device_choice,
                     on_epoch=update_progress,
+                    lr_scheduler=_lr_scheduler_option(),
                 )
             st.session_state["trained_checkpoint"] = result["checkpoint_bytes"]
             st.session_state["checkpoint_signature"] = model_signature
@@ -1098,6 +1171,10 @@ if architecture is not None and preparation is not None:
                 else ("legacy" if is_committee_mode else None),
                 "output_mode": architecture.output_mode,
                 "input_noise_columns": input_noise_columns,
+                "lr_scheduler": _lr_scheduler_option()
+                if preparation.validation_fraction > 0
+                else None,
+                "lr_scheduler_settings": _lr_scheduler_settings(),
                 "safeguards": {
                     "sigma_floor": architecture.sigma_floor,
                     **_gaussian_training_options(output_mode),
@@ -1117,6 +1194,8 @@ if architecture is not None and preparation is not None:
                 f"Training completed through epoch "
                 f"{result['completed_epoch']} on {result['device']}."
             )
+            for note in result.get("training_notes", []):
+                st.warning(note)
         except (ValueError, RuntimeError, OSError) as exc:
             st.error(f"Training did not finish: {exc}")
 
