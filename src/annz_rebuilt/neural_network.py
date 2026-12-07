@@ -100,7 +100,7 @@ def _gaussian_nll(mu, target, sigma, reduction: str = "mean", beta: float = 0.0)
     """Gaussian negative log-likelihood without the constant log(2*pi) term.
 
     0.5 * (log(sigma^2) + (target - mu)^2 / sigma^2) per value. With beta > 0
-    this is beta-NLL (Seitz et al. 2022): each value is weighted by
+    this is beta-NLL (Seitzer et al. 2022): each value is weighted by
     sigma^(2*beta), held constant for the gradient, which stops the network
     from fitting the mean poorly wherever it has learned a large width.
     beta = 0 is the ordinary NLL.
@@ -123,6 +123,19 @@ def _signature(architecture: Architecture, preparation: DataPreparation) -> str:
 # Version 2 (ANNzPlus Python 5.0.0): Adam-only checkpoints. Version 1 could
 # also hold legacy vmmin state, which no longer exists.
 CHECKPOINT_FORMAT_VERSION = 2
+
+# The keys every checkpoint holds. Extra values passed to _pack_checkpoint
+# (such as best_epoch) must use other names so they cannot replace these.
+STANDARD_CHECKPOINT_KEYS = frozenset(
+    {
+        "format_version",
+        "epoch",
+        "signature",
+        "model_state",
+        "optimizer_state",
+        "history",
+    }
+)
 
 
 def _read_checkpoint(blob: bytes, torch, device, signature: str):
@@ -154,7 +167,19 @@ def _pack_checkpoint(
     history: list[dict],
     extra_state: dict | None = None,
 ) -> bytes:
-    """Save weights, Adam's memory and the loss history as bytes."""
+    """Save weights, Adam's memory and the loss history as bytes.
+
+    extra_state adds more values (for example best_epoch). It may not reuse a
+    standard checkpoint key; that raises ValueError instead of silently
+    replacing the real value.
+    """
+    if extra_state:
+        clashes = sorted(STANDARD_CHECKPOINT_KEYS.intersection(extra_state))
+        if clashes:
+            raise ValueError(
+                "extra_state cannot replace standard checkpoint key(s): "
+                + ", ".join(clashes)
+            )
     buffer = io.BytesIO()
     state = {
         "format_version": CHECKPOINT_FORMAT_VERSION,

@@ -63,6 +63,9 @@ output, point kept as baseline.
   ANNzPlus committee (more than 1).
 - `train_committee()` picks the committee type from the output mode when
   `committee_type` is not given.
+- Checkpoint packing now refuses extra values that reuse a standard key
+  (format_version, epoch, signature, model_state, optimizer_state, history)
+  and names the clash, instead of silently overwriting the real value.
 
 ### Unchanged
 - Normalisation, initialisation, the committee combination maths and the

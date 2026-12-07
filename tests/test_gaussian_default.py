@@ -25,8 +25,10 @@ from annz_rebuilt.committee import (  # noqa: E402
 )
 from annz_rebuilt.data_preparation import fit_data_preparation  # noqa: E402
 from annz_rebuilt.neural_network import (  # noqa: E402
+    STANDARD_CHECKPOINT_KEYS,
     _gaussian_nll,
     _pack_checkpoint,
+    _read_checkpoint,
     _signature,
     build_network,
     evaluate_model,
@@ -175,6 +177,38 @@ def test_old_checkpoints_are_rejected_clearly(data):
             checkpoint_bytes=buffer.getvalue(),
             device="cpu",
         )
+
+
+def _fresh_checkpoint_parts(data):
+    _, preparation, structure = data
+    architecture = structure.with_activations(("tanh",))
+    model = build_network(architecture)
+    optimizer = torch.optim.Adam(model.parameters())
+    return model, optimizer, _signature(architecture, preparation)
+
+
+def test_extra_state_is_saved_and_read_back(data):
+    model, optimizer, signature = _fresh_checkpoint_parts(data)
+    blob = _pack_checkpoint(
+        torch, model, optimizer, 7, signature, [], {"best_epoch": 4}
+    )
+    state = _read_checkpoint(blob, torch, torch.device("cpu"), signature)
+    assert state["best_epoch"] == 4
+    assert state["epoch"] == 7  # the standard value is untouched
+    assert STANDARD_CHECKPOINT_KEYS <= set(state)
+
+
+@pytest.mark.parametrize(
+    "extra, clashes",
+    [
+        ({"epoch": 99}, "epoch"),
+        ({"best_epoch": 3, "signature": "x", "history": []}, "history, signature"),
+    ],
+)
+def test_extra_state_cannot_replace_standard_keys(data, extra, clashes):
+    model, optimizer, signature = _fresh_checkpoint_parts(data)
+    with pytest.raises(ValueError, match=clashes):
+        _pack_checkpoint(torch, model, optimizer, 7, signature, [], extra)
 
 
 # ---------------------------------------------------------------------------
