@@ -1,6 +1,6 @@
 # ANNzPlus Python Rebuild
 
-**Version 5.0.0** - Adam is the only optimiser (legacy vmmin was removed by decision; it remains available at git tag `v2.0.0`), the Gaussian (mean + learned width) output is the default, and the point (MSE) output is kept as a baseline for comparison and health checks. Files saved before 5.0.0 can no longer be opened. Version 4.0.0 introduced per-layer `hidden_activations`; 3.1.0 the local web app and ML guide; 3.0.0 modern committee uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
+**Version 5.1.0** - adds an optional `ReduceLROnPlateau` learning-rate scheduler (off by default) and records the learning rate of every epoch. Version 5.0.0: Adam is the only optimiser (legacy vmmin was removed by decision; it remains available at git tag `v2.0.0`), the Gaussian (mean + learned width) output is the default, and the point (MSE) output is kept as a baseline for comparison and health checks. Files saved before 5.0.0 can no longer be opened. Version 4.0.0 introduced per-layer `hidden_activations`; 3.1.0 the local web app and ML guide; 3.0.0 modern committee uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
 
 ## Project overview
 

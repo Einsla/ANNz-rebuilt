@@ -1,6 +1,6 @@
 # Local app quick start
 
-**Version 5.0.0** is the current release. Adam is the only optimiser, the Gaussian output is the default and the point output is kept as a baseline; files saved before 5.0.0 cannot be opened. The local web app is the default and the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
+**Version 5.1.0** is the current release. It adds an optional learning-rate scheduler. Adam is the only optimiser, the Gaussian output is the default and the point output is kept as a baseline; files saved before 5.0.0 cannot be opened. The local web app is the default and the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
 
 For the latest reviewed implementation state and known parity gaps, see the [22 November 2026 code-review checkpoint](../checkpoints/2026-11-22-deep-code-review.md).
 
@@ -74,6 +74,21 @@ Gaussian networks can add training-input noise from the mapped error columns. Ch
 | beta-NLL | 0 (ordinary NLL) | 0.5 stops large widths from hiding a poor mean |
 | Gradient clipping norm | 5.0 (0 = off) | keeps early NLL training stable |
 
+### Learning-rate scheduler (optional)
+
+Below the training settings in step 6. Off by default, so the learning rate stays constant.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| Reduce the learning rate... | off | turns on `ReduceLROnPlateau` |
+| Factor | 0.5 | the learning rate is multiplied by this at each drop |
+| Patience (epochs) | 10 | epochs without a better validation loss before a drop |
+| Minimum learning rate | 0.000001 | the rate never goes below this; must not exceed the starting rate |
+
+It watches the validation loss (NLL for Gaussian, MSE for point), ignores MSE warm-start epochs and needs a validation split; without one it is switched off and a note appears above the training history. Each committee member has its own scheduler. The training history and chart show the learning rate of every epoch (dashed line, right-hand log axis). When you continue training a single point network, the scheduler carries on from where it stopped, but the learning rate you enter now is used as the new starting rate. In step 5 the search uses a constant learning rate unless you tick **Also use the learning-rate scheduler in the search**; a warning appears if the scheduler patience is not smaller than the search's early-stopping patience. The settings are saved in settings/project ZIPs and model bundles.
+
+**Comparing off and on fairly:** keep the catalogue, preparation (percentages and seed), network, output mode, safeguards, members, starting learning rate and epochs the same, and only change the scheduler. Train once with it off, download the model or project, then train again with it on. Compare the best validation loss and the epoch it was reached (from the history), and in step 7 the test RMSE and coverage_68. Repeat with another seed if the difference is small.
+
 ### Health check against the point baseline
 
 In step 7, **Run health check** trains a point and a Gaussian network on the same split, architecture, activations and seed. Compare:
@@ -99,7 +114,7 @@ Choose **Download reusable settings ZIP** to save a portable configuration witho
 
 - Winning architecture: input/target columns, hidden-layer layout, and activation.
 - Data-preparation settings: split fractions, random seed, batch sizes, and training-only scaling values.
-- Training settings: output mode, Gaussian safeguards, learning rate, automatic compute-device setting (CUDA when available, otherwise CPU), and number of epochs.
+- Training settings: output mode, Gaussian safeguards, learning-rate scheduler, learning rate, automatic compute-device setting (CUDA when available, otherwise CPU), and number of epochs.
 - Checkpoint consistency: best-validation weights and their matching Adam state are saved together with the full run history and a monotonic continuation counter. Continuing training therefore does not duplicate epoch numbers or discard the previous run history.
 - Optimisation recipe: output mode, candidate activations per layer, learning rates, maximum epochs, early-stopping patience, and validation-based selection metric.
 - Ranked optimisation results, training history, and the model checkpoint when available.

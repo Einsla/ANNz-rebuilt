@@ -154,11 +154,75 @@ the web page):
 - **Early stopping** (optional `patience`) ends training when the validation
   loss has not improved for that many epochs.
 
+### Learning-rate scheduler (optional)
+
+The **learning rate** is the size of each step Adam takes. By default it stays
+constant. Large steps make fast progress early on but can keep "jumping over"
+the best weights later; small steps settle more precisely but are slow. A
+**scheduler** starts large and makes the steps smaller once progress stalls.
+
+This project offers PyTorch's `ReduceLROnPlateau`, **off by default**:
+
+```python
+result = train_model(
+    source,
+    architecture,
+    preparation,
+    epochs=200,
+    learning_rate=0.001,
+    early_stopping_patience=30,
+    lr_scheduler={"factor": 0.5, "patience": 10, "min_lr": 1e-6},
+)
+```
+
+- After each epoch it looks at the **same validation loss** early stopping
+  uses (Gaussian NLL, or MSE for point networks). If that loss has not
+  improved for `patience` epochs, the learning rate is multiplied by `factor`
+  (0.5 halves it), but never goes below `min_lr`. `lr_scheduler={}` uses
+  these defaults; `None` (the default) keeps the rate constant.
+- **MSE warm-start epochs are skipped**: the scheduler only starts watching
+  once NLL training begins, just like early stopping.
+- It needs a **validation split**. Without one it is switched off and
+  `result["training_notes"]` says so.
+- If the scheduler's patience is **not smaller** than the early-stopping
+  patience, training would normally stop before the rate could ever drop, so
+  a warning is shown (and added to `training_notes`). Typical choice:
+  scheduler patience about a third of the early-stopping patience.
+- The history gains a **`learning_rate`** column (the rate used for that
+  epoch), so you can see where the drops happened next to the loss curves.
+  The web page draws it on the right-hand, logarithmic axis of the chart.
+- Every committee member has its own scheduler. The activation search keeps a
+  constant rate unless you tick "Also use the learning-rate scheduler in the
+  search" (`run_activation_search(..., use_lr_scheduler=True)`), so candidates
+  are normally compared on their starting rate alone.
+
+**A fair comparison (scheduler off vs on).** Change only the scheduler and
+keep everything else identical: the same catalogue file, the same prepared
+split (same percentages and random seed), the same architecture and
+activations, the same output mode and safeguards, the same starting learning
+rate, epochs and early-stopping patience, and the same member count (each
+member's starting weights come from the seed). Then compare:
+
+1. the **best validation loss** (the one used to pick the returned weights);
+2. the **epoch where early stopping triggered** (or the best epoch, if you
+   train for a fixed number of epochs) - a scheduler often trains longer but
+   ends lower;
+3. on the **test** split, **RMSE** and, for Gaussian models, **coverage_68**
+   (should stay near 0.68).
+
+One run each is a start, but differences of a few per cent can be noise:
+repeating both with a few different seeds shows whether the gap is real.
+
 ### Checkpoints
 
 A **checkpoint** is the saved weights plus the optimiser's memory and the
 loss history (`_pack_checkpoint`, `_read_checkpoint`). It lets training stop
-and continue later, and is what the `.annzmodel` file contains.
+and continue later, and is what the `.annzmodel` file contains. With the
+scheduler on, it also holds the scheduler's memory (`lr_scheduler_state`: the
+best loss so far and how many epochs it has waited). When you continue
+training, that memory is restored, but the **learning rate you type now wins**
+(as always), and the factor, patience and minimum you choose now replace the
+saved ones; any later reduction starts from the new rate.
 
 ---
 

@@ -17,6 +17,36 @@ Each release updates `version` in `pyproject.toml`, `__version__` in
 `src/annz_rebuilt/__init__.py`, the version line in `README.md` and the user
 guide, and adds an entry below.
 
+## [5.1.0] - 2026-12-07
+
+### Added
+- Optional learning-rate scheduler (`ReduceLROnPlateau`), **off by default**:
+  `train_model(..., lr_scheduler={"factor": 0.5, "patience": 10,
+  "min_lr": 1e-6})` (`{}` uses these defaults). It is stepped once per epoch
+  on the validation loss that early stopping uses (Gaussian NLL or point
+  MSE), not during MSE warm-start epochs.
+- Without a validation split the scheduler is switched off and the result's
+  new `training_notes` list says so. A warning (also in `training_notes`)
+  appears when scheduler patience is not smaller than early-stopping patience.
+- Training history has a `learning_rate` column (the rate used in each
+  epoch); the web app draws it on a second, logarithmic axis.
+- Each committee member has its own scheduler. `run_activation_search`
+  keeps a constant learning rate unless `use_lr_scheduler=True`.
+- Web app (step 6 settings, step 5 "also use in search", training notes),
+  Streamlit (training expander), settings/project ZIPs and model bundles
+  (`training_config` keys `lr_scheduler` and `lr_scheduler_settings`).
+
+### Compatibility
+- With the scheduler on, checkpoints store its state under the new optional
+  key `lr_scheduler_state`. The checkpoint format stays 2, the model bundle
+  format 5 and the project ZIP format 8: nothing was removed or changed in
+  meaning, older checkpoints and files open unchanged (a fresh scheduler is
+  started), and the reader already ignores keys it does not use.
+- Continuing training restores the scheduler's memory, but the newly chosen
+  learning rate, factor, patience and minimum win.
+- With the scheduler off, training is unchanged apart from the extra
+  history column.
+
 ## [5.0.0] - 2026-12-05
 
 vmmin removed; available in git tag v2.0.0; Gaussian is now the default
