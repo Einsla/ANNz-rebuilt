@@ -259,3 +259,82 @@ def test_settings_validate_output_and_safeguards(client):
     _run(client, "/api/settings", {"beta_nll": 0.5, "gradient_clip_norm": 0})
     safeguards = client.get("/api/state").json()["state"]["safeguards"]
     assert safeguards["beta_nll"] == 0.5 and safeguards["gradient_clip_norm"] == 0
+
+
+def test_lr_scheduler_settings_training_and_saving(client):
+    _prepare(client)
+    state = client.get("/api/state").json()["state"]
+    assert state["lr_scheduler"] == {
+        "enabled": False,
+        "factor": 0.5,
+        "patience": 10,
+        "min_lr": 1e-6,
+        "use_in_search": False,
+    }
+    assert (
+        client.post("/api/settings", json={"lr_scheduler": {"factor": 1.5}}).status_code
+        == 422
+    )
+    # min_lr above the learning rate is refused before a job starts.
+    _run(client, "/api/settings", {"lr_scheduler": {"enabled": True, "min_lr": 0.1}})
+    response = client.post("/api/train", json={"epochs": 1, "learning_rate": 0.01})
+    assert response.status_code == 400
+    assert "minimum learning rate" in response.json()["detail"]
+
+    _run(
+        client,
+        "/api/settings",
+        {"lr_scheduler": {"min_lr": 1e-5, "patience": 1, "factor": 0.2}},
+    )
+    _run(client, "/api/train", {"epochs": 4, "learning_rate": 0.01})
+    state = client.get("/api/state").json()
+    history = state["tables"]["history"]
+    assert "learning_rate" in history["columns"]
+    assert state["state"]["training_config"]["lr_scheduler"] == {
+        "factor": 0.2,
+        "patience": 1,
+        "min_lr": 1e-5,
+    }
+    assert state["state"]["training_notes"] == []
+
+    # The settings travel with a saved project and come back on opening it.
+    project = client.get("/api/download/project?settings_only=true").content
+    _run(client, "/api/settings", {"lr_scheduler": {"enabled": False}})
+    _run(
+        client,
+        "/api/open/project",
+        files={"file": ("p.zip", project, "application/zip")},
+    )
+    restored = client.get("/api/state").json()["state"]["lr_scheduler"]
+    assert restored["enabled"] is True and restored["patience"] == 1
+
+    # And with a model bundle.
+    bundle = client.get("/api/download/model").content
+    _run(client, "/api/settings", {"lr_scheduler": {"enabled": False}})
+    _run(
+        client,
+        "/api/open/model",
+        files={"file": ("m.annzmodel", bundle, "application/zip")},
+    )
+    state = client.get("/api/state").json()["state"]
+    assert state["lr_scheduler"]["enabled"] is True
+    assert state["training_config"]["lr_scheduler"]["factor"] == 0.2
+
+
+def test_search_uses_scheduler_only_when_asked(client):
+    _prepare(client)
+    search = {
+        "activation_choices": [["tanh"]],
+        "learning_rates": [0.01],
+        "max_epochs": 3,
+        "patience": 2,
+    }
+    _run(client, "/api/settings", {"lr_scheduler": {"enabled": True, "patience": 1}})
+    _run(client, "/api/optimise", search)
+    state = client.get("/api/state").json()["state"]
+    assert state["training_config"]["lr_scheduler"] is None
+
+    _run(client, "/api/settings", {"lr_scheduler": {"use_in_search": True}})
+    _run(client, "/api/optimise", search)
+    state = client.get("/api/state").json()["state"]
+    assert state["training_config"]["lr_scheduler"]["patience"] == 1

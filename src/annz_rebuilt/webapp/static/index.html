@@ -95,6 +95,7 @@
       <label>Max epochs per candidate <input type="number" id="search-epochs" value="80" min="1"></label>
       <label>Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
     </div>
+    <label><input type="checkbox" id="lr-in-search"> Also use the learning-rate scheduler in the search (step 6 settings; off = constant learning rate)</label>
     <div id="search-layers"></div>
     <div><h3>Learning rates</h3><div id="search-rates" class="checklist inline"></div></div>
     <p id="search-count" class="muted"></p>
@@ -127,8 +128,17 @@
         </div>
         <p class="hint">Warm-start fits the mean with MSE before learning the width; those epochs are never chosen as the best. beta-NLL stops large learned widths from hiding a poor mean. Clipping limits each update, which keeps early NLL training stable.</p>
       </div>
+      <h3>Learning-rate scheduler (optional)</h3>
+      <div class="row" id="lr-scheduler">
+        <label><input type="checkbox" id="lr-enabled"> Reduce the learning rate when the validation loss stops improving</label>
+        <label>Factor <input type="number" id="lr-factor" min="0.01" max="0.99" step="0.05"></label>
+        <label>Patience (epochs) <input type="number" id="lr-patience" min="1" max="1000" step="1"></label>
+        <label>Minimum learning rate <input type="number" id="lr-min" min="0" step="0.000001"></label>
+      </div>
+      <p class="hint">Off by default (constant learning rate). When on, the learning rate is multiplied by the factor after the validation loss has not improved for the patience number of epochs, but never goes below the minimum. Warm-start epochs are not counted. It needs a validation split.</p>
       <button id="train" class="primary">Train</button>
     </div>
+    <ul id="training-notes" class="warnings"></ul>
     <h3>Training history</h3>
     <div id="loss-chart" class="chart"></div>
     <div id="history" class="table-wrap short"></div>

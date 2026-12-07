@@ -169,7 +169,8 @@ function showWhen(selector, visible) {
   });
 }
 
-// A small hand-drawn SVG line chart of training and validation loss.
+// A small hand-drawn SVG line chart of training and validation loss, with the
+// learning rate on a second (logarithmic) axis on the right.
 function drawLossChart(history) {
   const element = $("loss-chart");
   if (!history || !history.rows.length) {
@@ -205,6 +206,38 @@ function drawLossChart(history) {
         }" points="${s.points.map((p) => `${x(p[0])},${y(p[1])}`).join(" ")}"/>`,
     )
     .join("");
+  // Learning rate per epoch (one line per committee member), log scale.
+  let lrLines = "";
+  let lrLabels = "";
+  let lrLegend = "";
+  if (col("learning_rate") >= 0) {
+    const groups = {};
+    for (const row of history.rows) {
+      const value = row[col("learning_rate")];
+      if (value === null || value <= 0) continue;
+      const member = memberCol >= 0 ? row[memberCol] : 1;
+      (groups[member] = groups[member] || []).push([row[epochCol], Math.log10(value)]);
+    }
+    const lrAll = Object.values(groups).flat();
+    if (lrAll.length) {
+      let [lMin, lMax] = [Math.min(...lrAll.map((p) => p[1])), Math.max(...lrAll.map((p) => p[1]))];
+      if (lMax - lMin < 1e-9) [lMin, lMax] = [lMin - 0.5, lMax + 0.5]; // constant LR: flat line in the middle
+      const ly = (v) => H - pad - ((v - lMin) / (lMax - lMin)) * (H - 2 * pad);
+      lrLines = Object.values(groups)
+        .map(
+          (points) =>
+            `<polyline class="lr" fill="none" stroke-width="1.5" stroke-dasharray="6 4" points="${points
+              .map((p) => `${x(p[0])},${ly(p[1])}`)
+              .join(" ")}"/>`,
+        )
+        .join("");
+      const fmt = (v) => Number((10 ** v).toPrecision(2)).toExponential(1);
+      lrLabels =
+        `<text x="${W - pad + 2}" y="${pad}" font-size="12" fill="var(--lr)">${fmt(lMax)}</text>` +
+        `<text x="${W - pad + 2}" y="${H - pad}" font-size="12" fill="var(--lr)">${fmt(lMin)}</text>`;
+      lrLegend = `<span style="color:var(--lr)">&#9476; learning rate (right, log scale)</span>`;
+    }
+  }
   element.innerHTML =
     `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
     `<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="#ccc"/>` +
@@ -213,8 +246,10 @@ function drawLossChart(history) {
     `<text x="4" y="${pad}" font-size="12">${Number(yMax.toPrecision(3))}</text>` +
     `<text x="4" y="${H - pad}" font-size="12">${Number(yMin.toPrecision(3))}</text>` +
     lines +
+    lrLines +
+    lrLabels +
     `</svg><div class="legend"><span style="color:var(--train)">&#9644; training loss</span>` +
-    `<span style="color:var(--valid)">&#9644; validation loss</span></div>`;
+    `<span style="color:var(--valid)">&#9644; validation loss</span>${lrLegend}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -292,6 +327,13 @@ async function refresh() {
   $("mse-warmup").value = g.mse_warmup_epochs;
   $("beta-nll").value = g.beta_nll;
   $("clip-norm").value = g.gradient_clip_norm;
+  const lr = s.lr_scheduler;
+  $("lr-enabled").checked = lr.enabled;
+  $("lr-factor").value = lr.factor;
+  $("lr-patience").value = lr.patience;
+  $("lr-min").value = lr.min_lr;
+  $("lr-in-search").checked = lr.use_in_search;
+  for (const id of ["lr-factor", "lr-patience", "lr-min"]) $(id).disabled = !lr.enabled;
 
   // Step 5
   drawSearchChoices(s.hidden_layers.length);
@@ -301,6 +343,8 @@ async function refresh() {
   // Step 6
   drawErrorColumns(s);
   updateMembersHelp();
+  const notes = s.training_notes || [];
+  $("training-notes").innerHTML = notes.map((n) => `<li>${n}</li>`).join("");
   drawLossChart(current.tables.history);
   drawTable("history", current.tables.history);
 
@@ -535,6 +579,22 @@ $("safeguards").onchange = () =>
       gradient_clip_norm: Number($("clip-norm").value),
     }),
   );
+// Scheduler settings only affect future training, so the model is kept.
+function saveScheduler() {
+  return act(() =>
+    api("POST", "/api/settings", {
+      lr_scheduler: {
+        enabled: $("lr-enabled").checked,
+        factor: Number($("lr-factor").value),
+        patience: Number($("lr-patience").value),
+        min_lr: Number($("lr-min").value),
+        use_in_search: $("lr-in-search").checked,
+      },
+    }),
+  );
+}
+$("lr-scheduler").onchange = saveScheduler;
+$("lr-in-search").onchange = saveScheduler;
 $("members").oninput = updateMembersHelp;
 
 $("train").onclick = () =>

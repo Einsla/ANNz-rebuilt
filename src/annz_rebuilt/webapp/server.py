@@ -41,7 +41,12 @@ from ..committee import (
 from ..data_analysis import analyze_catalogue_csv
 from ..data_preparation import fit_data_preparation
 from ..model_bundle import create_model_bundle, open_model_bundle
-from ..neural_network import evaluate_model, train_model, write_predictions_csv
+from ..neural_network import (
+    evaluate_model,
+    normalise_lr_scheduler,
+    train_model,
+    write_predictions_csv,
+)
 from ..optimisation import MAX_SEARCH_CANDIDATES, run_activation_search
 from ..project import create_project_zip, open_project_zip
 from .jobs import JobRunner
@@ -112,6 +117,14 @@ class NetworkBody(BaseModel):
     hidden_activations: Optional[List[str]] = None
 
 
+class LrSchedulerBody(BaseModel):
+    enabled: Optional[bool] = None
+    factor: Optional[float] = Field(None, gt=0, lt=1)
+    patience: Optional[int] = Field(None, ge=1, le=1000)
+    min_lr: Optional[float] = Field(None, ge=0, lt=1)
+    use_in_search: Optional[bool] = None
+
+
 class SettingsBody(BaseModel):
     output_mode: Optional[str] = None
     sigma_floor: Optional[float] = Field(None, gt=0, lt=1)
@@ -122,6 +135,7 @@ class SettingsBody(BaseModel):
     sigma_input_method: Optional[str] = None
     mc_draws: Optional[int] = Field(None, ge=2, le=10_000)
     include_sigma_input: Optional[bool] = None
+    lr_scheduler: Optional[LrSchedulerBody] = None
 
 
 class OptimiseBody(BaseModel):
@@ -485,6 +499,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 value = getattr(body, key)
                 if value is not None:
                     ws.state["safeguards"][key] = value
+            if body.lr_scheduler is not None:
+                # Only affects future training, so the model is kept.
+                for key, value in body.lr_scheduler.model_dump().items():
+                    if value is not None:
+                        ws.state["lr_scheduler"][key] = value
             if body.error_columns is not None:
                 mapping = {k: v for k, v in body.error_columns.items() if v}
                 unknown = set(mapping).difference(ws.state["inputs"])
@@ -515,6 +534,22 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             "beta_nll": float(safeguards["beta_nll"]),
             "gradient_clip_norm": float(safeguards["gradient_clip_norm"]),
         }
+
+    def scheduler_settings(learning_rates, for_search=False) -> dict | None:
+        """The scheduler settings for train_model, or None for constant LR.
+
+        Fails early (before a job starts) if min_lr is above a learning rate.
+        """
+        settings = ws.state["lr_scheduler"]
+        if not settings["enabled"] or (for_search and not settings["use_in_search"]):
+            return None
+        chosen = {key: settings[key] for key in ("factor", "patience", "min_lr")}
+        try:
+            for rate in learning_rates:
+                normalise_lr_scheduler(chosen, rate)
+        except ValueError as exc:
+            fail(str(exc))
+        return chosen
 
     def require_structure() -> NetworkStructure:
         try:
@@ -562,6 +597,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             fail("Choose activations for every hidden layer.")
         output_mode = ws.state["output_mode"]
         sigma_floor = ws.state["safeguards"]["sigma_floor"]
+        search_scheduler = scheduler_settings(body.learning_rates, for_search=True)
 
         def work(runner):
             def on_candidate(index, total, activations, rate):
@@ -593,6 +629,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 device=DEVICE,
                 on_candidate=on_candidate,
                 on_epoch=on_epoch,
+                lr_scheduler=search_scheduler,
+                use_lr_scheduler=search_scheduler is not None,
                 **training_options(),
             )
             winner = search["architecture"]
@@ -606,7 +644,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "device": DEVICE,
                     "additional_epochs": 10,
                     "optimisation": search["config"],
+                    "lr_scheduler": search["config"]["lr_scheduler"],
                 }
+                ws.state["training_notes"] = list(training.get("training_notes", []))
                 # Keep the winning network so it can be used straight away.
                 ws.write_table("history", training["history"])
                 if winner.is_probabilistic:
@@ -658,6 +698,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         if body.input_noise and not noise:
             fail("Map at least one error column before using training noise.")
         options = training_options()
+        scheduler = scheduler_settings([body.learning_rate])
 
         def work(runner):
             on_epoch = report_epoch(runner, body.epochs * body.members)
@@ -675,6 +716,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     separator=ws.separator,
                     device=DEVICE,
                     on_epoch=on_epoch,
+                    lr_scheduler=scheduler,
                 )
             else:
                 result = train_committee(
@@ -689,6 +731,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     on_epoch=on_epoch,
                     committee_type=mode,
                     input_noise_columns=noise or None,
+                    lr_scheduler=scheduler,
                     **options,
                 )
             with ws.lock:
@@ -705,6 +748,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "committee_type": mode if mode != "single" else None,
                     "output_mode": architecture.output_mode,
                     "input_noise_columns": noise,
+                    # The scheduler is switched off without a validation split.
+                    "lr_scheduler": scheduler
+                    if preparation.validation_fraction > 0
+                    else None,
                     "safeguards": {
                         "sigma_floor": architecture.sigma_floor,
                         **options,
@@ -715,6 +762,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     if mode != "single"
                     else None,
                 }
+                ws.state["training_notes"] = list(result.get("training_notes", []))
                 ws.save()
             return {
                 "completed_epoch": result["completed_epoch"],
@@ -869,6 +917,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             "train_fraction": preparation.train_fraction,
             "validation_fraction": preparation.validation_fraction,
             "test_fraction": preparation.test_fraction,
+            # The scheduler choices in the form (lr_scheduler above is the
+            # setting actually used for the saved model, or None).
+            "lr_scheduler_settings": dict(ws.state["lr_scheduler"]),
         }
 
     @app.get("/api/download/model")
@@ -965,6 +1016,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         for key, value in (training_config.get("safeguards") or {}).items():
             if key in ws.state["safeguards"] and value is not None:
                 ws.state["safeguards"][key] = value
+        saved_scheduler = training_config.get("lr_scheduler_settings") or {}
+        for key, value in saved_scheduler.items():
+            if key in ws.state["lr_scheduler"] and value is not None:
+                ws.state["lr_scheduler"][key] = value
         ws.state["error_columns"] = dict(
             training_config.get("prediction_error_columns") or {}
         )

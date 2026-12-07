@@ -11,6 +11,7 @@
   --bad: #b3261e;
   --train: #2f5fd0;
   --valid: #d9822b;
+  --lr: #6b8e23;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
   background: var(--page);
@@ -87,6 +88,7 @@ td:first-child, th:first-child { text-align: left; }
 .chart svg { width: 100%; height: 240px; }
 .chart .train { stroke: var(--train); }
 .chart .valid { stroke: var(--valid); }
+.chart .lr { stroke: var(--lr); }
 .legend span { margin-right: 1rem; font-size: 0.8rem; }
 
 .notice {

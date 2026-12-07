@@ -30,7 +30,7 @@ import pandas as pd
 
 from ..architecture import DEFAULT_SIGMA_FLOOR, Architecture, NetworkStructure
 from ..data_preparation import DataPreparation
-from ..neural_network import DEFAULT_GAUSSIAN_CLIP_NORM
+from ..neural_network import DEFAULT_GAUSSIAN_CLIP_NORM, DEFAULT_LR_SCHEDULER
 
 DEFAULT_STATE: dict[str, Any] = {
     "catalogue_name": None,
@@ -53,6 +53,15 @@ DEFAULT_STATE: dict[str, Any] = {
         "gradient_clip_norm": DEFAULT_GAUSSIAN_CLIP_NORM,
     },
     "comparison_warnings": [],
+    # Optional ReduceLROnPlateau scheduler: off by default. use_in_search
+    # also applies it to the activation search (constant LR otherwise).
+    "lr_scheduler": {
+        "enabled": False,
+        **DEFAULT_LR_SCHEDULER,
+        "use_in_search": False,
+    },
+    # Notes from the last training or search (e.g. scheduler warnings).
+    "training_notes": [],
     "training_config": {},
     "error_columns": {},
     "uncertainty": {
@@ -206,6 +215,7 @@ class Workspace:
                 self.write_table(name, None)
             self.state["training_config"] = {}
             self.state["comparison_warnings"] = []
+            self.state["training_notes"] = []
 
     # -- objects used by the ML code ------------------------------------------
 
