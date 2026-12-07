@@ -55,11 +55,17 @@ def run_activation_search(
     device: str = "auto",
     on_candidate: Callable[[int, int, tuple[str, ...], float], None] | None = None,
     on_epoch: Callable[[dict], None] | None = None,
+    lr_scheduler: dict | None = None,
+    use_lr_scheduler: bool = False,
     **training_options,
 ) -> dict:
     """Train every candidate and return the ranked results and the winner.
 
     training_options (e.g. Gaussian safeguards) are passed to train_model.
+    The search keeps a constant learning rate by default, so candidates are
+    compared on their starting learning rate alone. With use_lr_scheduler=True
+    every candidate is trained with the lr_scheduler settings ({} or None
+    means the defaults).
     Returned keys: results (DataFrame ranked by validation loss), architecture
     (winning Architecture), training (the winner's train_model result),
     learning_rate, best_validation_loss and config (a JSON-ready summary that
@@ -73,6 +79,9 @@ def run_activation_search(
             f"{len(candidates)} candidates planned; reduce the activation choices "
             f"or learning rates to {MAX_SEARCH_CANDIDATES} or fewer."
         )
+    search_scheduler = None
+    if use_lr_scheduler:
+        search_scheduler = dict(lr_scheduler or {})
     rows = []
     best = None
     best_score = float("inf")
@@ -99,6 +108,7 @@ def run_activation_search(
             device=device,
             early_stopping_patience=int(patience) if patience else None,
             on_epoch=candidate_epoch,
+            lr_scheduler=search_scheduler,
             **training_options,
         )
         score = result["best_validation_loss"]
@@ -142,6 +152,7 @@ def run_activation_search(
         "best_learning_rate": float(best["rate"]),
         "best_hidden_layers": list(winner.hidden_layers),
         "best_hidden_activations": list(winner.hidden_activations),
+        "lr_scheduler": best["training"]["training_settings"]["lr_scheduler"],
     }
     return {
         "results": pd.DataFrame(rows).sort_values(

@@ -110,7 +110,10 @@ def train_committee(
     optionally add input noise drawn from mapped 1-sigma error columns; each
     member redraws that noise every epoch from its own seed.
     training_options (Gaussian safeguards such as mse_warmup_epochs, beta_nll
-    and gradient_clip_norm) are passed to train_model for every member.
+    and gradient_clip_norm, and the optional lr_scheduler) are passed to
+    train_model for every member, so each member gets its own scheduler.
+    Training notes from all members are collected (without repeats) in the
+    result's "training_notes".
     """
     if not 1 <= committee_size <= 100:
         raise ValueError("Committee size must be between 1 and 100.")
@@ -137,6 +140,7 @@ def train_committee(
     checkpoints: list[bytes] = []
     histories: list[pd.DataFrame] = []
     member_summaries = []
+    training_notes: list[str] = []
     for index in range(committee_size):
         member_seed = seed + index * 104729
 
@@ -159,6 +163,9 @@ def train_committee(
             **training_options,
         )
         checkpoints.append(result["checkpoint_bytes"])
+        for note in result.get("training_notes", []):
+            if note not in training_notes:
+                training_notes.append(note)
         history = result["history"].copy()
         history.insert(0, "member", index + 1)
         histories.append(history)
@@ -196,6 +203,7 @@ def train_committee(
             (row["completed_epoch"] for row in member_summaries), default=0
         ),
         "device": member_summaries[0]["device"] if member_summaries else str(device),
+        "training_notes": training_notes,
     }
 
 

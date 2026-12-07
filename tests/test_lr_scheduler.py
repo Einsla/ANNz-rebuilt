@@ -12,6 +12,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from annz_rebuilt.architecture import NetworkStructure  # noqa: E402
+from annz_rebuilt.committee import train_committee, unpack_committee  # noqa: E402
 from annz_rebuilt.data_preparation import fit_data_preparation  # noqa: E402
 from annz_rebuilt.neural_network import (  # noqa: E402
     DEFAULT_LR_SCHEDULER,
@@ -21,6 +22,7 @@ from annz_rebuilt.neural_network import (  # noqa: E402
     normalise_lr_scheduler,
     train_model,
 )
+from annz_rebuilt.optimisation import run_activation_search  # noqa: E402
 
 LOSS_COLUMNS = ["epoch", "training_loss", "validation_loss"]
 
@@ -254,3 +256,61 @@ def test_scheduler_is_disabled_without_validation_split():
     assert "validation split" in result["training_notes"][0]
     assert (result["history"]["learning_rate"] == 0.001).all()
     assert LR_SCHEDULER_STATE_KEY not in _checkpoint_state(result)
+
+
+# ---------------------------------------------------------------------------
+# Committees and the optimisation search
+# ---------------------------------------------------------------------------
+
+
+def test_every_committee_member_has_its_own_scheduler(data):
+    source, preparation, structure = data
+    with pytest.warns(UserWarning, match="Scheduler patience"):
+        committee = train_committee(
+            io.BytesIO(source),
+            structure.with_activations(("tanh",)),
+            preparation,
+            committee_size=2,
+            epochs=12,
+            learning_rate=0.03,
+            early_stopping_patience=2,
+            device="cpu",
+            lr_scheduler={"factor": 0.2, "patience": 2, "min_lr": 1e-4},
+        )
+    history = committee["history"]
+    assert "learning_rate" in history
+    members, _ = unpack_committee(committee["checkpoint_bytes"])
+    for blob in members:
+        state = torch.load(io.BytesIO(blob), weights_only=True)
+        assert LR_SCHEDULER_STATE_KEY in state
+    # Both members warn once each; the committee reports the note once.
+    assert len(committee["training_notes"]) == 1
+    assert "Scheduler patience (2)" in committee["training_notes"][0]
+
+
+def test_search_is_constant_lr_unless_asked(data):
+    source, preparation, structure = data
+    options = {
+        "activation_choices": [["tanh"]],
+        "learning_rates": [0.03],
+        "output_mode": "point",
+        "max_epochs": 8,
+        "patience": None,
+        "device": "cpu",
+        "lr_scheduler": {"factor": 0.1, "patience": 1},
+    }
+    constant = run_activation_search(
+        io.BytesIO(source), structure, preparation, **options
+    )
+    assert (constant["training"]["history"]["learning_rate"] == 0.03).all()
+    assert constant["config"]["lr_scheduler"] is None
+
+    scheduled = run_activation_search(
+        io.BytesIO(source), structure, preparation, use_lr_scheduler=True, **options
+    )
+    assert scheduled["config"]["lr_scheduler"] == {
+        "factor": 0.1,
+        "patience": 1,
+        "min_lr": 1e-6,
+    }
+    assert LR_SCHEDULER_STATE_KEY in _checkpoint_state(scheduled["training"])
