@@ -22,8 +22,8 @@ The test set is whatever is left (default 15%).
 | Setting | Default | Change it when |
 |---|---|---|
 | Output | Gaussian | you want the point baseline for comparison |
-| Hidden layers (per candidate) | 10 | 1 or 2 layers of 5 to 20 neurons suit a few inputs; type sizes separated by commas, e.g. `10,10` |
-| Activation per layer | tanh | the legacy README recommends `tanh`, `leaky_relu` or `relu`; to compare activations, add candidates that differ only in them |
+| Hidden layers (per candidate) | one layer of 10 | 1 or 2 layers of 5 to 20 neurons suit a few inputs; edit them in the candidate's diagram (click a number to change it, **+** adds a layer, **×** removes one; 1 to 10 layers of 1 to 4096 neurons) |
+| Activation per layer | tanh | picked on the arrow into each hidden layer; the legacy README recommends `tanh`, `leaky_relu` or `relu`; to compare activations, add candidates that differ only in them |
 | Candidates | 1 | add more with **+ Add candidate** to compare layer sizes and depths |
 | Max epochs per candidate *(Advanced)* | 80 | short on purpose: it only ranks candidates |
 | Early-stopping patience per candidate *(Advanced)* | 10 | |

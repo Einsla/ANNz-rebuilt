@@ -8,7 +8,7 @@ Python app. Details of each difference are in
 |---|---|
 | pick the source folder of one activation function (`Tanh/`, `ReLU/`, …) and compile it | choose an activation per hidden layer in **Describe the network**; to compare activations, add candidates that differ only in them and click **Compare candidates**; no compiling |
 | tune the training by hand | rely on Adam with the learning-rate scheduler (on by default) and early stopping; the starting learning rate is under Train > Advanced |
-| write the network layout (inputs, hidden layers, outputs) in a parameter file | type the hidden layers in **Describe the network** (e.g. `10,10`); inputs and outputs follow from the columns you ticked |
+| write the network layout (inputs, hidden layers, outputs) in a parameter file | draw the hidden layers in **Describe the network**: each candidate is an editable diagram (neurons in each box, activation on each arrow); inputs and outputs follow from the columns you ticked |
 | build and train several layouts (e.g. 5:10:5 and 5:10:10:5) and compare them by hand | add each layout as a candidate in **Describe the network** and click **Compare candidates**; results are saved and reused next time |
 | prepare separate training and validation files | upload one catalogue; **Split the data** makes training, validation and test sets |
 | put each input's measurement error right after the inputs in every record | keep errors in their own named columns and map them in **Data and variables** |

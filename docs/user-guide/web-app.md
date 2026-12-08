@@ -91,7 +91,9 @@ Choose the **output**:
 - **Point (baseline)**: one value per target, as in legacy ANNzPlus.
 
 Then describe the hidden layers. Each candidate is drawn as a network, left
-to right:
+to right, and the diagram is where you edit it:
+
+![Two candidate networks drawn as diagrams](images/candidate-diagram.png)
 
 - the **inputs** node (read only) shows how many input columns you chose
   (hover for their names);
@@ -110,11 +112,12 @@ to right:
 
 A long network stays on one line; scroll the diagram sideways to see the rest.
 
-To compare networks, click **+ Add candidate** (it starts one layer deeper
-than the last row, for example `5,10,5` then `5,10,10,5`, with the same
-activations) and edit the rows. To compare activations, add a candidate with
-the same layers and other activations.
-The button below the rows follows what you typed:
+To compare networks, click **+ Add candidate** (it copies the last candidate
+one layer deeper, for example 5, 10, 5 becomes 5, 10, 10, 5, with the same
+activations) and edit its diagram. To compare activations, add a candidate
+with the same layers and other activations. **Remove candidate** (red)
+deletes a candidate.
+The button below the candidates follows what you set:
 
 - **Use this network**: one candidate. The network is taken as it is.
 - **Compare candidates**: several candidates (or one candidate with several

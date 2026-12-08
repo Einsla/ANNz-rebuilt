@@ -41,8 +41,9 @@ explains why.
 ## 5. Describe the network
 
 Keep **Output: Gaussian** (each network predicts a value and its own error
-bar). Type `10` for one hidden layer of 10 neurons, pick `tanh`, then click
-**Use this network**. Later you can add more candidates
+bar). The diagram starts with one hidden layer of 10 neurons and `tanh` on
+the arrow into it; keep that (click the number to change the size, or pick
+another activation on the arrow), then click **Use this network**. Later you can add more candidates
 (other layer sizes or activations) to let the app compare networks for you.
 
 ## 6. Train

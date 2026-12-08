@@ -16,6 +16,16 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.7.3] - 2026-12-08
+
+### Documentation
+- Docs updated for the candidate diagram (5.7.1-5.7.2): the quick start,
+  web-app guide, settings reference, legacy comparison pages and README now
+  describe editing layers in the diagram (no sizes text box, no Auto
+  activation), the sideways scroll, the red Remove candidate button and the
+  "target: μ, σ" output box. The web-app guide shows a screenshot of the
+  diagram.
+
 ## [5.7.2] - 2026-12-08
 
 ### Changed

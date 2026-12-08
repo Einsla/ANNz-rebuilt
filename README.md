@@ -1,6 +1,6 @@
 # ANNzPlus Python Rebuild
 
-**Version 5.7.2.** See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+**Version 5.7.3.** See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ANNzPlus Python predicts a quantity you cannot measure cheaply (for example a
 galaxy's redshift or velocity dispersion) from quantities you can (for
@@ -46,7 +46,8 @@ The app is a step-by-step wizard. To train a model you:
    input's measurement-error column;
 2. optionally check the data for missing or invalid values;
 3. split the rows into training, validation and test sets;
-4. describe the network: one layout, or several candidate layouts and
+4. describe the network by editing a diagram (neurons in each hidden layer,
+   activation on each arrow): one layout, or several candidate layouts and
    activations that the app compares on the validation set (each result is
    saved and reused when the same comparison runs again);
 5. train one network or a committee of networks with Adam;
