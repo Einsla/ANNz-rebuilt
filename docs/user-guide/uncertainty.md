@@ -115,10 +115,13 @@ The prediction CSV also reports `lower_68 = prediction - sigma_total` and
 noise (or the training inputs were already noisy at the level of their
 errors), the extra target scatter caused by input errors is already part of
 what `sigma_learned` learned. Adding `sigma_input` on top can count the same
-scatter twice and make `sigma_total` too large. The app therefore has an
-option to exclude `sigma_input` from `sigma_total`; `sigma_input` is still
-reported in its own column. Use the coverage check below to decide which
-choice is better sized for your data.
+scatter twice and make `sigma_total` too large. The web app therefore
+decides automatically (setting **Auto**, the default): it leaves `sigma_input`
+out of `sigma_total` when the model was trained with training-input noise and
+includes it otherwise. `sigma_input` is still reported in its own column. You
+can override this with "Always include" or "Always leave out", for example if
+your training inputs were already noisy at the level of their errors; use the
+coverage check below to see which choice is better sized for your data.
 
 ## Coverage check
 

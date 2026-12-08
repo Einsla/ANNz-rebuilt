@@ -94,7 +94,7 @@ if the difference is small.
 |---|---|---|
 | sigma_input method | Jacobian | Monte Carlo is slower but handles curved responses |
 | Monte Carlo draws per object *(Advanced)* | 100 | 2 to 10,000 |
-| Include sigma_input in sigma_total *(Advanced)* | on | consider turning off if members were trained with input noise |
+| sigma_input in sigma_total *(Advanced)* | Auto | Auto leaves it out only when the model was trained with input noise (to avoid counting that scatter twice) and includes it otherwise; the hint shows the current decision. "Always include" and "Always leave out" override it |
 
 ## Library defaults that differ from the web app
 

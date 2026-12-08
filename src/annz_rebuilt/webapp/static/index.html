@@ -286,9 +286,13 @@
     <details class="advanced"><summary>Advanced settings</summary>
       <div class="row">
         <label>Monte Carlo draws per object <input type="number" id="mc-draws" value="100" min="2" max="10000"></label>
-        <label><input type="checkbox" id="include-sigma-input"> Include sigma_input in sigma_total</label>
+        <label>sigma_input in sigma_total <select id="include-sigma-input">
+          <option value="auto">Auto (recommended)</option>
+          <option value="true">Always include</option>
+          <option value="false">Always leave out</option>
+        </select></label>
       </div>
-      <p class="hint">If members were trained with input noise, sigma_learned already contains part of the input scatter, so including sigma_input may count it twice. Compare coverage_68 with and without it.</p>
+      <p class="hint">Auto leaves sigma_input out of sigma_total only when the model was trained with input noise, because sigma_learned then already contains that scatter and it would be counted twice. sigma_input is always reported in its own column. Now: <span id="sigma-input-decision"></span>.</p>
     </details>
   </div>
 </div>

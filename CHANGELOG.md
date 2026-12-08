@@ -22,6 +22,12 @@ The release checklist is in
 - The progress message for each epoch in the Optimise, Train and health
   check steps now shows the learning rate used in that epoch, so you can see
   the scheduler lower it while a job runs.
+- **sigma_input in sigma_total** (Evaluate/Predict uncertainty settings) is
+  now **Auto** by default: sigma_input is left out of sigma_total when the
+  model was trained with training-input noise (it would be counted twice)
+  and included otherwise. The page shows the current decision. "Always
+  include" and "Always leave out" replace the old checkbox. Workspaces and
+  saved files that had it on (the old default) become Auto; off stays off.
 
 ### Fixed
 - After the Optimise step, the Train step showed Max epochs 10 and Members 1
