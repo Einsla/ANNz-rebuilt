@@ -16,6 +16,14 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.6.2] - 2026-12-08
+
+### Removed
+- The **Settings ZIP (no data)** download in the Save step. A full project
+  ZIP with "include the catalogue" unticked does the same job. Settings ZIPs
+  saved earlier still open with "Open a saved project", and
+  `/api/download/project?settings_only=true` still works for scripts.
+
 ## [5.6.1] - 2026-12-08
 
 ### Changed

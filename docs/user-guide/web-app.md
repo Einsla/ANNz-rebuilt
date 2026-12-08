@@ -165,7 +165,7 @@ described in [saved files](saved-files.md#prediction-csv).
   retraining.
 - **Full project ZIP** (optionally with the catalogue): restores every step,
   including training progress.
-- **More downloads**: a settings ZIP without data, and the architecture JSON.
+- **More downloads**: the architecture JSON.
 
 See [saved files](saved-files.md) for what each contains.
 

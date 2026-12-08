@@ -1221,7 +1221,7 @@ $("predict").onclick = () =>
   });
 
 // Downloading the model or project marks the Save step as done.
-for (const id of ["download-model", "download-project", "download-settings"]) {
+for (const id of ["download-model", "download-project"]) {
   $(id).addEventListener("click", () => {
     remember.set("saved", "yes");
     setTimeout(render, 0);

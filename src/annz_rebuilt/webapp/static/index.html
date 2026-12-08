@@ -263,10 +263,9 @@
         <a class="button secondary" id="download-project" href="/api/download/project?include_data=true">Full project ZIP</a>
         <label><input type="checkbox" id="include-data" checked> include the catalogue</label>
       </div>
-      <p class="hint">A .annzmodel file is enough to predict later without retraining. A project ZIP restores every step, including training progress.</p>
+      <p class="hint">A .annzmodel file is enough to predict later without retraining. A project ZIP restores every step, including training progress; untick "include the catalogue" for a small file (you then upload the same catalogue when you open it).</p>
       <details class="advanced"><summary>More downloads</summary>
         <div class="row">
-          <a class="button secondary" id="download-settings" href="/api/download/project?settings_only=true">Settings ZIP (no data)</a>
           <a class="button secondary" href="/api/download/architecture">Architecture JSON</a>
         </div>
       </details>

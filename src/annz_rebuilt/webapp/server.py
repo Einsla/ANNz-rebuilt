@@ -1046,6 +1046,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
     @app.get("/api/download/project")
     def download_project(include_data: bool = True, settings_only: bool = False):
+        # settings_only is kept for scripts; the page no longer offers it
+        # (a project ZIP without the catalogue does the same job).
         architecture = require_architecture()
         preparation = ws.preparation
         path = ws.catalogue_path

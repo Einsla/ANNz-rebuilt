@@ -52,7 +52,7 @@ background job and return at once; the page then polls `GET /api/job`.
 | `/api/predict` | POST | upload a catalogue and write predictions | yes |
 | `/api/download/predictions/{name}` | GET | one prediction CSV | |
 | `/api/download/model` | GET | `.annzmodel` | |
-| `/api/download/project` | GET | project or settings ZIP (`include_data`, `settings_only`) | |
+| `/api/download/project` | GET | project ZIP (`include_data`; `settings_only` is kept for scripts, the page no longer uses it) | |
 | `/api/download/architecture` | GET | architecture JSON | |
 | `/api/open/project` | POST | open a project ZIP | |
 | `/api/open/model` | POST | open a `.annzmodel` | |
