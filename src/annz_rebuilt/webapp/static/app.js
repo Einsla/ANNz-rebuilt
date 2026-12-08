@@ -141,19 +141,63 @@ function formatCell(value) {
 }
 
 // Draw {columns, rows} from the server as an HTML table.
-function drawTable(elementId, table, highlightRow = -1, maxRows = 300) {
+// Column headers shown as maths symbols in the result tables (the CSV
+// downloads keep the plain names; hover a header to see its plain name).
+const SIGMA = (part) => `σ<sub>${part}</sub>`;
+const MATH_HEADERS = {
+  target: "Target",
+  model: "Model",
+  rows: "N",
+  MAE: "MAE",
+  RMSE: "RMSE",
+  R2: "R<sup>2</sup>",
+  mean_sigma_input: `⟨${SIGMA("input")}⟩`,
+  mean_sigma_model: `⟨${SIGMA("model")}⟩`,
+  mean_sigma_learned: `⟨${SIGMA("learned")}⟩`,
+  mean_sigma_total: `⟨${SIGMA("total")}⟩`,
+  rms_sigma_learned: `RMS ${SIGMA("learned")}`,
+  coverage_68: "coverage<sub>68</sub>",
+  sigma_input_method: `${SIGMA("input")} method`,
+  sigma_input_in_total: `${SIGMA("input")} in ${SIGMA("total")}`,
+  sigma_RMS: SIGMA("RMS"),
+  sigma_68: SIGMA("68"),
+  outlier_fraction_percent: "outliers |Δz| ≥ 0.15 (%)",
+  bias: "bias",
+  rms_residual: "RMS residual",
+};
+
+// A column name such as logR_u or logsigma written as maths: log R_u, log σ.
+function mathName(name) {
+  const text = String(name);
+  const log = /^log_?(.+)$/i.exec(text);
+  const rest = log ? log[1] : text;
+  const parts = rest.split("_");
+  let base = parts.shift();
+  if (base.toLowerCase() === "sigma") base = "σ";
+  const subscript = parts.length ? `<sub>${parts.join(",")}</sub>` : "";
+  return `${log ? "log " : ""}${base}${subscript}`;
+}
+
+function drawTable(elementId, table, highlightRow = -1, maxRows = 300, math = false) {
   const element = $(elementId);
   if (!table) {
     element.innerHTML = "";
     return;
   }
-  const head = table.columns.map((c) => `<th>${c}</th>`).join("");
+  const head = table.columns
+    .map((c) => (math && MATH_HEADERS[c] ? `<th title="${c}">${MATH_HEADERS[c]}</th>` : `<th>${c}</th>`))
+    .join("");
+  const targetColumn = math ? table.columns.indexOf("target") : -1;
   const body = table.rows
     .slice(0, maxRows)
     .map(
       (row, i) =>
         `<tr class="${i === highlightRow ? "highlight" : ""}">` +
-        row.map((v) => `<td>${formatCell(v)}</td>`).join("") +
+        row
+          .map((v, j) =>
+            j === targetColumn ? `<td title="${v}">${mathName(v)}</td>` : `<td>${formatCell(v)}</td>`,
+          )
+          .join("") +
         "</tr>",
     )
     .join("");
@@ -780,11 +824,11 @@ function render() {
   $("sigma-input-decision").textContent = (current.sigma_input_in_total || {}).reason || "";
 
   // Evaluate
-  drawTable("evaluation", current.tables.evaluation);
+  drawTable("evaluation", current.tables.evaluation, -1, 300, true);
   $("coverage-help").hidden = !(
     current.tables.evaluation && current.tables.evaluation.columns.includes("coverage_68")
   );
-  drawTable("comparison", current.tables.comparison);
+  drawTable("comparison", current.tables.comparison, -1, 300, true);
   const warnings = s.comparison_warnings || [];
   $("comparison-warnings").className = warnings.length ? "warnings" : "warnings ok";
   $("comparison-warnings").innerHTML = current.tables.comparison

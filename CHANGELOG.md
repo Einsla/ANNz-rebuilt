@@ -28,6 +28,10 @@ The release checklist is in
   and included otherwise. The page shows the current decision. "Always
   include" and "Always leave out" replace the old checkbox. Workspaces and
   saved files that had it on (the old default) become Auto; off stays off.
+- The Evaluate and health-check tables show their column headers as maths
+  symbols (R², ⟨σ_input⟩, ⟨σ_total⟩, coverage₆₈, ...) and targets such as
+  `logR_u` as log R_u. Hover a header to see its plain name; downloaded CSV
+  files keep the plain column names.
 - The Evaluate step no longer asks for a split: it always scores the
   **test** split, the only rows no earlier step used. Evaluating a split
   with no rows now gives a clear message. (The API still accepts `split`.)
