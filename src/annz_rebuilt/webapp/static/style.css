@@ -126,7 +126,7 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
 }
 /* A label with a ? keeps the ? next to its text, with the field below. */
 label:has(> .term) {
-  display: inline-grid; grid-template-columns: auto auto; justify-content: start;
+  display: inline-grid; grid-template-columns: max-content 1fr; justify-items: start;
   align-items: center; column-gap: 0.3rem;
 }
 label:has(> .term) > input, label:has(> .term) > select { grid-column: 1 / -1; }
