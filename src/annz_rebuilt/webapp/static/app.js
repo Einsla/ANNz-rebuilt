@@ -982,10 +982,10 @@ function candidateDiagram(r) {
     ? targets.map((t) => (gaussian ? `${attribute(t)}: μ, σ` : attribute(t))).join("<br>")
     : "choose targets first";
   html +=
-    `<div class="net-arrow net-fixed" title="The output layer is linear: no activation"><span>linear</span></div>` +
     (sizes.length < 10
       ? `<div class="net-cell"><button type="button" class="net-pill net-add node-insert" data-row="${r}" data-pos="${sizes.length}" title="Add a hidden layer">+</button><span class="net-caption"></span></div>`
       : "") +
+    `<div class="net-arrow net-fixed" title="The output layer is linear: no activation"><span>linear</span></div>` +
     `<div class="net-cell"><div class="net-pill net-io net-out" title="${
       gaussian
         ? "Gaussian output: a mean (μ) and a width (σ) per target; σ is kept positive by softplus plus the minimum sigma"
