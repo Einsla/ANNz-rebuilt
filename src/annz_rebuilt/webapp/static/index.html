@@ -152,11 +152,10 @@
 
     <!-- Optimise --------------------------------------------------------->
     <section id="step-optimise" data-title="Optimise the activations" data-optional="true"
-             data-todo="Tick the activations and learning rates to try and click Run optimisation, or skip this step.">
+             data-todo="Tick the activations to try and click Run optimisation, or skip this step.">
       <p class="hint">The layer sizes stay fixed. Every combination you tick is trained briefly, and the one with the lowest validation loss wins
         (NLL <span class="term" tabindex="0" data-tip="Negative log-likelihood: the Gaussian network's loss. It rewards a correct mean and an honest width. Lower is better, and it can be negative.">?</span> for Gaussian, MSE <span class="term" tabindex="0" data-tip="Mean squared error: the point network's loss.">?</span> for point). The winner's activations are copied into the network.</p>
       <div id="search-layers"></div>
-      <div><h3>Learning rates</h3><div id="search-rates" class="checklist inline"></div></div>
       <p id="search-count" class="muted"></p>
       <button id="optimise">Run optimisation</button>
       <details class="advanced"><summary>Advanced settings</summary>
@@ -164,6 +163,8 @@
           <label>Max epochs per candidate <input type="number" id="search-epochs" value="80" min="1"></label>
           <label>Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
         </div>
+        <label><input type="checkbox" id="search-try-rates"> Also try different learning rates (off = every candidate uses the Train step's starting learning rate)</label>
+        <div id="search-rates-box" hidden><h3>Learning rates to try</h3><div id="search-rates" class="checklist inline"></div></div>
         <label><input type="checkbox" id="lr-in-search"> Also use the learning-rate scheduler in the search (Train step settings; off = constant learning rate)</label>
       </details>
       <div id="optimisation" class="table-wrap"></div>
@@ -177,8 +178,6 @@
           <input type="number" id="members" min="1" max="20"></label>
         <label>Max epochs <span class="term" tabindex="0" data-tip="An epoch is one pass over all the training rows. This is the upper limit: early stopping usually ends training sooner and keeps the best epoch.">?</span>
           <input type="number" id="epochs" min="1" max="20000"></label>
-        <label>Learning rate <span class="term" tabindex="0" data-tip="How big each update step is. 0.001 is a safe default for Adam.">?</span>
-          <input type="number" id="learning-rate" step="0.0001" min="0.000001"></label>
         <button id="train" class="primary">Train</button>
       </div>
       <p class="hint" id="members-help"></p>
@@ -186,6 +185,8 @@
         <div class="row">
           <label>Early-stopping patience (0 = off) <span class="term" tabindex="0" data-tip="Training stops when the validation loss has not improved for this many epochs, and the best epoch is kept. Needs a validation split.">?</span>
             <input type="number" id="early-stopping" min="0" max="1000"></label>
+          <label>Starting learning rate <span class="term" tabindex="0" data-tip="How big each update step is at the start. 0.001 is a safe default for Adam, and the scheduler below lowers it when training stalls.">?</span>
+            <input type="number" id="learning-rate" step="0.0001" min="0.000001"></label>
           <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
         </div>
         <div class="gaussian-only">
@@ -205,7 +206,7 @@
           <label>Patience (epochs) <input type="number" id="lr-patience" min="1" max="1000" step="1"></label>
           <label>Minimum learning rate <input type="number" id="lr-min" min="0" step="0.000001"></label>
         </div>
-        <p class="hint">Off by default (constant learning rate). When on, the learning rate is multiplied by the factor after the validation loss has not improved for the patience number of epochs, but never goes below the minimum. Keep its patience smaller than the early-stopping patience.</p>
+        <p class="hint">On by default. The learning rate is multiplied by the factor after the validation loss has not improved for the patience number of epochs, but never goes below the minimum. Keep its patience smaller than the early-stopping patience.</p>
       </details>
       <ul id="training-notes" class="warnings"></ul>
       <div id="training-results">

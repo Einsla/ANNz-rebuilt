@@ -24,6 +24,21 @@ The release checklist is in
   unless you pick fixed activations. Projects and models that already have
   activations keep them. The API is unchanged: `/api/network` without
   `auto_activations` still means no Auto layers.
+- The learning-rate scheduler (reduce on plateau: factor 0.5, patience 10,
+  minimum 0.000001) is now **on by default** in the web page. Workspaces
+  saved by older versions are switched on once when they are opened; untick
+  it in Train > Advanced settings for a constant learning rate.
+- The Train step's **starting learning rate** (0.001) moved into Advanced
+  settings.
+- The Optimise step searches **activations only** by default: every
+  candidate uses the Train step's starting learning rate. Comparing learning
+  rates is still available as **Also try different learning rates** under
+  the step's Advanced settings.
+
+### Fixed
+- After a search that tried several learning rates, the Train step's
+  learning rate box now shows the winner straight away (before, it kept
+  showing 0.001 until the page was reloaded).
 
 ## [5.4.0] - 2026-12-08
 

@@ -292,7 +292,7 @@ def test_lr_scheduler_settings_training_and_saving(client):
     _prepare(client)
     state = client.get("/api/state").json()["state"]
     assert state["lr_scheduler"] == {
-        "enabled": False,
+        "enabled": True,
         "factor": 0.5,
         "patience": 10,
         "min_lr": 1e-6,
@@ -348,6 +348,29 @@ def test_lr_scheduler_settings_training_and_saving(client):
     state = client.get("/api/state").json()["state"]
     assert state["lr_scheduler"]["enabled"] is True
     assert state["training_config"]["lr_scheduler"]["factor"] == 0.2
+
+
+def test_older_workspaces_get_the_scheduler_switched_on(tmp_path):
+    import json
+
+    from annz_rebuilt.webapp.workspace import Workspace
+
+    folder = tmp_path / "old"
+    folder.mkdir()
+    # A workspace saved before 5.5.0: no state_version, scheduler off.
+    (folder / "state.json").write_text(
+        json.dumps({"lr_scheduler": {"enabled": False, "patience": 7}}),
+        encoding="utf-8",
+    )
+    workspace = Workspace(folder)
+    assert workspace.state["lr_scheduler"]["enabled"] is True
+    assert workspace.state["lr_scheduler"]["patience"] == 7
+    assert workspace.state["state_version"] == 2
+
+    # Once saved by 5.5.0, switching it off is remembered.
+    workspace.state["lr_scheduler"]["enabled"] = False
+    workspace.save()
+    assert Workspace(folder).state["lr_scheduler"]["enabled"] is False
 
 
 def test_search_uses_scheduler_only_when_asked(client):

@@ -45,6 +45,8 @@ DEFAULT_STATE: dict[str, Any] = {
     # activation-search step picks that layer's activation (and is required).
     # None = no layer is Auto.
     "auto_activations": None,
+    # Version of the saved settings: 2 = scheduler on by default (5.5.0).
+    "state_version": 2,
     # "gaussian" (default) or "point" (baseline). With Gaussian output every
     # model is a modern committee (1 member = a single Gaussian network); with
     # point output, 1 member is a single network and more use the legacy
@@ -57,10 +59,11 @@ DEFAULT_STATE: dict[str, Any] = {
         "gradient_clip_norm": DEFAULT_GAUSSIAN_CLIP_NORM,
     },
     "comparison_warnings": [],
-    # Optional ReduceLROnPlateau scheduler: off by default. use_in_search
+    # ReduceLROnPlateau scheduler: on by default since 5.5.0 (workspaces
+    # saved by older versions are switched on when loaded). use_in_search
     # also applies it to the activation search (constant LR otherwise).
     "lr_scheduler": {
-        "enabled": False,
+        "enabled": True,
         **DEFAULT_LR_SCHEDULER,
         "use_in_search": False,
     },
@@ -113,6 +116,7 @@ class Workspace:
         if state_file.exists():
             try:
                 saved = json.loads(state_file.read_text(encoding="utf-8"))
+                old_version = int(saved.get("state_version", 1))
                 for key, value in saved.items():
                     if key not in DEFAULT_STATE:
                         continue  # settings from older versions are ignored
@@ -120,7 +124,11 @@ class Workspace:
                         self.state[key].update(value)  # keep new default keys
                     else:
                         self.state[key] = value
-            except (OSError, json.JSONDecodeError):
+                self.state["state_version"] = DEFAULT_STATE["state_version"]
+                if old_version < 2:
+                    # Before 5.5.0 the scheduler was off by default.
+                    self.state["lr_scheduler"]["enabled"] = True
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
                 pass  # A damaged state file just means starting fresh.
 
     # -- saving ------------------------------------------------------------

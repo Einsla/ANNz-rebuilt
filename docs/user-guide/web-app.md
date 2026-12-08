@@ -102,14 +102,19 @@ layer sizes or which layers are Auto clears an earlier search result.
 ### 5. Optimise the activations (optional, or required if a layer is Auto)
 
 Keeps your layer sizes fixed and tries every combination of the activations
-and learning rates you tick (at most 24 candidates). Each is trained briefly
+you tick (at most 24 candidates). Every candidate uses the Train step's
+starting learning rate; to compare learning rates as well, tick **Also try
+different learning rates** under Advanced settings. Each is trained briefly
 from fresh weights and ranked by validation loss. The winner's activations
 are copied into the network.
 
 ### 6. Train
 
-The basic view has **Members**, **Max epochs**, **Learning rate** and
-**Train**. Defaults: 5 members, 2000 epochs, 0.001.
+The basic view has **Members**, **Max epochs** and **Train**. Defaults: 5
+members, 2000 epochs. The starting learning rate (0.001) is under Advanced
+settings, because the learning-rate scheduler (on by default) lowers it when
+the validation loss stops improving. After a search that tried several
+learning rates, the box shows the winner.
 
 | Output | Members | What is trained |
 |---|---|---|
@@ -124,9 +129,9 @@ training says whether it stopped early and which epoch was kept. The chart
 shows training and validation loss per epoch, and the learning rate on a
 log axis when the scheduler is on.
 
-Under **Advanced settings**: early-stopping patience, training-input noise
-from the error columns, the Gaussian safeguards and the learning-rate
-scheduler. See the [settings reference](settings-reference.md).
+Under **Advanced settings**: early-stopping patience, the starting learning
+rate, training-input noise from the error columns, the Gaussian safeguards
+and the learning-rate scheduler. See the [settings reference](settings-reference.md).
 
 ### 7. Evaluate
 

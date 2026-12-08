@@ -10,6 +10,7 @@
 const $ = (id) => document.getElementById(id);
 let current = null; // the last state received from GET /api/state
 let filledForms = false; // fill form inputs from the saved state only once
+let lastSavedRate = null; // learning rate last seen in the saved training settings
 
 // ---------------------------------------------------------------------------
 // Talking to the server
@@ -757,7 +758,11 @@ function render() {
   const optimisation = current.tables.optimisation;
   drawTable("optimisation", optimisation, optimisation ? 0 : -1);
 
-  // Train
+  // Train: when the Optimise step (or a loaded project) brings a new learning
+  // rate, put it in the Train form.
+  const savedRate = (s.training_config || {}).learning_rate;
+  if (filledForms && savedRate && savedRate !== lastSavedRate) $("learning-rate").value = savedRate;
+  lastSavedRate = savedRate;
   updateMembersHelp();
   const notes = s.training_notes || [];
   $("training-notes").innerHTML = notes.map((n) => `<li>${n}</li>`).join("");
@@ -923,12 +928,20 @@ function updateMembersHelp() {
     output === "point" && members === 1 ? "Start / continue training" : "Train";
 }
 
+// Learning rates for the search: the Train step's starting rate, unless the
+// user asked to try several (Advanced settings in the Optimise step).
+function searchRates() {
+  if ($("search-try-rates").checked) return checkedValues("rate").map(Number);
+  const rate = Number($("learning-rate").value) || current.training_defaults.learning_rate;
+  return [rate];
+}
+
 function updateSearchCount() {
   if (!current) return;
   const layers = current.state.hidden_layers.length;
   let combos = 1;
   for (let i = 0; i < layers; i++) combos *= searchChoices(i).length;
-  const total = combos * checkedValues("rate").length;
+  const total = combos * searchRates().length;
   $("search-count").textContent =
     `${total} candidates planned` +
     (total > current.max_search_candidates ? ` - too many (maximum ${current.max_search_candidates}).` : ".");
@@ -1022,12 +1035,17 @@ $("save-network").onclick = () => {
 
 $("search-layers").onchange = updateSearchCount;
 $("search-rates").onchange = updateSearchCount;
+$("search-try-rates").onchange = () => {
+  $("search-rates-box").hidden = !$("search-try-rates").checked;
+  updateSearchCount();
+};
+$("learning-rate").onchange = updateSearchCount;
 $("optimise").onclick = () => {
   const layers = current.state.hidden_layers.length;
   act(() =>
     api("POST", "/api/optimise", {
       activation_choices: [...Array(layers).keys()].map((i) => searchChoices(i)),
-      learning_rates: checkedValues("rate").map(Number),
+      learning_rates: searchRates(),
       max_epochs: Number($("search-epochs").value),
       patience: Number($("search-patience").value),
     }),

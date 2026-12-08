@@ -31,9 +31,9 @@ The test set is whatever is left (default 15%).
 | Setting | Default | Notes |
 |---|---|---|
 | Activations to try (per layer) | (your choice) | every combination is tried |
-| Learning rates | 0.0003 and 0.001 | each combination is tried with each rate |
 | Max epochs per candidate *(Advanced)* | 80 | short on purpose: it only ranks candidates |
 | Early-stopping patience *(Advanced)* | 10 | |
+| Also try different learning rates *(Advanced)* | off | off = every candidate uses the Train step's starting learning rate; on = tick rates to try (0.0003 and 0.001 ticked), and each combination is tried with each rate |
 | Also use the scheduler in the search *(Advanced)* | off | off compares candidates at a constant learning rate |
 
 At most 24 candidates are allowed.
@@ -44,8 +44,8 @@ At most 24 candidates are allowed.
 |---|---|---|---|
 | Members | 5 | 1 to 20 | more members give a steadier `sigma_model` but take longer |
 | Max epochs | 2000 | 1 to 20,000 | only an upper limit when early stopping is on |
-| Learning rate | 0.001 | above 0, up to 1 | loss jumps about (lower it) or falls very slowly (raise it) |
 | Early-stopping patience *(Advanced)* | 30 | 0 to 1000; 0 = off | small data sets can use 50 to 100 |
+| Starting learning rate *(Advanced)* | 0.001 | above 0, up to 1 | loss jumps about (lower it) or falls very slowly (raise it); the scheduler lowers it during training |
 | Training-input noise *(Advanced)* | off | Gaussian only | your inputs have significant errors; see [uncertainty](uncertainty.md#optional-training-input-noise) |
 
 ### Gaussian training safeguards (Advanced)
@@ -58,11 +58,12 @@ At most 24 candidates are allowed.
 
 ### Learning-rate scheduler (Advanced)
 
-Off by default, so the learning rate stays constant.
+On by default (since 5.5.0), so the learning rate is lowered when training
+stalls. Untick it for a constant learning rate.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Reduce the learning rate… | off | turns on `ReduceLROnPlateau` |
+| Reduce the learning rate… | on | turns on `ReduceLROnPlateau` |
 | Factor | 0.5 | the rate is multiplied by this at each drop |
 | Patience (epochs) | 10 | epochs without improvement before a drop |
 | Minimum learning rate | 0.000001 | the rate never goes below this |
