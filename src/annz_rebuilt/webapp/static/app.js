@@ -969,39 +969,33 @@ function candidateDiagram(r) {
       .map((a) => `<option ${a === chosen ? "selected" : ""}>${a}</option>`)
       .join("");
     html +=
-      `<div class="net-arrow" title="Activation of hidden layer ${i + 1}">` +
+      `<div class="net-link"><div class="net-arrow" title="Activation of hidden layer ${i + 1}">` +
       `<select data-row="${r}" data-layer="${i}" aria-label="Candidate ${r + 1}, hidden layer ${i + 1} activation">${options}</select></div>` +
       `<div class="net-cell"><div class="net-pill" title="Hidden layer ${i + 1}: number of neurons">` +
       `<input type="number" class="node-size" data-row="${r}" data-layer="${i}" min="1" max="4096" value="${n}" aria-label="Candidate ${r + 1}, hidden layer ${i + 1} neurons">` +
       (sizes.length > 1
         ? `<button type="button" class="node-remove" data-row="${r}" data-layer="${i}" title="Remove this layer" aria-label="Remove hidden layer ${i + 1} from candidate ${r + 1}">×</button>`
         : "") +
-      `</div><span class="net-caption">hidden ${i + 1}</span></div>`;
+      `</div><span class="net-caption">hidden ${i + 1}</span></div></div>`;
   });
-  // Output symbols in maths notation (MathML, drawn by the browser itself):
-  // μ and σ per target for Gaussian output, ŷ per target for point output.
-  const sub = (sym, t) => `<msub>${sym}<mtext>${attribute(t)}</mtext></msub>`;
-  const yHat = '<mover accent="true"><mi>y</mi><mo>^</mo></mover>';
+  // Each target by name, followed by its output symbols in maths notation
+  // (MathML, drawn by the browser itself): μ, σ for Gaussian, ŷ for point.
+  const symbols = gaussian
+    ? '<math><mi>μ</mi><mo>,</mo><mspace width="0.3em"></mspace><mi>σ</mi></math>'
+    : '<math><mover accent="true"><mi>y</mi><mo>^</mo></mover></math>';
   const outputs = targets.length
-    ? targets
-        .map(
-          (t) =>
-            `<math display="block">${
-              gaussian ? `${sub("<mi>μ</mi>", t)}<mo>,</mo><mspace width="0.4em"></mspace>${sub("<mi>σ</mi>", t)}` : sub(yHat, t)
-            }</math>`,
-        )
-        .join("")
+    ? targets.map((t) => `<span class="net-target">${attribute(t)}: ${symbols}</span>`).join("")
     : "choose targets first";
   html +=
     (sizes.length < 10
       ? `<div class="net-cell"><button type="button" class="net-pill net-add node-insert" data-row="${r}" data-pos="${sizes.length}" title="Add a hidden layer" aria-label="Add a hidden layer to candidate ${r + 1}">+</button><span class="net-caption"></span></div>`
       : "") +
-    `<div class="net-arrow net-fixed" title="The output layer is linear: no activation"><span>linear</span></div>` +
+    `<div class="net-link"><div class="net-arrow net-fixed" title="The output layer is linear: no activation"><span>linear</span></div>` +
     `<div class="net-cell"><div class="net-pill net-io net-out" title="${
       gaussian
         ? "Gaussian output: a mean (μ) and a width (σ) per target; σ is kept positive by softplus plus the minimum sigma"
         : "Point output: one value per target"
-    }"><small>output (${gaussian ? "Gaussian" : "point"})</small><span>${outputs}</span></div><span class="net-caption net-fixed-tag">read only</span></div>`;
+    }"><small>output (${gaussian ? "Gaussian" : "point"})</small>${outputs}</div><span class="net-caption net-fixed-tag">read only</span></div></div>`;
   return html;
 }
 

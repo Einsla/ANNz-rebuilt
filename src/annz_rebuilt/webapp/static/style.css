@@ -174,8 +174,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .net-pill .node-size:focus { outline: 2px solid var(--accent); outline-offset: 2px; background: var(--paper); border-radius: 4px; }
 .net-fixed-tag { font-weight: 400; font-style: italic; font-size: 0.75rem; }
 .net-out { font-size: 0.82rem; min-width: 7.5rem; color: var(--ink); }
-.net-out math { font-size: 1.05rem; margin: 0.1rem 0 0; }
-.net-out:has(math + math) { height: auto; min-height: 3.6rem; }
+.net-target { display: block; white-space: nowrap; }
+.net-target math { font-size: 1.1em; }
+.net-out:has(.net-target + .net-target) { height: auto; min-height: 3.6rem; }
+/* An arrow and the box it points to wrap onto a new line together. */
+.net-link { flex: none; display: flex; align-items: flex-start; gap: 0.45rem; }
 .net-add {
   min-width: 2.6rem; width: 2.6rem; height: 2.6rem; margin-top: 0.5rem; padding: 0;
   border: 2px dashed var(--accent); background: var(--paper); color: var(--accent);

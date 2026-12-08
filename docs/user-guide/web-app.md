@@ -104,10 +104,9 @@ to right:
 - the grey arrow into the outputs is **linear** (no activation);
 - the dashed **+** box after the last hidden layer adds a hidden layer
   (copying the last one);
-- the **outputs** node (read only) follows the output choice and is written
-  in maths notation: μ and σ with the target as subscript for Gaussian (σ is
-  kept positive by softplus plus the minimum sigma), or ŷ with the target as
-  subscript for point.
+- the **outputs** node (read only) follows the output choice: each target
+  by name with μ, σ for Gaussian (σ is kept positive by softplus plus the
+  minimum sigma), or ŷ for point.
 
 The text box above each diagram holds the same layer sizes separated by
 commas (`10` is one layer of 10, `10,10` is two layers); typing there

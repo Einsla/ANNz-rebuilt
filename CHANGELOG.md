@@ -32,9 +32,11 @@ The release checklist is in
   editable; input and output are labelled "read only"; the × button is
   bigger (24 px) and sits above the arrow; every diagram control has a
   screen-reader label and a visible keyboard focus ring.
-- The output box writes its symbols in maths notation (MathML, drawn by the
-  browser with no download): μ<sub>target</sub>, σ<sub>target</sub> for
-  Gaussian output and ŷ<sub>target</sub> for point output.
+- The output box lists each target by name followed by its symbols in maths
+  notation (MathML, drawn by the browser with no download): μ, σ for
+  Gaussian output and ŷ for point output.
+- When a long network wraps onto a new line, each arrow moves with the box
+  it points to, so no arrow is left dangling at the end of a line.
 
 ## [5.7.1] - 2026-12-08
 
