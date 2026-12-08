@@ -10,12 +10,16 @@ point candidates by validation MSE.
 
 from __future__ import annotations
 
+import hashlib
+import json
+from datetime import datetime, timezone
 from itertools import product
 from pathlib import Path
 from typing import BinaryIO, Callable, Sequence
 
 import pandas as pd
 
+from . import __version__
 from .architecture import DEFAULT_SIGMA_FLOOR, NetworkStructure
 from .data_preparation import DataPreparation
 from .neural_network import train_model
@@ -162,5 +166,288 @@ def run_activation_search(
         "training": best["training"],
         "learning_rate": best["rate"],
         "best_validation_loss": best_score,
+        "config": config,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Comparing candidate networks, with saved results
+# ---------------------------------------------------------------------------
+#
+# A candidate is a list of hidden-layer sizes plus, for each layer, the
+# activations to try there (one name fixes the layer). Every combination is
+# trained once per learning rate. Each result is written as one JSON file in a
+# "candidates" folder. The file records everything the result depends on (the
+# "identity": catalogue fingerprint, split and scaling, inputs and targets,
+# output mode, safeguards and search settings); a later search with exactly the
+# same identity and candidate reuses the file instead of training again.
+
+CANDIDATE_RESULT_FORMAT = 1
+
+
+def plan_candidate_search(
+    candidates: Sequence[dict],
+    learning_rates: Sequence[float],
+) -> list[tuple[tuple[int, ...], tuple[str, ...], float]]:
+    """List every (hidden layers, activations, learning rate) to train.
+
+    Each candidate is {"hidden_layers": [10, 5], "activations": [["tanh"],
+    ["tanh", "relu"]]}: per layer, the activations to try. Duplicates are
+    dropped, keeping the first.
+    """
+    rates = [float(rate) for rate in learning_rates]
+    if not rates:
+        raise ValueError("Choose at least one learning rate.")
+    if not candidates:
+        raise ValueError("Add at least one candidate network.")
+    planned = []
+    for number, candidate in enumerate(candidates, start=1):
+        layers = tuple(int(n) for n in candidate.get("hidden_layers") or [])
+        options = candidate.get("activations") or []
+        if not layers:
+            raise ValueError(f"Candidate {number} has no hidden layers.")
+        if any(n < 1 for n in layers):
+            raise ValueError(
+                f"Candidate {number}: every layer needs 1 or more neurons."
+            )
+        if len(options) != len(layers) or not all(options):
+            raise ValueError(
+                f"Candidate {number}: choose at least one activation for every layer."
+            )
+        for combination in product(*options):
+            for rate in rates:
+                item = (layers, tuple(combination), rate)
+                if item not in planned:
+                    planned.append(item)
+    return planned
+
+
+def _canonical(value) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def candidate_result_key(
+    identity: dict, hidden_layers, hidden_activations, learning_rate: float
+) -> str:
+    """A fingerprint of one candidate under one identity (hex SHA-256)."""
+    payload = {
+        "identity": json.loads(_canonical(identity)),
+        "hidden_layers": [int(n) for n in hidden_layers],
+        "hidden_activations": list(hidden_activations),
+        "learning_rate": float(learning_rate),
+    }
+    return hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
+
+
+def candidate_result_filename(hidden_layers, hidden_activations, rate, key) -> str:
+    """A readable file name, e.g. 10-10_tanh-relu_lr0.001_3fa2c1d9e0.json."""
+    layers = "-".join(str(int(n)) for n in hidden_layers)
+    activations = "-".join(hidden_activations)
+    return f"{layers}_{activations}_lr{float(rate):g}_{key[:10]}.json"
+
+
+def load_candidate_result(folder: Path | None, key: str, identity: dict) -> dict | None:
+    """The saved result with this key, if its identity matches exactly."""
+    if folder is None or not Path(folder).is_dir():
+        return None
+    for path in Path(folder).glob(f"*_{key[:10]}.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (
+            data.get("format") == CANDIDATE_RESULT_FORMAT
+            and data.get("key") == key
+            and _canonical(data.get("identity")) == _canonical(identity)
+        ):
+            return data
+    return None
+
+
+def run_candidate_search(
+    source: str | Path | BinaryIO,
+    input_columns: Sequence[str],
+    target_columns: Sequence[str],
+    preparation: DataPreparation,
+    *,
+    candidates: Sequence[dict],
+    learning_rates: Sequence[float],
+    output_mode: str = "gaussian",
+    sigma_floor: float = DEFAULT_SIGMA_FLOOR,
+    max_epochs: int = 80,
+    patience: int | None = 10,
+    separator: str = ",",
+    device: str = "auto",
+    on_candidate: Callable[[int, int, tuple, tuple, float, bool], None] | None = None,
+    on_epoch: Callable[[dict], None] | None = None,
+    lr_scheduler: dict | None = None,
+    use_lr_scheduler: bool = False,
+    results_folder: str | Path | None = None,
+    identity: dict | None = None,
+    **training_options,
+) -> dict:
+    """Rank candidate networks by validation loss, reusing saved results.
+
+    results_folder: where one JSON file per trained candidate is written and
+    looked up (None = never save or reuse). identity: what the results depend
+    on; a saved file is reused only when its identity is identical (the
+    search settings below are always added to it).
+    Returned keys: results (DataFrame ranked by validation loss, with a
+    "result" column saying "saved" or "trained"), hidden_layers,
+    hidden_activations and learning_rate of the winner, best_validation_loss,
+    reused and trained (counts) and config (JSON-ready summary).
+    """
+    if preparation.validation_fraction <= 0:
+        raise ValueError("Comparing networks needs a validation split above 0%.")
+    planned = plan_candidate_search(candidates, learning_rates)
+    if len(planned) > MAX_SEARCH_CANDIDATES:
+        raise ValueError(
+            f"{len(planned)} networks planned; reduce the candidates, the "
+            f"activations to try or the learning rates to {MAX_SEARCH_CANDIDATES} "
+            "or fewer."
+        )
+    search_scheduler = dict(lr_scheduler or {}) if use_lr_scheduler else None
+    full_identity = {
+        "format": CANDIDATE_RESULT_FORMAT,
+        **json.loads(_canonical(identity or {})),
+        "input_columns": list(input_columns),
+        "target_columns": list(target_columns),
+        "output_mode": output_mode,
+        "sigma_floor": float(sigma_floor),
+        "max_epochs": int(max_epochs),
+        "patience": int(patience) if patience else None,
+        "lr_scheduler": json.loads(_canonical(search_scheduler)),
+        "training_options": json.loads(_canonical(training_options)),
+    }
+    folder = Path(results_folder) if results_folder is not None else None
+    rows = []
+    best = None
+    reused = trained = 0
+    for index, (layers, activations, rate) in enumerate(planned):
+        key = candidate_result_key(full_identity, layers, activations, rate)
+        saved = load_candidate_result(folder, key, full_identity)
+        if on_candidate:
+            on_candidate(
+                index, len(planned), layers, activations, rate, saved is not None
+            )
+        if saved is not None:
+            outcome = saved["result"]
+            reused += 1
+        else:
+            structure = NetworkStructure(
+                tuple(input_columns), tuple(target_columns), tuple(layers)
+            )
+            architecture = structure.with_activations(
+                activations, output_mode, sigma_floor=sigma_floor
+            )
+
+            def candidate_epoch(event, index=index):
+                if on_epoch:
+                    on_epoch(
+                        {**event, "candidate": index + 1, "candidates": len(planned)}
+                    )
+
+            result = train_model(
+                source,
+                architecture,
+                preparation,
+                epochs=int(max_epochs),
+                learning_rate=rate,
+                separator=separator,
+                device=device,
+                early_stopping_patience=int(patience) if patience else None,
+                on_epoch=candidate_epoch,
+                lr_scheduler=search_scheduler,
+                **training_options,
+            )
+            outcome = {
+                "validation_loss": result["best_validation_loss"],
+                "best_epoch": result["best_epoch"],
+                "epochs_run": result["completed_epoch"],
+                "stopped_early": result["stopped_early"],
+                "lr_scheduler": result["training_settings"]["lr_scheduler"],
+            }
+            trained += 1
+            if folder is not None and outcome["validation_loss"] is not None:
+                folder.mkdir(parents=True, exist_ok=True)
+                record = {
+                    "format": CANDIDATE_RESULT_FORMAT,
+                    "key": key,
+                    "hidden_layers": list(layers),
+                    "hidden_activations": list(activations),
+                    "learning_rate": rate,
+                    "result": outcome,
+                    "identity": full_identity,
+                    "saved_at": datetime.now(timezone.utc).isoformat(
+                        timespec="seconds"
+                    ),
+                    "annzplus_version": __version__,
+                }
+                name = candidate_result_filename(layers, activations, rate, key)
+                (folder / name).write_text(
+                    json.dumps(record, indent=2) + "\n", encoding="utf-8"
+                )
+        score = outcome["validation_loss"]
+        rows.append(
+            {
+                "hidden_layers": "-".join(str(n) for n in layers),
+                "activations": " / ".join(activations),
+                "learning_rate": rate,
+                "validation_loss": score,
+                "best_epoch": outcome["best_epoch"],
+                "epochs_run": outcome["epochs_run"],
+                "stopped_early": outcome["stopped_early"],
+                "result": "saved" if saved is not None else "trained",
+            }
+        )
+        if score is not None and (best is None or score < best["score"]):
+            best = {
+                "score": score,
+                "layers": list(layers),
+                "activations": list(activations),
+                "rate": rate,
+                "outcome": outcome,
+            }
+    if best is None:
+        raise ValueError(
+            "No candidate produced a validation score. Check the validation split."
+        )
+    probabilistic = output_mode == "gaussian"
+    config = {
+        "completed": True,
+        "mode": "candidate_comparison",
+        "candidates": [
+            {
+                "hidden_layers": [int(n) for n in c.get("hidden_layers") or []],
+                "activations": [list(o) for o in c.get("activations") or []],
+            }
+            for c in candidates
+        ],
+        "learning_rates": [float(r) for r in learning_rates],
+        "output_mode": output_mode,
+        "max_epochs": int(max_epochs),
+        "patience": int(patience) if patience is not None else None,
+        "selection_metric": "validation_gaussian_nll"
+        if probabilistic
+        else "validation_mean_squared_error",
+        "best_validation_loss": float(best["score"]),
+        "best_epoch": int(best["outcome"]["best_epoch"]),
+        "best_learning_rate": float(best["rate"]),
+        "best_hidden_layers": best["layers"],
+        "best_hidden_activations": best["activations"],
+        "lr_scheduler": best["outcome"].get("lr_scheduler"),
+        "reused_results": reused,
+        "trained_candidates": trained,
+    }
+    return {
+        "results": pd.DataFrame(rows).sort_values(
+            "validation_loss", na_position="last"
+        ),
+        "hidden_layers": best["layers"],
+        "hidden_activations": best["activations"],
+        "learning_rate": best["rate"],
+        "best_validation_loss": best["score"],
+        "reused": reused,
+        "trained": trained,
         "config": config,
     }

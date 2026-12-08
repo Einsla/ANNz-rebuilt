@@ -15,6 +15,8 @@ Folder layout (all files are optional until the step that creates them)::
     quality.csv         data-quality summary from the analysis step
     correlations.csv    exploratory correlation matrix
     predictions/        prediction CSV files written by the predict step
+    candidates/         one JSON result per compared candidate network, reused
+                        when the same comparison is run again (kept on reset)
 """
 
 from __future__ import annotations
@@ -45,6 +47,10 @@ DEFAULT_STATE: dict[str, Any] = {
     # activation-search step picks that layer's activation (and is required).
     # None = no layer is Auto.
     "auto_activations": None,
+    # The candidate networks typed in the Network step, as the page shows
+    # them: [{"hidden_layers": [10, 10], "activations": ["auto", "tanh"]}].
+    # None = one candidate built from the current network.
+    "network_candidates": None,
     # Version of the saved settings: 2 = scheduler on by default (5.5.0),
     # 3 = (5.6.0 only) a choice for sigma_input in sigma_total, since 5.6.1
     # decided automatically from the model, so the key is dropped on loading.
@@ -146,7 +152,9 @@ class Workspace:
         """Forget everything and start a new, empty analysis."""
         with self.lock:
             for item in self.folder.iterdir():
-                if item.name == "predictions":
+                # Saved candidate results are keyed by the catalogue's
+                # fingerprint, so they stay valid for a later analysis.
+                if item.name in ("predictions", "candidates"):
                     continue
                 if item.is_dir():
                     shutil.rmtree(item)
@@ -154,6 +162,14 @@ class Workspace:
                     item.unlink()
             self.state = json.loads(json.dumps(DEFAULT_STATE))
             self.save()
+
+    @property
+    def candidates_folder(self) -> Path:
+        return self.folder / "candidates"
+
+    def candidate_files(self) -> list[Path]:
+        folder = self.candidates_folder
+        return sorted(folder.glob("*.json")) if folder.is_dir() else []
 
     # -- catalogue -----------------------------------------------------------
 

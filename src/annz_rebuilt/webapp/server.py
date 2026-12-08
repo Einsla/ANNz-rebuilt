@@ -31,7 +31,6 @@ from .. import __version__
 from ..architecture import SUPPORTED_ACTIVATIONS, Architecture, NetworkStructure
 from ..baseline import compare_point_and_gaussian
 from ..committee import (
-    _pack_committee,
     evaluate_committee,
     evaluate_modern_committee,
     train_committee,
@@ -47,7 +46,11 @@ from ..neural_network import (
     train_model,
     write_predictions_csv,
 )
-from ..optimisation import MAX_SEARCH_CANDIDATES, run_activation_search
+from ..optimisation import (
+    MAX_SEARCH_CANDIDATES,
+    plan_candidate_search,
+    run_candidate_search,
+)
 from ..project import create_project_zip, open_project_zip
 from .jobs import JobRunner
 from .workspace import TABLE_FILES, Workspace, training_mode_from_config
@@ -118,6 +121,9 @@ class NetworkBody(BaseModel):
     # One flag per layer: True = let the activation search choose it (the
     # matching hidden_activations entry is then only a placeholder).
     auto_activations: Optional[List[bool]] = None
+    # The candidate rows as typed in the page (kept so the page can redraw
+    # them; never changes the model).
+    network_candidates: Optional[List[Dict[str, Any]]] = None
 
 
 class LrSchedulerBody(BaseModel):
@@ -140,8 +146,20 @@ class SettingsBody(BaseModel):
     lr_scheduler: Optional[LrSchedulerBody] = None
 
 
+class CandidateBody(BaseModel):
+    hidden_layers: List[int]
+    # Per hidden layer, the activations to try (one name fixes the layer).
+    activations: List[List[str]]
+
+
 class OptimiseBody(BaseModel):
-    activation_choices: List[List[str]]
+    # The candidate networks to compare (5.7.0).
+    candidates: Optional[List[CandidateBody]] = None
+    # Before 5.7.0: activations to try per layer of the current network.
+    # Still accepted, as one candidate.
+    activation_choices: Optional[List[List[str]]] = None
+    # The candidate rows as typed in the page, kept for redrawing them.
+    network_candidates: Optional[List[Dict[str, Any]]] = None
     learning_rates: List[float] = [0.0003, 0.001]
     max_epochs: int = Field(80, ge=1, le=1000)
     patience: Optional[int] = Field(10, ge=1, le=200)
@@ -283,6 +301,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "version": __version__,
                     "state": ws.state,
                     "sigma_input_in_total": sigma_input_in_total(),
+                    "saved_candidate_results": len(ws.candidate_files()),
                     "workspace": str(ws.folder),
                     "has_catalogue": path is not None,
                     "preview": preview,
@@ -509,6 +528,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.state["auto_activations"] = list(auto) if any(auto) else None
             elif layers != old[0]:
                 ws.state["auto_activations"] = None
+            if body.network_candidates is not None:
+                ws.state["network_candidates"] = body.network_candidates
             if activations is not None:
                 ws.state["hidden_activations"] = activations
             elif layers != old[0]:
@@ -576,7 +597,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             ws.save()
         return {"ok": True}
 
-    # -- step 5: activation search ---------------------------------------------------
+    # -- step 4 (continued): comparing candidate networks ----------------------------
 
     def training_options() -> dict:
         """Gaussian safeguards for train_model (point networks use none)."""
@@ -646,6 +667,15 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
         return on_epoch
 
+    def candidate_identity(preparation) -> dict:
+        """What saved candidate results depend on, besides the search settings
+        that run_candidate_search adds itself: the exact catalogue and the
+        split and scaling made from it."""
+        return {
+            "catalogue_sha256": ws.state["catalogue_sha256"],
+            "preparation": preparation.to_config_dict(),
+        }
+
     @app.post("/api/optimise")
     def optimise(body: OptimiseBody):
         require_idle()
@@ -653,34 +683,85 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         path = require_catalogue()
         preparation = require_preparation()
         structure = require_structure()
-        if len(body.activation_choices) != len(structure.hidden_layers):
-            fail("Choose activations for every hidden layer.")
+        if body.candidates:
+            candidates = [c.model_dump() for c in body.candidates]
+        elif body.activation_choices is not None:
+            if len(body.activation_choices) != len(structure.hidden_layers):
+                fail("Choose activations for every hidden layer.")
+            candidates = [
+                {
+                    "hidden_layers": list(structure.hidden_layers),
+                    "activations": body.activation_choices,
+                }
+            ]
+        else:
+            fail("Add at least one candidate network.")
+        for number, candidate in enumerate(candidates, start=1):
+            layers = candidate["hidden_layers"]
+            if not layers or len(layers) > 10 or any(n < 1 or n > 4096 for n in layers):
+                fail(
+                    f"Candidate {number}: use 1-10 hidden layers with 1-4096 neurons each."
+                )
+            if len(candidate["activations"]) != len(layers):
+                fail(f"Candidate {number}: choose activations for every hidden layer.")
+            names = [
+                a.strip().lower()
+                for options in candidate["activations"]
+                for a in options
+            ]
+            unknown = set(names).difference(SUPPORTED_ACTIVATIONS)
+            if unknown:
+                fail("Unsupported activations: " + ", ".join(sorted(unknown)))
+            candidate["activations"] = [
+                [a.strip().lower() for a in options]
+                for options in candidate["activations"]
+            ]
+        try:
+            plan_size = len(plan_candidate_search(candidates, body.learning_rates))
+        except ValueError as exc:
+            fail(str(exc))
+        if plan_size > MAX_SEARCH_CANDIDATES:
+            fail(
+                f"{plan_size} networks planned; the maximum is {MAX_SEARCH_CANDIDATES}."
+            )
         output_mode = ws.state["output_mode"]
         sigma_floor = ws.state["safeguards"]["sigma_floor"]
         search_scheduler = scheduler_settings(body.learning_rates, for_search=True)
+        identity = candidate_identity(preparation)
+        if body.network_candidates is not None:
+            with ws.lock:
+                ws.state["network_candidates"] = body.network_candidates
+                ws.save()
 
         def work(runner):
-            def on_candidate(index, total, activations, rate):
+            def describe(layers, activations):
+                return (
+                    "-".join(str(n) for n in layers) + f" ({' / '.join(activations)})"
+                )
+
+            def on_candidate(index, total, layers, activations, rate, from_saved):
                 runner.report(
-                    f"Candidate {index + 1}/{total}: [{' / '.join(activations)}], "
-                    f"learning rate {rate:g}",
+                    f"Network {index + 1}/{total}: {describe(layers, activations)}, "
+                    f"learning rate {rate:g}"
+                    + (" - using the saved result" if from_saved else " - training"),
                     index / total,
                 )
 
             def on_epoch(event):
                 loss = event["validation_loss"]
                 runner.report(
-                    f"Candidate {event['candidate']}/{event['candidates']} - "
+                    f"Network {event['candidate']}/{event['candidates']} - "
                     f"epoch {event['epoch']}"
                     + (f" - validation loss {loss:.6g}" if loss is not None else "")
                     + learning_rate_text(event, separator=" - ")
                 )
 
-            search = run_activation_search(
+            search = run_candidate_search(
                 path,
-                structure,
+                structure.input_columns,
+                structure.target_columns,
                 preparation,
-                activation_choices=body.activation_choices,
+                candidates=candidates,
                 learning_rates=body.learning_rates,
                 output_mode=output_mode,
                 sigma_floor=sigma_floor,
@@ -692,12 +773,17 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 on_epoch=on_epoch,
                 lr_scheduler=search_scheduler,
                 use_lr_scheduler=search_scheduler is not None,
+                results_folder=ws.candidates_folder,
+                identity=identity,
                 **training_options(),
             )
-            winner = search["architecture"]
-            training = search["training"]
             with ws.lock:
-                ws.state["hidden_activations"] = list(winner.hidden_activations)
+                # The winner becomes the network; Train then trains it fully.
+                # No search network is kept as the model (a saved result has
+                # no weights), so the model is cleared.
+                ws.state["hidden_layers"] = list(search["hidden_layers"])
+                ws.state["hidden_activations"] = list(search["hidden_activations"])
+                ws.state["auto_activations"] = None
                 ws.clear_model()
                 ws.write_table("optimisation", search["results"])
                 ws.state["training_config"] = {
@@ -706,34 +792,14 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "optimisation": search["config"],
                     "lr_scheduler": search["config"]["lr_scheduler"],
                 }
-                ws.state["training_notes"] = list(training.get("training_notes", []))
-                # Keep the winning network so it can be used straight away.
-                ws.write_table("history", training["history"])
-                if winner.is_probabilistic:
-                    # Gaussian models are modern committees; this one has
-                    # a single member.
-                    ws.checkpoint = _pack_committee(
-                        [training["checkpoint_bytes"]],
-                        {
-                            "committee_size": 1,
-                            "committee_type": "modern",
-                            "output_mode": "gaussian",
-                            "input_noise_columns": {},
-                        },
-                    )
-                    ws.state["training_config"].update(
-                        committee_size=1,
-                        committee_enabled=True,
-                        committee_type="modern",
-                        output_mode="gaussian",
-                    )
-                else:
-                    ws.checkpoint = training["checkpoint_bytes"]
-                    ws.state["training_config"]["output_mode"] = "point"
                 ws.save()
             return {
                 "best_validation_loss": search["best_validation_loss"],
-                "activations": list(winner.hidden_activations),
+                "hidden_layers": list(search["hidden_layers"]),
+                "activations": list(search["hidden_activations"]),
+                "learning_rate": search["learning_rate"],
+                "reused": search["reused"],
+                "trained": search["trained"],
             }
 
         return jobs.start("optimise", work)
@@ -1044,6 +1110,20 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             },
         )
 
+    def matching_candidate_files() -> dict[str, bytes] | None:
+        """Saved candidate results made from this catalogue (others are kept
+        on disk but left out of the project)."""
+        sha = ws.state["catalogue_sha256"]
+        found = {}
+        for item in ws.candidate_files():
+            try:
+                data = json.loads(item.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if sha and (data.get("identity") or {}).get("catalogue_sha256") == sha:
+                found[item.name] = item.read_bytes()
+        return found or None
+
     @app.get("/api/download/project")
     def download_project(include_data: bool = True, settings_only: bool = False):
         # settings_only is kept for scripts; the page no longer offers it
@@ -1072,6 +1152,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 saved_training_config() if preparation else ws.state["training_config"]
             ),
             optimisation_results=ws.read_table("optimisation"),
+            candidate_results=None if settings_only else matching_candidate_files(),
         )
         filename = (
             "annzplus_settings.zip" if settings_only else "galaxy_analysis_project.zip"
@@ -1143,6 +1224,13 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             ws.write_table("optimisation", project.optimisation_results)
             ws.write_table("quality", project.quality_summary)
             ws.write_table("correlations", project.sample_correlations)
+            # Saved candidate results join the candidates folder; files
+            # already there are kept as they are.
+            for name, content in (project.candidate_results or {}).items():
+                target = ws.candidates_folder / name
+                if not target.exists():
+                    ws.candidates_folder.mkdir(exist_ok=True)
+                    target.write_bytes(content)
             ws.save()
         message = "Project opened."
         if project.data_source_bytes is None:

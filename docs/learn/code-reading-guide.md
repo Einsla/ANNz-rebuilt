@@ -18,7 +18,7 @@ annz_rebuilt library
   data_analysis.py     check the catalogue
   data_preparation.py  split and scale
   architecture.py      describe the network
-  optimisation.py      activation search
+  optimisation.py      candidate comparison
   neural_network.py    train / evaluate / predict one network
   committee.py         committees and uncertainties
   baseline.py          Gaussian-vs-point health check

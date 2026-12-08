@@ -16,6 +16,35 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.7.0] - 2026-12-08
+
+### Changed
+- **Describe the network** and **Optimise the activations** are now one
+  step. Type each candidate's hidden layers (for example `10` or `10,10`) and
+  pick an activation per layer, or **Auto**. **+ Add candidate** adds another
+  layout (starting one layer deeper). With one candidate and no Auto layer,
+  **Use this network** takes it as it is; otherwise **Compare candidates**
+  trains every candidate (and every activation an Auto layer tries) briefly,
+  ranks them by validation loss and makes the winner the network. Layer sizes
+  and depths can now be compared, not only activations. The test split is
+  still never used.
+- The comparison no longer keeps its short-trained winner as the model: the
+  winner is trained in the Train step with the full settings.
+- `/api/optimise` takes `candidates`; the older `activation_choices` is still
+  read, as one candidate of the current layout.
+
+### Added
+- **Saved candidate results.** Each compared network's result is written as
+  one JSON file in the workspace's new `candidates` folder (for example
+  `10-10_tanh-relu_lr0.001_3fa2c1d9e0.json`). A later comparison reuses a file
+  instead of training again when the network, learning rate, catalogue
+  fingerprint, split and scaling, inputs and targets, output, safeguards and
+  comparison settings all match exactly. The results table has a **result**
+  column (`saved` or `trained`). The folder is kept by **Train a new model**.
+- The full project ZIP carries the saved results made from its catalogue in a
+  `candidates/` folder, and opening the project adds them to the workspace
+  (existing files are kept). Project format stays 8; older ZIPs still open.
+
 ## [5.6.2] - 2026-12-08
 
 ### Removed

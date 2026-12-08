@@ -6,9 +6,10 @@ Python app. Details of each difference are in
 
 | In legacy ANNzPlus you… | In ANNzPlus Python you… |
 |---|---|
-| pick the source folder of one activation function (`Tanh/`, `ReLU/`, …) and compile it | leave each hidden layer on **Auto** in **Describe the network** and let the **Optimise** step pick the activation, or choose one yourself; no compiling |
+| pick the source folder of one activation function (`Tanh/`, `ReLU/`, …) and compile it | leave each hidden layer on **Auto** in **Describe the network** and click **Compare candidates** to let the app pick the activation, or choose one yourself; no compiling |
 | tune the training by hand | rely on Adam with the learning-rate scheduler (on by default) and early stopping; the starting learning rate is under Train > Advanced |
-| write the network layout (inputs, hidden layers, outputs) in a parameter file | set the hidden layers in **Describe the network**; inputs and outputs follow from the columns you ticked |
+| write the network layout (inputs, hidden layers, outputs) in a parameter file | type the hidden layers in **Describe the network** (e.g. `10,10`); inputs and outputs follow from the columns you ticked |
+| build and train several layouts (e.g. 5:10:5 and 5:10:10:5) and compare them by hand | add each layout as a candidate in **Describe the network** and click **Compare candidates**; results are saved and reused next time |
 | prepare separate training and validation files | upload one catalogue; **Split the data** makes training, validation and test sets |
 | put each input's measurement error right after the inputs in every record | keep errors in their own named columns and map them in **Data and variables** |
 | train each committee member separately, with different seeds | set **Members** in **Train**; members get different seeds automatically |
@@ -24,7 +25,7 @@ legacy-style committee with the legacy committee and error-propagation rules.
 It still uses Adam (with the scheduler and early stopping), training-only
 scaling and the automatic split, so results will not be identical to C++. Fix
 the activations in **Describe the network** if you want the same function as
-your C++ build instead of an Optimise search.
+your C++ build instead of a candidate comparison.
 
 ## Converting an old input file
 

@@ -22,21 +22,21 @@ The test set is whatever is left (default 15%).
 | Setting | Default | Change it when |
 |---|---|---|
 | Output | Gaussian | you want the point baseline for comparison |
-| Hidden layers and neurons | (your choice) | 1 or 2 layers of 5 to 20 neurons suit a few inputs |
-| Activation per layer | Auto (Optimise step) | the legacy README recommends `tanh`, `leaky_relu` or `relu`; **Auto (Optimise step)** lets the search pick it and makes that step required |
+| Hidden layers (per candidate) | 10 | 1 or 2 layers of 5 to 20 neurons suit a few inputs; type sizes separated by commas, e.g. `10,10` |
+| Activation per layer | Auto | the legacy README recommends `tanh`, `leaky_relu` or `relu`; **Auto** lets the candidate comparison pick it |
+| Candidates | 1 | add more with **+ Add candidate** to compare layer sizes and depths |
+| Activations Auto tries *(Advanced)* | tanh, leaky_relu | every combination over the Auto layers is tried |
+| Max epochs per candidate *(Advanced)* | 80 | short on purpose: it only ranks candidates |
+| Early-stopping patience per candidate *(Advanced)* | 10 | |
+| Also try different learning rates *(Advanced)* | off | off = every candidate uses the Train step's starting learning rate; on = tick rates to try (0.0003 and 0.001 ticked), and each network is tried with each rate |
+| Also use the scheduler in the comparison *(Advanced)* | off | off compares candidates at a constant learning rate |
 | Minimum sigma *(Advanced)* | 0.001 (scaled) | the learned widths collapse to tiny values; changing it clears the trained model |
 
-## Optimise the activations
-
-| Setting | Default | Notes |
-|---|---|---|
-| Activations to try (per layer) | (your choice) | every combination is tried |
-| Max epochs per candidate *(Advanced)* | 80 | short on purpose: it only ranks candidates |
-| Early-stopping patience *(Advanced)* | 10 | |
-| Also try different learning rates *(Advanced)* | off | off = every candidate uses the Train step's starting learning rate; on = tick rates to try (0.0003 and 0.001 ticked), and each combination is tried with each rate |
-| Also use the scheduler in the search *(Advanced)* | off | off compares candidates at a constant learning rate |
-
-At most 24 candidates are allowed.
+One candidate with fixed activations is used as it is (**Use this network**).
+Otherwise **Compare candidates** trains each network briefly; at most 24
+networks (candidates × Auto combinations × learning rates) are allowed.
+Results are saved in the workspace's `candidates` folder and reused when the
+same comparison runs again with the same data and settings.
 
 ## Train
 

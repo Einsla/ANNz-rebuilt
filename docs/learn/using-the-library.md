@@ -81,7 +81,8 @@ print(summary)  # path, predicted_rows, skipped_rows
 | predict with one network | `write_predictions_csv` | `neural_network` |
 | legacy committee (point members) | `train_committee` with a point architecture, then `evaluate_committee`, `write_committee_predictions_csv` | `committee` |
 | predict in memory instead of to a file | `predict_modern_committee` | `committee` |
-| activation search | `run_activation_search` | `optimisation` |
+| compare candidate networks (with saved results) | `run_candidate_search` | `optimisation` |
+| activation search for one layout | `run_activation_search` | `optimisation` |
 | Gaussian-vs-point health check | `compare_point_and_gaussian` | `baseline` |
 | save / load a model file | `create_model_bundle`, `open_model_bundle` | `model_bundle` |
 | save / load a project ZIP | `create_project_zip`, `open_project_zip` | `project` |

@@ -147,7 +147,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .checklist { display: flex; flex-direction: column; gap: 0.2rem; max-height: 14rem; overflow: auto; }
 .checklist.inline { flex-direction: row; flex-wrap: wrap; gap: 1rem; max-height: none; }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
-.layer-row { display: flex; gap: 0.8rem; align-items: end; margin: 0.4rem 0; }
+.candidate-row { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: end; margin: 0.4rem 0; padding: 0.4rem 0; border-bottom: 1px solid #e3e6ea; }
+.candidate-acts { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.candidate-layers { width: 8rem; }
 
 .table-wrap { overflow: auto; max-height: 22rem; margin: 0.5rem 0; }
 .table-wrap.short { max-height: 12rem; }

@@ -41,15 +41,11 @@ explains why.
 ## 5. Describe the network
 
 Keep **Output: Gaussian** (each network predicts a value and its own error
-bar). Use one hidden layer of 10 neurons with `tanh`, then click
-**Use this network**.
+bar). Type `10` for one hidden layer of 10 neurons, pick `tanh`, then click
+**Use this network**. Later you can leave a layer on **Auto** or add more
+candidates to let the app compare networks for you.
 
-## 6. Optimise the activations (optional)
-
-Skip this step for now. Later you can use it to let the app try several
-activation functions and learning rates.
-
-## 7. Train
+## 6. Train
 
 Keep the defaults: **5 members**, **2000 max epochs**, **learning rate
 0.001**. Click **Train**. Early stopping (patience 30) usually ends each
@@ -60,7 +56,7 @@ Watch the training history chart. The training and validation loss should
 both fall and then flatten. When training ends, a message says which epoch
 was kept for each member.
 
-## 8. Evaluate
+## 7. Evaluate
 
 Choose the **test** split and click **Evaluate model**. For this sample you
 should see roughly:
@@ -73,14 +69,14 @@ should see roughly:
 
 If your numbers are far off, see [reading your results](../user-guide/reading-results.md).
 
-## 9. Predict
+## 8. Predict
 
 Upload `examples/sample_new_galaxies.csv` and click **Write prediction file**.
 Download the CSV from the list. Each row has `logsigma_prediction`, the four
 uncertainty columns and the 68% bounds. What they mean is in the
 [uncertainty guide](../user-guide/uncertainty.md).
 
-## 10. Save
+## 9. Save
 
 Click **Download trained model (.annzmodel)**. Next time, choose **Predict
 with a trained model** on the start screen and load this file to predict

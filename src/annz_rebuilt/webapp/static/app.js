@@ -73,7 +73,7 @@ function uploadForm(inputId) {
 const JOB_NAMES = {
   analyse: "Analysing",
   prepare: "Preparing splits",
-  optimise: "Optimising",
+  optimise: "Comparing candidates",
   train: "Training",
   evaluate: "Evaluating",
   predict: "Predicting",
@@ -114,7 +114,12 @@ function describeResult(job) {
       ` Device: ${r.device}.`
     );
   }
-  if (job.kind === "optimise") return ` Best activations: ${r.activations.join(" / ")}.`;
+  if (job.kind === "optimise") {
+    return (
+      ` Best network: ${r.hidden_layers.join("-")} (${r.activations.join(" / ")}), learning rate ${r.learning_rate}.` +
+      ` ${r.trained} trained, ${r.reused} reused from saved results. Train it in the next step.`
+    );
+  }
   if (job.kind === "predict") return ` ${r.predicted_rows} rows written, ${r.skipped_rows} skipped.`;
   if (job.kind === "analyse") return ` ${r.rows} rows scanned.`;
   if (job.kind === "prepare") return ` ${r.usable_rows} usable rows.`;
@@ -339,7 +344,7 @@ function drawLossChart(history) {
 // everything else comes from the server.
 
 const PATHS = {
-  train: ["data", "check", "split", "network", "optimise", "train", "evaluate", "predict", "save"],
+  train: ["data", "check", "split", "network", "train", "evaluate", "predict", "save"],
   predict: ["model", "predict"],
 };
 
@@ -363,7 +368,8 @@ function pathSteps() {
   return PATHS[currentPath()] || [];
 }
 
-// Layers whose activation is "Auto (Optimise step)" in the Network step.
+// Layers whose activation is "Auto" in the Network step and not yet chosen
+// by a candidate comparison.
 // Until activations are chosen, every layer counts as Auto (the default).
 function isAutoLayer(i) {
   if (!current) return false;
@@ -378,17 +384,11 @@ function anyAutoLayer() {
   return (current.state.auto_activations || []).some(Boolean);
 }
 
-// With any Auto layer, the Optimise step must run before training.
 function isOptional(step) {
-  if (step === "optimise") return !anyAutoLayer();
   return step === "check" || (step === "predict" && currentPath() === "train");
 }
 
 function todo(step) {
-  if (step === "optimise" && anyAutoLayer()) {
-    return "Tick the activations and learning rates to try and click Run optimisation. " +
-      "This step is required because at least one layer's activation is set to Auto.";
-  }
   return section(step).dataset.todo;
 }
 
@@ -413,9 +413,8 @@ function isDone(step) {
       return !!current.preparation;
     case "network":
       // The server always has a default network; it counts once confirmed.
-      return !!current.architecture && !!s.hidden_activations;
-    case "optimise":
-      return !!current.tables.optimisation;
+      // An Auto layer still waits for a candidate comparison.
+      return !!current.architecture && !!s.hidden_activations && !anyAutoLayer();
     case "train":
       return current.has_model;
     case "evaluate":
@@ -500,10 +499,13 @@ function summary(step) {
         p.rows_by_split.validation
       }, test ${p.rows_by_split.test}`;
     }
-    case "network":
-      return networkText();
-    case "optimise":
-      return `Search done; best activations: ${(s.hidden_activations || []).join(" / ")}`;
+    case "network": {
+      const config = tc.optimisation || {};
+      const compared = current.tables.optimisation ? current.tables.optimisation.rows.length : 0;
+      return networkText() + (config.mode === "candidate_comparison" && compared
+        ? `; best of ${compared} compared network${compared > 1 ? "s" : ""}`
+        : "");
+    }
     case "train": {
       const members = tc.committee_size || 1;
       return `${members} ${tc.output_mode === "point" ? "point" : "Gaussian"} network${
@@ -542,7 +544,7 @@ function networkText() {
       .map(
         (n, i) =>
           `${n} (${
-            isAutoLayer(i) && !current.tables.optimisation ? "Auto" : arch.hidden_activations[i]
+            isAutoLayer(i) ? "Auto" : arch.hidden_activations[i]
           })`,
       )
       .join(" → ")} → ${arch.target_columns.length} output(s)` +
@@ -794,9 +796,16 @@ function render() {
   if (prep) drawTable("scaling", prep.scaling);
 
   // Network
-  if (!$("layers").contains(document.activeElement) && document.activeElement !== $("layer-count")) {
-    $("layer-count").value = s.hidden_layers.length;
-    drawLayerInputs(s.hidden_layers, current.architecture ? current.architecture.hidden_activations : null, false);
+  if (!filledForms) candidatesDirty = false;
+  if (!candidatesDirty) {
+    candidateRows = rowsFromState();
+    drawCandidates();
+  }
+  if (!$("auto-choices").innerHTML) {
+    checklist("auto-choices", current.activations, ["tanh", "leaky_relu"], "auto-act");
+  }
+  if (!$("search-rates").innerHTML) {
+    checklist("search-rates", ["0.0001", "0.0003", "0.001", "0.003", "0.01"], ["0.0003", "0.001"], "rate");
   }
   $("network-diagram").textContent = networkText();
   document.querySelectorAll('input[name="output"]').forEach((r) => {
@@ -816,12 +825,17 @@ function render() {
   $("lr-min").value = lr.min_lr;
   $("lr-in-search").checked = lr.use_in_search;
 
-  // Optimise
-  drawSearchChoices(s.hidden_layers.length);
   const optimisation = current.tables.optimisation;
+  $("comparison-results").hidden = !optimisation;
   drawTable("optimisation", optimisation, optimisation ? 0 : -1);
+  const savedFiles = current.saved_candidate_results || 0;
+  $("candidate-cache-note").textContent =
+    "The top row won and is now the network above. Each result is also saved as one file in the " +
+    `candidates folder of the workspace (${savedFiles} file${savedFiles === 1 ? "" : "s"} now): ` +
+    '"saved" rows reused a result from an earlier comparison with the same data and settings, ' +
+    '"trained" rows were trained this time.';
 
-  // Train: when the Optimise step (or a loaded project) brings a new learning
+  // Train: when a candidate comparison (or a loaded project) brings a new learning
   // rate, put it in the Train form.
   const savedRate = (s.training_config || {}).learning_rate;
   if (filledForms && savedRate && savedRate !== lastSavedRate) $("learning-rate").value = savedRate;
@@ -889,7 +903,7 @@ function fillPreparationForm(config) {
 }
 
 // The Train form starts from the last training run, or the server's defaults.
-// After only an Optimise search, members and epochs use the defaults: the
+// After only a candidate comparison, members and epochs use the defaults: the
 // search's single short-trained network is not a Train setting (only Train
 // saves early_stopping_patience).
 function fillTrainingForm(config) {
@@ -905,76 +919,121 @@ function fillTrainingForm(config) {
       : config.early_stopping_patience;
 }
 
-// keepEdits=true keeps what the user typed (used while changing the layer count).
-function drawLayerInputs(layers, activations, keepEdits) {
-  const count = Math.max(1, Math.min(10, Number($("layer-count").value) || 1));
-  const box = $("layers");
-  const old = keepEdits
-    ? [...box.querySelectorAll(".layer-row")].map((row) => ({
-        size: row.querySelector("input").value,
-        act: row.querySelector("select").value,
-      }))
-    : [];
-  const found = !!current.tables.optimisation;
-  let html = "";
-  for (let i = 0; i < count; i++) {
-    const size = old[i] ? old[i].size : layers[i] || 10;
-    const saved = activations ? activations[i] : "tanh";
-    // Auto is the default, also for a layer added while editing.
-    const act = old[i] ? old[i].act : keepEdits || isAutoLayer(i) ? "auto" : saved;
-    // "Auto" lets the Optimise step pick this layer's activation.
-    const options =
-      `<option value="auto" ${act === "auto" ? "selected" : ""}>Auto (Optimise step)</option>` +
-      current.activations.map((a) => `<option ${a === act ? "selected" : ""}>${a}</option>`).join("");
-    const note =
-      act === "auto" && isAutoLayer(i) && found && saved ? `found by Optimise: ${saved}` : "";
-    html +=
-      `<div class="layer-row"><label>Layer ${i + 1} neurons <input type="number" min="1" max="4096" value="${size}"></label>` +
-      `<label>Activation <select>${options}</select></label>` +
-      `<span class="muted">${note}</span></div>`;
+// ---------------------------------------------------------------------------
+// Network step: one or more candidate networks
+// ---------------------------------------------------------------------------
+// Each candidate is its hidden-layer sizes ("10,10") plus, per layer, an
+// activation or "auto" (try the activations ticked under Advanced settings).
+// The rows live here while the user edits them; otherwise they are redrawn
+// from the server (state.network_candidates, or the current network).
+
+let candidateRows = [];
+let candidatesDirty = false;
+
+function rowsFromState() {
+  const s = current.state;
+  if (Array.isArray(s.network_candidates) && s.network_candidates.length) {
+    return s.network_candidates.map((c) => ({
+      layers: (c.hidden_layers || []).join(","),
+      acts: [...(c.activations || [])],
+    }));
   }
-  box.innerHTML = html;
+  const acts = s.hidden_layers.map((_, i) => (isAutoLayer(i) ? "auto" : s.hidden_activations[i]));
+  return [{ layers: s.hidden_layers.join(","), acts }];
 }
 
-// Which layers the search varies: the Auto layers, or every layer when none
-// is Auto. The other layers keep the activation chosen in the Network step.
-function searchedLayer(i) {
-  return !anyAutoLayer() || isAutoLayer(i);
+// "10, 10" -> [10, 10]; null when not 1-10 sizes of 1-4096 neurons.
+function parseLayers(text) {
+  const parts = String(text).split(/[\s,;:]+/).filter(Boolean);
+  if (!parts.length || parts.length > 10) return null;
+  const sizes = parts.map(Number);
+  return sizes.every((n) => Number.isInteger(n) && n >= 1 && n <= 4096) ? sizes : null;
 }
 
-function fixedActivation(i) {
-  const arch = current.architecture;
-  return arch ? arch.hidden_activations[i] : "tanh";
+function attribute(text) {
+  return String(text).replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]);
 }
 
-function searchChoices(i) {
-  return searchedLayer(i) ? checkedValues(`search-${i}`) : [fixedActivation(i)];
+function activationSelects(r) {
+  const row = candidateRows[r];
+  const sizes = parseLayers(row.layers);
+  if (!sizes) return '<span class="muted">Type 1-10 layer sizes, for example 10 or 10,10.</span>';
+  return sizes
+    .map((n, i) => {
+      const chosen = row.acts[i] || "auto";
+      const options =
+        `<option value="auto" ${chosen === "auto" ? "selected" : ""}>Auto</option>` +
+        current.activations.map((a) => `<option ${a === chosen ? "selected" : ""}>${a}</option>`).join("");
+      return `<label>Layer ${i + 1} (${n}) <select data-row="${r}" data-layer="${i}">${options}</select></label>`;
+    })
+    .join("");
 }
 
-function drawSearchChoices(layerCount) {
-  const box = $("search-layers");
-  const key = `${layerCount}:${JSON.stringify(current.state.auto_activations)}:${(
-    current.state.hidden_activations || []
-  ).join(",")}`;
-  if (box.dataset.layers === key) return; // keep the user's ticks
-  box.dataset.layers = key;
-  box.innerHTML = "";
-  for (let i = 0; i < layerCount; i++) {
-    const div = document.createElement("div");
-    if (searchedLayer(i)) {
-      div.innerHTML =
-        `<h3>Layer ${i + 1}: activations to try${isAutoLayer(i) ? " (Auto)" : ""}</h3>` +
-        `<div id="search-layer-${i}" class="checklist inline"></div>`;
-      box.appendChild(div);
-      checklist(`search-layer-${i}`, current.activations, ["tanh", "leaky_relu"], `search-${i}`);
-    } else {
-      div.innerHTML = `<h3>Layer ${i + 1}: ${fixedActivation(i)} <span class="muted">(fixed in the Network step)</span></h3>`;
-      box.appendChild(div);
+function drawCandidates() {
+  const several = candidateRows.length > 1;
+  $("candidates").innerHTML = candidateRows
+    .map(
+      (row, r) =>
+        `<div class="candidate-row">` +
+        `<label>${several ? `Candidate ${r + 1}: h` : "H"}idden layers ` +
+        `<input type="text" class="candidate-layers" data-row="${r}" value="${attribute(row.layers)}" placeholder="10,10"></label>` +
+        `<span class="candidate-acts" id="candidate-acts-${r}">${activationSelects(r)}</span>` +
+        (several ? `<button type="button" class="remove-candidate" data-row="${r}">Remove</button>` : "") +
+        `</div>`,
+    )
+    .join("");
+}
+
+function autoChoices() {
+  return checkedValues("auto-act");
+}
+
+// The candidates as /api/optimise takes them (Auto = the ticked
+// activations), or null while a row's layers are not valid.
+function candidatePlan() {
+  const plan = [];
+  for (const row of candidateRows) {
+    const sizes = parseLayers(row.layers);
+    if (!sizes) return null;
+    plan.push({
+      hidden_layers: sizes,
+      activations: sizes.map((_, i) => {
+        const chosen = row.acts[i] || "auto";
+        return chosen === "auto" ? autoChoices() : [chosen];
+      }),
+    });
+  }
+  return plan;
+}
+
+// The rows as typed (with "auto"), kept by the server for redrawing them.
+function typedCandidates() {
+  return candidateRows.map((row) => {
+    const sizes = parseLayers(row.layers) || [];
+    return { hidden_layers: sizes, activations: sizes.map((_, i) => row.acts[i] || "auto") };
+  });
+}
+
+// One candidate with every activation fixed needs no comparison.
+function needsComparison() {
+  if (candidateRows.length > 1) return true;
+  return typedCandidates().some((c) => c.activations.includes("auto"));
+}
+
+// How many networks the comparison trains or reuses (duplicates count once).
+function plannedCount(plan) {
+  const seen = new Set();
+  const rates = searchRates();
+  for (const candidate of plan) {
+    let combos = [[]];
+    for (const options of candidate.activations) {
+      combos = combos.flatMap((start) => options.map((a) => [...start, a]));
+    }
+    for (const combo of combos) {
+      for (const rate of rates) seen.add(JSON.stringify([candidate.hidden_layers, combo, rate]));
     }
   }
-  if (!$("search-rates").innerHTML) {
-    checklist("search-rates", ["0.0001", "0.0003", "0.001", "0.003", "0.01"], ["0.0003", "0.001"], "rate");
-  }
+  return seen.size;
 }
 
 function drawErrorColumns(s) {
@@ -1001,8 +1060,8 @@ function updateMembersHelp() {
     output === "point" && members === 1 ? "Start / continue training" : "Train";
 }
 
-// Learning rates for the search: the Train step's starting rate, unless the
-// user asked to try several (Advanced settings in the Optimise step).
+// Learning rates for the comparison: the Train step's starting rate, unless
+// the user asked to try several (Advanced settings in the Network step).
 function searchRates() {
   if ($("search-try-rates").checked) return checkedValues("rate").map(Number);
   const rate = Number($("learning-rate").value) || current.training_defaults.learning_rate;
@@ -1011,14 +1070,31 @@ function searchRates() {
 
 function updateSearchCount() {
   if (!current) return;
-  const layers = current.state.hidden_layers.length;
-  let combos = 1;
-  for (let i = 0; i < layers; i++) combos *= searchChoices(i).length;
-  const total = combos * searchRates().length;
-  $("search-count").textContent =
-    `${total} candidates planned` +
-    (total > current.max_search_candidates ? ` - too many (maximum ${current.max_search_candidates}).` : ".");
-  $("optimise").disabled = busy || total === 0 || total > current.max_search_candidates;
+  const plan = candidatePlan();
+  const compare = needsComparison();
+  const max = current.max_search_candidates;
+  $("save-network").textContent = compare ? "Compare candidates" : "Use this network";
+  let ok = !!plan;
+  let text = "";
+  if (!plan) {
+    text = "Fix the hidden layers above first.";
+  } else if (compare && !autoChoices().length && typedCandidates().some((c) => c.activations.includes("auto"))) {
+    ok = false;
+    text = "Tick at least one activation for Auto (Advanced settings).";
+  } else if (compare && !searchRates().length) {
+    ok = false;
+    text = "Tick at least one learning rate to try (Advanced settings).";
+  } else if (compare) {
+    const total = plannedCount(plan);
+    ok = total <= max;
+    text =
+      `${total} network${total === 1 ? "" : "s"} to compare` +
+      (total > max
+        ? ` - too many (maximum ${max}).`
+        : ". Results saved earlier for the same data and settings are reused instead of training again.");
+  }
+  $("search-count").textContent = text;
+  $("save-network").disabled = busy || !ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -1090,23 +1166,41 @@ $("prepare").onclick = () =>
     }),
   );
 
-$("layer-count").oninput = () => drawLayerInputs(current.state.hidden_layers, null, true);
-$("save-network").onclick = () => {
-  const rows = [...$("layers").querySelectorAll(".layer-row")];
-  const chosen = rows.map((r) => r.querySelector("select").value);
-  const previous = current.state.hidden_activations || [];
-  act(() =>
-    api("POST", "/api/network", {
-      hidden_layers: rows.map((r) => Number(r.querySelector("input").value)),
-      // An Auto layer keeps its current activation as a placeholder until
-      // the Optimise step picks one.
-      hidden_activations: chosen.map((a, i) => (a === "auto" ? previous[i] || "tanh" : a)),
-      auto_activations: chosen.map((a) => a === "auto"),
-    }),
-  );
+$("candidates").oninput = (event) => {
+  const box = event.target;
+  if (!box.classList.contains("candidate-layers")) return;
+  const r = Number(box.dataset.row);
+  candidateRows[r].layers = box.value;
+  candidatesDirty = true;
+  $(`candidate-acts-${r}`).innerHTML = activationSelects(r);
+  updateSearchCount();
 };
-
-$("search-layers").onchange = updateSearchCount;
+$("candidates").onchange = (event) => {
+  const select = event.target;
+  if (select.tagName !== "SELECT") return;
+  candidateRows[Number(select.dataset.row)].acts[Number(select.dataset.layer)] = select.value;
+  candidatesDirty = true;
+  updateSearchCount();
+};
+$("candidates").onclick = (event) => {
+  const button = event.target;
+  if (!button.classList.contains("remove-candidate")) return;
+  candidateRows.splice(Number(button.dataset.row), 1);
+  candidatesDirty = true;
+  drawCandidates();
+  updateSearchCount();
+};
+// A new candidate starts one layer deeper than the last one, all on Auto.
+$("add-candidate").onclick = () => {
+  const last = candidateRows[candidateRows.length - 1];
+  const sizes = parseLayers(last.layers) || [10];
+  const deeper = sizes.length < 10 ? [...sizes, sizes[sizes.length - 1]] : sizes;
+  candidateRows.push({ layers: deeper.join(","), acts: deeper.map(() => "auto") });
+  candidatesDirty = true;
+  drawCandidates();
+  updateSearchCount();
+};
+$("auto-choices").onchange = updateSearchCount;
 $("search-rates").onchange = updateSearchCount;
 $("evaluation-details").onchange = () => render();
 $("search-try-rates").onchange = () => {
@@ -1114,16 +1208,34 @@ $("search-try-rates").onchange = () => {
   updateSearchCount();
 };
 $("learning-rate").onchange = updateSearchCount;
-$("optimise").onclick = () => {
-  const layers = current.state.hidden_layers.length;
-  act(() =>
-    api("POST", "/api/optimise", {
-      activation_choices: [...Array(layers).keys()].map((i) => searchChoices(i)),
+$("save-network").onclick = () => {
+  const plan = candidatePlan();
+  if (!plan) return;
+  const typed = typedCandidates();
+  if (!needsComparison()) {
+    act(async () => {
+      const result = await api("POST", "/api/network", {
+        hidden_layers: plan[0].hidden_layers,
+        hidden_activations: plan[0].activations.map((options) => options[0]),
+        auto_activations: plan[0].hidden_layers.map(() => false),
+        network_candidates: typed,
+      });
+      candidatesDirty = false;
+      return result;
+    });
+    return;
+  }
+  act(async () => {
+    const result = await api("POST", "/api/optimise", {
+      candidates: plan,
+      network_candidates: typed,
       learning_rates: searchRates(),
       max_epochs: Number($("search-epochs").value),
       patience: Number($("search-patience").value),
-    }),
-  );
+    });
+    candidatesDirty = false;
+    return result;
+  });
 };
 
 // Error columns are saved as soon as a choice changes.

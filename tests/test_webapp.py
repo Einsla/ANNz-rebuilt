@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import time
+import zipfile
 
 import numpy as np
 import pandas as pd
@@ -94,7 +96,6 @@ def test_page_and_empty_state_are_served(client):
         "check",
         "split",
         "network",
-        "optimise",
         "train",
         "evaluate",
         "predict",
@@ -242,8 +243,10 @@ def test_optimisation_and_legacy_committee(client):
     assert job["result"]["activations"][0] in {"tanh", "relu"}
     state = client.get("/api/state").json()
     assert len(state["tables"]["optimisation"]["rows"]) == 2
-    # The Gaussian winner is kept as a one-member modern committee.
-    assert state["has_model"] and state["trained_mode"] == "modern"
+    # The comparison picks the network; Train then trains it fully.
+    assert not state["has_model"]
+    _run(client, "/api/train", {"epochs": 2, "members": 1})
+    assert client.get("/api/state").json()["trained_mode"] == "modern"
     _run(client, "/api/evaluate", {"split": "test"})
     assert (
         "coverage_68"
@@ -509,22 +512,113 @@ def test_auto_activation_layers_and_stale_search_results(client):
     state = client.get("/api/state").json()
     assert state["tables"]["optimisation"] is not None
     assert state["state"]["hidden_activations"][1] == "relu"
-    assert state["state"]["auto_activations"] == [True, False]
+    # The comparison resolved the Auto layer.
+    assert state["state"]["auto_activations"] is None
 
-    # Same layers and Auto flags: the search result still applies.
+    # Same network: the comparison result still applies.
     same = {
         "hidden_layers": [6, 3],
         "hidden_activations": state["state"]["hidden_activations"],
-        "auto_activations": [True, False],
     }
     _run(client, "/api/network", same)
     assert client.get("/api/state").json()["tables"]["optimisation"] is not None
-    # Different Auto layers: the old search no longer applies.
-    _run(client, "/api/network", {**same, "auto_activations": [False, False]})
+    # Marking a layer Auto again: the old result no longer applies.
+    _run(client, "/api/network", {**same, "auto_activations": [True, False]})
     state = client.get("/api/state").json()
     assert state["tables"]["optimisation"] is None
-    assert state["state"]["auto_activations"] is None
+    assert state["state"]["auto_activations"] == [True, False]
     # New layer sizes also clear Auto flags and activations.
     _run(client, "/api/network", {"hidden_layers": [4]})
     state = client.get("/api/state").json()["state"]
     assert state["hidden_activations"] is None and state["auto_activations"] is None
+
+
+def test_candidate_comparison_saves_and_reuses_results(client, tmp_path):
+    _prepare(client)
+    candidates = [
+        {"hidden_layers": [4], "activations": [["tanh", "relu"]]},
+        {"hidden_layers": [4, 3], "activations": [["tanh"], ["tanh"]]},
+    ]
+    rows = [
+        {"hidden_layers": [4], "activations": ["auto"]},
+        {"hidden_layers": [4, 3], "activations": ["tanh", "tanh"]},
+    ]
+    search = {
+        "candidates": candidates,
+        "network_candidates": rows,
+        "learning_rates": [0.01],
+        "max_epochs": 2,
+        "patience": 2,
+    }
+    job = _run(client, "/api/optimise", search)
+    assert job["result"]["trained"] == 3 and job["result"]["reused"] == 0
+    state = client.get("/api/state").json()
+    assert state["saved_candidate_results"] == 3
+    assert state["state"]["network_candidates"] == rows
+    table = state["tables"]["optimisation"]
+    result = table["columns"].index("result")
+    assert {row[result] for row in table["rows"]} == {"trained"}
+    # The winner becomes the network, with no model until Train.
+    winner = job["result"]
+    assert state["state"]["hidden_layers"] == winner["hidden_layers"]
+    assert not state["has_model"]
+    folder = tmp_path / "workspace" / "candidates"
+    files = sorted(p.name for p in folder.glob("*.json"))
+    assert len(files) == 3 and any(
+        name.startswith("4-3_tanh-tanh_lr0.01_") for name in files
+    )
+    record = json.loads((folder / files[0]).read_text())
+    assert record["identity"]["catalogue_sha256"] == state["state"]["catalogue_sha256"]
+
+    # Same comparison plus one new candidate: only the new one is trained.
+    more = {
+        **search,
+        "candidates": candidates + [{"hidden_layers": [2], "activations": [["tanh"]]}],
+    }
+    job = _run(client, "/api/optimise", more)
+    assert job["result"]["trained"] == 1 and job["result"]["reused"] == 3
+    assert any("using the saved result" in line for line in job["log"])
+    table = client.get("/api/state").json()["tables"]["optimisation"]
+    assert sorted(row[result] for row in table["rows"]) == [
+        "saved",
+        "saved",
+        "saved",
+        "trained",
+    ]
+
+    # Other search settings: nothing is reused.
+    job = _run(client, "/api/optimise", {**search, "max_epochs": 3})
+    assert job["result"]["reused"] == 0
+
+    # The project ZIP carries the saved results; opening it restores them,
+    # and a reset keeps the folder.
+    blob = client.get("/api/download/project").content
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        saved = [n for n in archive.namelist() if n.startswith("candidates/")]
+    assert len(saved) == 7
+    for item in folder.glob("*.json"):
+        item.unlink()
+    _run(
+        client, "/api/open/project", files={"file": ("p.zip", blob, "application/zip")}
+    )
+    assert len(list(folder.glob("*.json"))) == 7
+    _run(client, "/api/reset")
+    assert len(list(folder.glob("*.json"))) == 7
+
+
+def test_candidate_comparison_rejects_bad_candidates(client):
+    _prepare(client)
+    base = {"learning_rates": [0.01], "max_epochs": 1, "patience": 1}
+    bad = [
+        [{"hidden_layers": [4], "activations": [["nope"]]}],
+        [{"hidden_layers": [4, 2], "activations": [["tanh"]]}],
+        [{"hidden_layers": [0], "activations": [["tanh"]]}],
+        [{"hidden_layers": [4], "activations": [[]]}],
+    ]
+    for candidates in bad:
+        response = client.post("/api/optimise", json={**base, "candidates": candidates})
+        assert response.status_code == 400, candidates
+    many = [{"hidden_layers": [n], "activations": [["tanh"]]} for n in range(1, 26)]
+    response = client.post("/api/optimise", json={**base, "candidates": many})
+    assert response.status_code == 400
+    assert "maximum" in response.json()["detail"]

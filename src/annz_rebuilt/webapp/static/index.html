@@ -125,49 +125,48 @@
 
     <!-- Network ---------------------------------------------------------->
     <section id="step-network" data-title="Describe the network"
-             data-todo="Choose the output, the hidden layers and their activations, then click Use this network.">
+             data-todo="Describe one network and click Use this network, or add candidates and click Compare candidates.">
       <h3>Output</h3>
       <div class="row" id="output-choice">
         <label><input type="radio" name="output" value="gaussian"> Gaussian: mean + learned width (recommended)</label>
         <label><input type="radio" name="output" value="point"> Point (baseline)</label>
       </div>
       <p class="hint" id="output-help"></p>
+      <h3>Hidden layers and activations
+        <span class="term" tabindex="0" data-tip="Type the neurons in each hidden layer, separated by commas: 10 is one layer of 10, 10,10 is two layers. The activation is the function each hidden neuron applies to its weighted inputs (for example tanh); it decides what kind of curves the network can fit.">?</span></h3>
+      <p class="hint">Describe one network, or add more candidates to compare them. A layer on <strong>Auto</strong> tries several activations and keeps the best.
+        With one candidate and no Auto layer, <strong>Use this network</strong> takes it as it is. Otherwise <strong>Compare candidates</strong> trains each one briefly,
+        and the lowest validation loss wins (NLL <span class="term" tabindex="0" data-tip="Negative log-likelihood: the Gaussian network's loss. It rewards a correct mean and an honest width. Lower is better, and it can be negative.">?</span> for Gaussian,
+        MSE <span class="term" tabindex="0" data-tip="Mean squared error: the point network's loss.">?</span> for point). The test split is never used.</p>
+      <div id="candidates"></div>
       <div class="row">
-        <label>Hidden layers <input type="number" id="layer-count" value="1" min="1" max="10"></label>
+        <button id="add-candidate" type="button">+ Add candidate</button>
       </div>
-      <h3>Activation functions
-        <span class="term" tabindex="0" data-tip="The activation is the function each hidden neuron applies to its weighted inputs (for example tanh). It decides what kind of curves the network can fit.">?</span></h3>
-      <p class="hint">Each layer starts on <strong>Auto (Optimise step)</strong>: the next step tries several activations and keeps the best, so it is required while any layer is Auto. Pick a function instead to fix that layer.</p>
-      <div id="layers"></div>
-      <details class="advanced gaussian-only"><summary>Advanced settings</summary>
-        <div class="row">
-          <label>Minimum sigma (scaled units) <span class="term" tabindex="0" data-tip="The smallest width a Gaussian network may predict, in scaled units (1 = one training standard deviation of the target). Stops the loss from blowing up on perfectly fitted rows.">?</span>
-            <input type="number" id="sigma-floor" min="0.000001" max="0.5" step="0.0005"></label>
-        </div>
-        <p class="hint">Changing it clears any trained model.</p>
-      </details>
-      <button id="save-network">Use this network</button>
-      <p id="network-diagram" class="diagram"></p>
-    </section>
-
-    <!-- Optimise --------------------------------------------------------->
-    <section id="step-optimise" data-title="Optimise the activations" data-optional="true"
-             data-todo="Tick the activations to try and click Run optimisation, or skip this step.">
-      <p class="hint">The layer sizes stay fixed. Every combination you tick is trained briefly, and the one with the lowest validation loss wins
-        (NLL <span class="term" tabindex="0" data-tip="Negative log-likelihood: the Gaussian network's loss. It rewards a correct mean and an honest width. Lower is better, and it can be negative.">?</span> for Gaussian, MSE <span class="term" tabindex="0" data-tip="Mean squared error: the point network's loss.">?</span> for point). The winner's activations are copied into the network.</p>
-      <div id="search-layers"></div>
       <p id="search-count" class="muted"></p>
-      <button id="optimise">Run optimisation</button>
       <details class="advanced"><summary>Advanced settings</summary>
+        <h3>Activations Auto tries</h3>
+        <div id="auto-choices" class="checklist inline"></div>
+        <h3>Comparison</h3>
         <div class="row">
           <label>Max epochs per candidate <input type="number" id="search-epochs" value="80" min="1"></label>
           <label>Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
         </div>
         <label><input type="checkbox" id="search-try-rates"> Also try different learning rates (off = every candidate uses the Train step's starting learning rate)</label>
         <div id="search-rates-box" hidden><h3>Learning rates to try</h3><div id="search-rates" class="checklist inline"></div></div>
-        <label><input type="checkbox" id="lr-in-search"> Also use the learning-rate scheduler in the search (Train step settings; off = constant learning rate)</label>
+        <label><input type="checkbox" id="lr-in-search"> Also use the learning-rate scheduler in the comparison (Train step settings; off = constant learning rate)</label>
+        <div class="row gaussian-only">
+          <label>Minimum sigma (scaled units) <span class="term" tabindex="0" data-tip="The smallest width a Gaussian network may predict, in scaled units (1 = one training standard deviation of the target). Stops the loss from blowing up on perfectly fitted rows.">?</span>
+            <input type="number" id="sigma-floor" min="0.000001" max="0.5" step="0.0005"></label>
+        </div>
+        <p class="hint gaussian-only">Changing the minimum sigma clears any trained model.</p>
       </details>
-      <div id="optimisation" class="table-wrap"></div>
+      <button id="save-network" class="primary">Use this network</button>
+      <p id="network-diagram" class="diagram"></p>
+      <div id="comparison-results">
+        <h3>Candidate comparison</h3>
+        <p class="hint" id="candidate-cache-note"></p>
+        <div id="optimisation" class="table-wrap"></div>
+      </div>
     </section>
 
     <!-- Train ------------------------------------------------------------>
@@ -223,7 +222,7 @@
       <div class="row">
         <button id="evaluate">Evaluate model</button>
       </div>
-      <p class="hint">The model is scored on the test split: the rows that no earlier step used for training, scaling, early stopping, the scheduler or Optimise.</p>
+      <p class="hint">The model is scored on the test split: the rows that no earlier step used for training, scaling, early stopping, the scheduler or the candidate comparison.</p>
       <div id="evaluation" class="table-wrap"></div>
       <label id="evaluation-details-toggle" hidden><input type="checkbox" id="evaluation-details"> Show details (MAE and each part of the uncertainty)</label>
       <p class="hint" id="coverage-help" hidden>coverage<sub>68</sub> is the fraction of objects whose true value lies within prediction &plusmn; &sigma;<sub>total</sub>. Honest error bars give about 0.68: lower means they are too small, higher too large.</p>

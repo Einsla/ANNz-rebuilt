@@ -8,6 +8,7 @@ What each file the app writes contains, and how to use it again.
 | Full project ZIP | Save step | Optional | restore every step and continue training |
 | Architecture JSON | Save → More downloads | No | record the network design |
 | Prediction CSV | Predict step | No | your results |
+| Candidate results (`candidates/*.json`) | Describe the network (Compare candidates) | No | skip retraining networks already compared |
 
 ## Model bundle (`.annzmodel`)
 
@@ -32,7 +33,8 @@ A project ZIP holds:
 | `analysis/` | `data_quality_summary.csv` and `sample_correlations.csv` |
 | `training/checkpoint.pt` | model weights and optimiser state |
 | `training/history.csv` | loss per epoch |
-| `training/optimisation_results.csv` | ranked activation-search results |
+| `training/optimisation_results.csv` | ranked candidate-comparison results |
+| `candidates/` | the saved result of each compared network (one JSON file each) made from this catalogue; opening the project adds them to the workspace's `candidates` folder, keeping files already there |
 
 Open it with **Open a saved project** on the start screen. If the catalogue is
 not inside, upload the identical file when asked. The app checks its SHA-256
@@ -64,6 +66,25 @@ for each target `t`:
 All values are in the target's original units. The meaning of each sigma is
 in the [uncertainty guide](uncertainty.md).
 
+## Candidate results
+
+Each network that **Compare candidates** trains is saved as one JSON file in
+the `candidates` folder of the workspace, named
+`<layers>_<activations>_lr<rate>_<key>.json` (for example
+`10-10_tanh-relu_lr0.001_3fa2c1d9e0.json`). It holds the network, the
+learning rate, the result (validation loss, best epoch, epochs run, whether it
+stopped early, the scheduler used), the app version and the time, and an
+`identity` block: the catalogue's SHA-256 fingerprint, the split and scaling,
+the inputs and targets, the output, the Gaussian safeguards and the
+comparison settings (epochs, patience, scheduler).
+
+A later comparison reuses a file only when its network, learning rate and
+whole identity match exactly; anything else is trained again and saved as a
+new file. The app version is recorded but not part of the match, so results
+survive updates. The files hold no weights. Deleting them is safe: they are
+only a time saver. The full project ZIP carries the files made from its
+catalogue.
+
 ## Format versions
 
 Saved files carry a format number so the app can refuse files it cannot read
@@ -74,6 +95,7 @@ correctly.
 | Model bundle | 5 | version 5.0.0 onwards |
 | Project ZIP (and older settings ZIPs) | 8 | version 5.0.0 onwards |
 | Network checkpoint (inside both) | 2 | version 5.0.0 onwards |
+| Candidate result | 1 | version 5.7.0 onwards |
 
 Files saved before 5.0.0 are refused with a message asking you to retrain and
 save again.

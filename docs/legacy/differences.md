@@ -14,8 +14,9 @@ checked. It describes version 5.6.1.
 | How you run it | command line, parameter files, one source folder per activation | local web app wizard or Python functions | intentional |
 | Data format | whitespace records: inputs, their errors, optional targets | CSV/TSV with named columns and an input → error-column mapping | intentional |
 | Network | fully connected, bias on every node, linear outputs | same | same |
-| Activations | Tanh, Sigmoid, Leaky ReLU (slope 0.01), ReLU, Mish, Softplus, SiLU; one per build | same seven; each hidden layer can use a different one, and **Auto** (the default) lets the Optimise step pick it | same, extended |
-| Choosing the activation | compile and train each activation folder, compare by hand | **Optimise** step: trains every ticked combination briefly and keeps the one with the lowest validation loss (5.4.0, Auto default 5.5.0) | intentional |
+| Activations | Tanh, Sigmoid, Leaky ReLU (slope 0.01), ReLU, Mish, Softplus, SiLU; one per build | same seven; each hidden layer can use a different one, and **Auto** (the default) lets the candidate comparison pick it | same, extended |
+| Choosing the activation | compile and train each activation folder, compare by hand | **Compare candidates** in Describe the network: trains every combination of the Auto layers briefly and keeps the one with the lowest validation loss (5.4.0, Auto default 5.5.0, merged into Describe the network 5.7.0) | intentional |
+| Choosing the layout | write one layout per parameter file, train each, compare by hand | list candidate layouts (e.g. 10 and 10,10) in Describe the network; **Compare candidates** ranks them by validation loss and saves each result as a JSON file that is reused when the same comparison runs again (5.7.0) | intentional |
 | Output | one value per target | Gaussian (value + learned width) by default; one value ("point") as baseline | intentional |
 | Loss | squared error plus weight decay | Gaussian NLL (default) or MSE (point); no weight decay | intentional |
 | Optimiser | variable-metric quasi-Newton ("vmmin") with periodic weight-decay update | Adam (5.0.0) | intentional |
@@ -71,7 +72,7 @@ checked. It describes version 5.6.1.
    | Split | Used for |
    |---|---|
    | train | weight updates and the scaling |
-   | validation | best epoch, early stopping, the scheduler, ranking Optimise candidates, the health check |
+   | validation | best epoch, early stopping, the scheduler, ranking compared candidates, the health check |
    | test | only the Evaluate step |
 
    The **Check the data** summary and correlations use every row; they change
@@ -79,10 +80,14 @@ checked. It describes version 5.6.1.
 5. **Named columns** instead of a fixed record layout.
 6. **R2** is reported using the evaluated split's own mean. Predictive Q2 was
    removed in 5.0.0 (almost identical to R2 for large samples).
-7. **Activation search and learning-rate adaptation replace hand tuning.**
-   The Optimise step searches activations only by default (every candidate
-   uses the starting learning rate); comparing several learning rates is an
-   Advanced option, because the scheduler adapts the rate during training.
+7. **Candidate comparison and learning-rate adaptation replace hand tuning.**
+   Describe the network compares candidate layouts and the activations of
+   Auto layers; every candidate uses the starting learning rate by default,
+   and comparing several learning rates is an Advanced option, because the
+   scheduler adapts the rate during training. Each result is saved as a JSON
+   file and reused only when the catalogue, split, inputs, targets, output,
+   safeguards and comparison settings match exactly (5.7.0). The comparison
+   only ranks networks: the winner is then trained fully in Train.
 8. **Gaussian training safeguards** with no C++ counterpart: minimum sigma
    (0.001 scaled), MSE warm-start epochs (0), beta-NLL (0) and gradient
    clipping (5.0). See the [settings reference](../user-guide/settings-reference.md).

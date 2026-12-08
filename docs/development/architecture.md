@@ -23,10 +23,10 @@ reading-order introduction see the [code reading guide](../learn/code-reading-gu
 | `architecture.py` | `NetworkStructure`, `Architecture`, `architecture_from_selections` | frozen dataclasses; `hidden_activations` has one entry per layer |
 | `neural_network.py` | `build_network`, `train_model`, `evaluate_model`, `predict_single`, `write_predictions_csv` | Adam training loop, Gaussian NLL, safeguards, scheduler, checkpoints |
 | `committee.py` | `train_committee`, legacy `predict_committee` / `evaluate_committee`, modern `combine_modern_committee` / `predict_modern_committee` / `evaluate_modern_committee` | committee type follows the output mode |
-| `optimisation.py` | `plan_activation_search`, `run_activation_search` | fixed topology; ranks by validation loss |
+| `optimisation.py` | `plan_candidate_search`, `run_candidate_search`; older `plan_activation_search`, `run_activation_search` | ranks candidate networks by validation loss; one JSON result per candidate, reused on an exact identity match |
 | `baseline.py` | `compare_point_and_gaussian` | the health check |
 | `model_bundle.py` | `create_model_bundle`, `open_model_bundle` | `.annzmodel` files, format 5 |
-| `project.py` | `create_project_zip`, `open_project_zip` | project ZIPs, format 8, SHA-256 of the source data |
+| `project.py` | `create_project_zip`, `open_project_zip` | project ZIPs, format 8, SHA-256 of the source data, saved candidate results |
 
 ## Web API
 
@@ -43,9 +43,9 @@ background job and return at once; the page then polls `GET /api/job`.
 | `/api/selection` | POST | inputs and targets | |
 | `/api/analyse` | POST | Check the data | yes |
 | `/api/prepare` | POST | Split the data | yes |
-| `/api/network` | POST | layer sizes and activations | |
+| `/api/network` | POST | layer sizes and activations (Use this network), plus the typed candidate rows | |
 | `/api/settings` | POST | output mode, safeguards, error columns, uncertainty, scheduler | |
-| `/api/optimise` | POST | activation search | yes |
+| `/api/optimise` | POST | Compare candidates (`candidates`; the older `activation_choices` is read as one candidate) | yes |
 | `/api/train` | POST | train one network or a committee | yes |
 | `/api/compare` | POST | health check | yes |
 | `/api/evaluate` | POST | evaluation report | yes |
@@ -73,7 +73,8 @@ Default `Documents/Galaxy Neural Network Analysis/workspace`, changeable with
 | `checkpoint.bin` | trained weights (single network or committee) |
 | `history.csv` | loss per epoch |
 | `evaluation.csv` | latest evaluation report |
-| `optimisation.csv` | ranked search results |
+| `optimisation.csv` | ranked candidate-comparison results |
+| `candidates/` | one JSON result per compared network, reused by later comparisons; kept by `/api/reset` |
 | `quality.csv`, `correlations.csv` | Check the data results |
 | `predictions/` | prediction CSVs |
 

@@ -19,7 +19,7 @@ reports and prediction files in
 restarting the app does not lose them.
 
 **Train a new model** on the start screen clears the workspace after asking
-(earlier prediction files are kept). To keep a model for later, download it
+(earlier prediction files and saved candidate results are kept). To keep a model for later, download it
 in the Save step first.
 
 ## The start screen
@@ -90,32 +90,49 @@ Choose the **output**:
   own uncertainty (`sigma_learned`).
 - **Point (baseline)**: one value per target, as in legacy ANNzPlus.
 
-Then set the number of hidden layers and the neurons in each, and pick an
-activation function for each layer. Every layer starts on **Auto (Optimise
-step)** (the default); pick `tanh`, `sigmoid`, `relu`, `leaky_relu`, `mish`,
-`softplus` or `silu` instead to fix that layer. Click **Use this network**.
+Then describe the hidden layers. Type the neurons per layer separated by
+commas (`10` is one layer of 10, `10,10` is two layers) and pick an activation
+for each layer: **Auto** (the default) or a fixed `tanh`, `sigmoid`, `relu`,
+`leaky_relu`, `mish`, `softplus` or `silu`.
 
-If any layer is **Auto**, the Optimise step becomes **required** (no Optional
-badge, no Skip) and Train stays greyed out until the search has run. Only the
-Auto layers are searched; the other layers keep the activation you picked.
-After the search, an Auto layer shows "found by Optimise: …". Changing the
-layer sizes or which layers are Auto clears an earlier search result.
+To compare networks, click **+ Add candidate** (it starts one layer deeper
+than the last row, for example `5,10,5` then `5,10,10,5`) and edit the rows.
+The button below the rows follows what you typed:
 
-### 5. Optimise the activations (optional, or required if a layer is Auto)
+- **Use this network**: one candidate with every activation fixed. The network
+  is taken as it is.
+- **Compare candidates**: several candidates, or any layer on Auto. Each
+  candidate, with each activation an Auto layer tries, is trained briefly from
+  fresh weights and ranked by validation loss (NLL for Gaussian, MSE for
+  point; at most 24 networks). The winner's layers and activations become the
+  network, and the results table shows every candidate. The test split is
+  never used. Train is greyed out while a layer is still Auto.
 
-Keeps your layer sizes fixed and tries every combination of the activations
-you tick (at most 24 candidates). Every candidate uses the Train step's
-starting learning rate; to compare learning rates as well, tick **Also try
-different learning rates** under Advanced settings. Each is trained briefly
-from fresh weights and ranked by validation loss. The winner's activations
-are copied into the network.
+The comparison does not keep a trained network: the winner is trained in the
+Train step with your full settings.
 
-### 6. Train
+**Saved results.** Each compared network's result is written as one JSON file
+in the `candidates` folder of the workspace, named after the network (for
+example `10-10_tanh-relu_lr0.001_3fa2c1d9e0.json`). Running the comparison
+again with the same catalogue, split, inputs and targets, output, safeguards
+and comparison settings reuses those files instead of training again, so
+adding one new candidate only trains that one. The table's **result** column
+says `saved` (reused) or `trained`. Any change to those settings means a fresh
+result. The folder survives **Train a new model**, and you can delete files in
+it at any time; they are only a time saver.
+
+Under **Advanced settings**: the activations Auto tries (tanh and leaky_relu
+ticked), max epochs (80) and early-stopping patience (10) per candidate,
+**Also try different learning rates** (off = every candidate uses the Train
+step's starting learning rate), whether the comparison uses the
+learning-rate scheduler, and the Gaussian minimum sigma.
+
+### 5. Train
 
 The basic view has **Members**, **Max epochs** and **Train**. Defaults: 5
 members, 2000 epochs. The starting learning rate (0.001) is under Advanced
 settings, because the learning-rate scheduler (on by default) lowers it when
-the validation loss stops improving. After a search that tried several
+the validation loss stops improving. After a comparison that tried several
 learning rates, the box shows the winner.
 
 | Output | Members | What is trained |
@@ -135,11 +152,12 @@ Under **Advanced settings**: early-stopping patience, the starting learning
 rate, training-input noise from the error columns, the Gaussian safeguards
 and the learning-rate scheduler. See the [settings reference](settings-reference.md).
 
-### 7. Evaluate
+### 6. Evaluate
 
 Click **Evaluate model**. The model is always scored on the **test** split,
 the rows that no earlier step used (training, scaling, early stopping, the
-scheduler and Optimise only use the training and validation rows). The table
+scheduler and the candidate comparison only use the training and validation
+rows). The table
 first shows N, RMSE, R², ⟨σ_total⟩ and `coverage_68`; tick **Show details** for
 MAE and each part of the uncertainty. You get MAE,
 RMSE and R2 per target, `coverage_68` for Gaussian models, and the three
@@ -151,7 +169,7 @@ and one Gaussian network the same way and compares them on the validation
 split (the test split is kept for Evaluate). How to read all of this is in
 [reading your results](reading-results.md).
 
-### 8. Predict (optional when training)
+### 7. Predict (optional when training)
 
 Upload a catalogue with the model's input columns (and the mapped error
 columns, if any) and click **Write prediction file**. The target column is not
@@ -159,7 +177,7 @@ needed. Files are saved in the workspace `predictions` folder and listed for
 download. Rows with missing or invalid inputs are skipped. The columns are
 described in [saved files](saved-files.md#prediction-csv).
 
-### 9. Save
+### 8. Save
 
 - **Download trained model (.annzmodel)**: enough to predict later without
   retraining.

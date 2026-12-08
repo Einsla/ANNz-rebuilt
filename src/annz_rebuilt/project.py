@@ -36,6 +36,16 @@ class ProjectArchive:
     training_history: pd.DataFrame | None
     training_config: dict[str, Any] | None = None
     optimisation_results: pd.DataFrame | None = None
+    # Saved candidate-network results (5.7.0): file name -> JSON bytes.
+    candidate_results: dict[str, bytes] | None = None
+
+
+def _candidate_file_name(value: str) -> str:
+    """A plain .json file name for the candidates/ folder (no folders)."""
+    name = PurePosixPath(value.replace("\\", "/")).name
+    if not name.endswith(".json") or name != value or name in {".json"}:
+        raise ValueError("A candidate result in the project has an invalid name.")
+    return name
 
 
 def _safe_archive_path(value: str) -> str:
@@ -59,8 +69,13 @@ def create_project_zip(
     training_history: pd.DataFrame | None = None,
     training_config: dict[str, Any] | None = None,
     optimisation_results: pd.DataFrame | None = None,
+    candidate_results: dict[str, bytes] | None = None,
 ) -> bytes:
-    """Package settings, optional data, reports, search results, and checkpoint."""
+    """Package settings, optional data, reports, search results, and checkpoint.
+
+    candidate_results: saved candidate-network results (file name -> JSON
+    bytes), stored in the candidates/ folder of the ZIP.
+    """
     # Raises a clear ValueError for a wrong count or unknown activation name.
     Architecture.from_config_dict(architecture_config)
     if data_source_bytes is not None and data_source_name is None:
@@ -89,6 +104,12 @@ def create_project_zip(
         else None,
         "optimisation_results": "training/optimisation_results.csv"
         if optimisation_results is not None
+        else None,
+        "candidate_results": [
+            f"candidates/{_candidate_file_name(name)}"
+            for name in sorted(candidate_results)
+        ]
+        if candidate_results
         else None,
     }
     manifest = {
@@ -130,6 +151,8 @@ def create_project_zip(
                 files["optimisation_results"],
                 optimisation_results.to_csv(index=False, lineterminator="\n"),
             )
+        for name in sorted(candidate_results or {}):
+            archive.writestr(f"candidates/{name}", candidate_results[name])
         archive.writestr(
             "README.txt",
             "Galaxy neural-network analysis project\n"
@@ -137,6 +160,7 @@ def create_project_zip(
             "data/ contains the original source when included.\n"
             "analysis/ contains data-quality and exploratory reports.\n"
             "training/ contains model weights, loss history, and optimisation results when available.\n"
+            "candidates/ contains one saved result per compared candidate network.\n"
             "Reopen this ZIP in the app to restore the saved configuration.\n",
         )
     return output.getvalue()
@@ -218,11 +242,35 @@ def open_project_zip(zip_bytes: bytes) -> ProjectArchive:
                 optimisation_results=_read_csv_member(
                     archive, names, files.get("optimisation_results")
                 ),
+                candidate_results=_read_candidate_members(
+                    archive, names, files.get("candidate_results")
+                ),
             )
     except zipfile.BadZipFile as exc:
         raise ValueError("The selected file is not a valid project ZIP.") from exc
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("The project manifest could not be read.") from exc
+
+
+def _read_candidate_members(
+    archive, names: set[str], paths: Any
+) -> dict[str, bytes] | None:
+    if not paths:
+        return None
+    if not isinstance(paths, list):
+        raise ValueError("The candidate results listed in the project are invalid.")
+    results = {}
+    for archive_path in paths:
+        if not isinstance(archive_path, str) or not archive_path.startswith(
+            "candidates/"
+        ):
+            raise ValueError("A candidate result path in the project is invalid.")
+        safe_path = _safe_archive_path(archive_path)
+        name = _candidate_file_name(safe_path[len("candidates/") :])
+        if safe_path not in names:
+            raise ValueError(f"The project member {safe_path} is missing.")
+        results[name] = archive.read(safe_path)
+    return results
 
 
 def _read_bytes_member(archive, names: set[str], archive_path: Any) -> bytes | None:
