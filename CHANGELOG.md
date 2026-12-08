@@ -25,7 +25,10 @@ The release checklist is in
   block arrows carrying each hidden layer's activation; a grey "linear"
   arrow into the outputs; and one dashed **+** box after the last hidden
   layer that adds a layer (it replaces the small + buttons on every arrow).
-  × still removes a layer, and the sizes text box stays in sync.
+  × still removes a layer.
+- The diagram is now the only editor: the "Hidden layers" text box beside
+  each candidate is gone. The activation name is centred on its arrow, and
+  **Remove candidate** is red.
 - Diagram accessibility: the "linear" arrow uses dark text on light grey
   (readable contrast); neuron counts have a dashed underline so they look
   editable; input and output are labelled "read only"; the × button is

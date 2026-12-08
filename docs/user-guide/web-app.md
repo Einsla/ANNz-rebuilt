@@ -110,10 +110,6 @@ to right:
 
 A long network stays on one line; scroll the diagram sideways to see the rest.
 
-The text box above each diagram holds the same layer sizes separated by
-commas (`10` is one layer of 10, `10,10` is two layers); typing there
-redraws the diagram, and editing the diagram updates the text.
-
 To compare networks, click **+ Add candidate** (it starts one layer deeper
 than the last row, for example `5,10,5` then `5,10,10,5`, with the same
 activations) and edit the rows. To compare activations, add a candidate with

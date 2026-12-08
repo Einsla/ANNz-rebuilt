@@ -149,7 +149,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
 .candidate-row { margin: 0.4rem 0; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .candidate-head { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
-.candidate-layers { width: 8rem; }
+button.danger { background: var(--paper); color: var(--bad); border-color: var(--bad); }
+button.danger:hover { background: var(--bad); color: white; }
 /* Candidate diagram: rounded nodes joined by block arrows that carry the activation.
    Input and output are read-only grey; hidden layers use the accent colour. */
 .net-diagram {
@@ -205,6 +206,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .net-arrow select {
   max-width: 5.2rem; font-weight: 700; font-size: 0.82rem; color: #fff;
   background: transparent; border: none; padding: 0; cursor: pointer;
+  field-sizing: content; text-align: center; text-align-last: center;
 }
 .net-arrow select:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 3px; }
 .net-arrow select option { color: var(--ink); background: var(--paper); font-weight: 400; }

@@ -954,7 +954,7 @@ function candidateDiagram(r) {
   const row = candidateRows[r];
   const sizes = parseLayers(row.layers);
   if (!sizes) {
-    return '<p class="muted">Type 1-10 layer sizes above, for example 10 or 10,10, to see this candidate.</p>';
+    return '<p class="muted">Each hidden layer needs a whole number of neurons (1-4096), with 1-10 layers.</p>';
   }
   const s = current.state;
   const inputs = s.inputs || [];
@@ -1007,8 +1007,7 @@ function drawCandidates() {
         `<div class="candidate-row">` +
         `<div class="candidate-head">` +
         (several ? `<strong>Candidate ${r + 1}</strong>` : "") +
-        `<label>Hidden layers <input type="text" class="candidate-layers" data-row="${r}" value="${attribute(row.layers)}" placeholder="10,10"></label>` +
-        (several ? `<button type="button" class="remove-candidate secondary" data-row="${r}">Remove candidate</button>` : "") +
+        (several ? `<button type="button" class="remove-candidate danger" data-row="${r}">Remove candidate</button>` : "") +
         `</div>` +
         `<div class="net-diagram" id="candidate-diagram-${r}" tabindex="0" role="group" aria-label="Candidate ${r + 1} network diagram (scrolls sideways)">${candidateDiagram(r)}</div>` +
         `</div>`,
@@ -1018,7 +1017,6 @@ function drawCandidates() {
 
 function redrawCandidate(r) {
   $(`candidate-diagram-${r}`).innerHTML = candidateDiagram(r);
-  document.querySelector(`.candidate-layers[data-row="${r}"]`).value = candidateRows[r].layers;
 }
 
 // The candidates as /api/optimise takes them (one activation per layer),
@@ -1107,7 +1105,7 @@ function updateSearchCount() {
   let ok = !!plan;
   let text = "";
   if (!plan) {
-    text = "Fix the hidden layers above first.";
+    text = "Give every hidden layer a number of neurons (1-4096) first.";
   } else if (compare && !searchRates().length) {
     ok = false;
     text = "Tick at least one learning rate to try (Advanced settings).";
@@ -1196,15 +1194,10 @@ $("prepare").onclick = () =>
 $("candidates").oninput = (event) => {
   const box = event.target;
   const r = Number(box.dataset.row);
-  if (box.classList.contains("candidate-layers")) {
-    // Typed sizes: redraw the diagram, keeping the cursor in the text box.
-    candidateRows[r].layers = box.value;
-    $(`candidate-diagram-${r}`).innerHTML = candidateDiagram(r);
-  } else if (box.classList.contains("node-size")) {
-    // A neuron count typed in a node: update the text, keep the node focused.
+  if (box.classList.contains("node-size")) {
+    // A neuron count typed in a node: update the row, keep the node focused.
     const sizes = [...document.querySelectorAll(`.node-size[data-row="${r}"]`)].map((n) => n.value.trim());
     candidateRows[r].layers = sizes.join(",");
-    document.querySelector(`.candidate-layers[data-row="${r}"]`).value = candidateRows[r].layers;
   } else {
     return;
   }
