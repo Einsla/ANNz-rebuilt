@@ -95,12 +95,15 @@ to right:
 
 - the **inputs** node (read only) shows how many input columns you chose
   (hover for their names);
-- one circle per **hidden layer** holds its number of neurons; click the
-  number to change it, and **×** removes that layer;
-- the **arrow into each hidden layer** carries that layer's activation:
-  `tanh` (the default), `sigmoid`, `relu`, `leaky_relu`, `mish`, `softplus`
-  or `silu`; **+** on an arrow inserts a layer there (copying its neighbour);
-- the arrow into the outputs is **linear** (no activation);
+- one grey box per **hidden layer** (labelled hidden 1, hidden 2, ...) holds
+  its number of neurons; click the number to change it, and **×** removes
+  that layer;
+- the **green arrow into each hidden layer** carries that layer's
+  activation: `tanh` (the default), `sigmoid`, `relu`, `leaky_relu`, `mish`,
+  `softplus` or `silu`;
+- the grey arrow into the outputs is **linear** (no activation);
+- the **+** box before the outputs adds a hidden layer (copying the last
+  one);
 - the **outputs** node (read only) follows the output choice: `μ, σ` per
   target for Gaussian (σ is kept positive by softplus plus the minimum
   sigma), or one value per target for point.

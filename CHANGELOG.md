@@ -16,6 +16,17 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.7.2] - 2026-12-08
+
+### Changed
+- The candidate diagram follows the user's sketch: grey rounded boxes for
+  the inputs, each hidden layer (labelled hidden 1, hidden 2, ... underneath)
+  and the outputs; wide green block arrows carrying each hidden layer's
+  activation; a grey "linear" arrow into the outputs; and one **+** box
+  before the outputs that adds a hidden layer (it replaces the small +
+  buttons on every arrow). × still removes a layer, and the sizes text box
+  stays in sync.
+
 ## [5.7.1] - 2026-12-08
 
 ### Added

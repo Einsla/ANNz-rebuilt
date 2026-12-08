@@ -945,11 +945,11 @@ function attribute(text) {
   return String(text).replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]);
 }
 
-// A candidate drawn as a network, left to right: the inputs (read only), one
-// node per hidden layer holding its neuron count (type to change it), and
-// the outputs (read only). The arrow into each hidden layer carries that
-// layer's activation (pick it there); the arrow into the outputs is linear.
-// "+" on an arrow inserts a layer there; "×" on a node removes that layer.
+// A candidate drawn as a network, left to right: the inputs (read only), a
+// green arrow carrying each hidden layer's activation (pick it there), one
+// pill per hidden layer holding its neuron count (type to change it; × removes
+// the layer), a grey linear arrow, a "+" pill that adds a layer, and the
+// outputs (read only).
 function candidateDiagram(r) {
   const row = candidateRows[r];
   const sizes = parseLayers(row.layers);
@@ -960,40 +960,37 @@ function candidateDiagram(r) {
   const inputs = s.inputs || [];
   const targets = s.targets || [];
   const gaussian = s.output_mode === "gaussian";
-  const insert = (pos) =>
-    sizes.length < 10
-      ? `<button type="button" class="node-insert" data-row="${r}" data-pos="${pos}" title="Insert a hidden layer here">+</button>`
-      : "";
   let html =
-    `<div class="net-node net-io" title="Inputs: ${attribute(inputs.join(", ") || "none chosen yet")}">` +
-    `<strong>${inputs.length}</strong><small>input${inputs.length === 1 ? "" : "s"}</small></div>`;
+    `<div class="net-cell"><div class="net-pill net-io" title="Inputs: ${attribute(inputs.join(", ") || "none chosen yet")}">` +
+    `<small>input</small><strong>${inputs.length}</strong></div><span class="net-caption"></span></div>`;
   sizes.forEach((n, i) => {
     const chosen = row.acts[i] || DEFAULT_ACTIVATION;
     const options = current.activations
       .map((a) => `<option ${a === chosen ? "selected" : ""}>${a}</option>`)
       .join("");
     html +=
-      `<div class="net-arrow"><select data-row="${r}" data-layer="${i}" title="Activation of hidden layer ${i + 1}">${options}</select>` +
-      `<span class="net-line"></span>${insert(i)}</div>` +
-      `<div class="net-node" title="Hidden layer ${i + 1}: neurons">` +
+      `<div class="net-arrow" title="Activation of hidden layer ${i + 1}">` +
+      `<select data-row="${r}" data-layer="${i}">${options}</select></div>` +
+      `<div class="net-cell"><div class="net-pill" title="Hidden layer ${i + 1}: number of neurons">` +
       `<input type="number" class="node-size" data-row="${r}" data-layer="${i}" min="1" max="4096" value="${n}">` +
-      `<small>layer ${i + 1}</small>` +
       (sizes.length > 1
         ? `<button type="button" class="node-remove" data-row="${r}" data-layer="${i}" title="Remove this layer">×</button>`
         : "") +
-      `</div>`;
+      `</div><span class="net-caption">hidden ${i + 1}</span></div>`;
   });
   const outputs = targets.length
     ? targets.map((t) => (gaussian ? `${attribute(t)}: μ, σ` : attribute(t))).join("<br>")
     : "choose targets first";
   html +=
-    `<div class="net-arrow net-fixed"><span class="net-label" title="The output layer is linear: no activation">linear</span>` +
-    `<span class="net-line"></span>${insert(sizes.length)}</div>` +
-    `<div class="net-node net-io net-out" title="${
+    `<div class="net-arrow net-fixed" title="The output layer is linear: no activation"><span>linear</span></div>` +
+    (sizes.length < 10
+      ? `<div class="net-cell"><button type="button" class="net-pill net-add node-insert" data-row="${r}" data-pos="${sizes.length}" title="Add a hidden layer">+</button><span class="net-caption"></span></div>`
+      : "") +
+    `<div class="net-cell"><div class="net-pill net-io net-out" title="${
       gaussian
         ? "Gaussian output: a mean (μ) and a width (σ) per target; σ is kept positive by softplus plus the minimum sigma"
         : "Point output: one value per target"
-    }"><small>${gaussian ? "Gaussian" : "point"}</small><span>${outputs}</span></div>`;
+    }"><small>output (${gaussian ? "Gaussian" : "point"})</small><span>${outputs}</span></div><span class="net-caption"></span></div>`;
   return html;
 }
 

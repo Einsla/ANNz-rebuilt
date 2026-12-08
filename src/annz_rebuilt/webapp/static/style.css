@@ -150,46 +150,44 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .candidate-row { margin: 0.4rem 0; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .candidate-head { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
 .candidate-layers { width: 8rem; }
-/* Candidate diagram: nodes joined by activation arrows, left to right. */
-.net-diagram { display: flex; align-items: center; overflow-x: auto; padding: 0.8rem 0.2rem 0.4rem; }
-.net-node {
-  position: relative; flex: none; width: 4.6rem; height: 4.6rem; padding: 0.3rem;
-  box-sizing: border-box; border: 2px solid var(--accent); border-radius: 50%;
-  background: var(--accent-soft); display: flex; flex-direction: column;
-  align-items: center; justify-content: center; text-align: center;
+/* Candidate diagram: grey pills joined by wide green activation arrows. */
+.net-diagram { display: flex; align-items: flex-start; gap: 0.5rem; overflow-x: auto; padding: 0.9rem 0.2rem 0.4rem; }
+.net-cell { flex: none; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
+.net-caption { font-weight: 700; font-size: 0.85rem; min-height: 1.1rem; }
+.net-pill {
+  position: relative; box-sizing: border-box; min-width: 6.5rem; height: 4rem; padding: 0.3rem 1rem;
+  border-radius: 1.6rem; background: #cbd3dd; color: var(--ink); border: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
 }
-.net-node small { color: var(--muted); font-size: 0.7rem; }
-.net-node .node-size {
-  width: 3.2rem; text-align: center; font-weight: 600; font-size: 1rem;
+.net-pill small { font-size: 0.75rem; }
+.net-pill strong { font-size: 1.1rem; }
+.net-pill .node-size {
+  width: 4rem; text-align: center; font-weight: 700; font-size: 1.2rem;
   border: none; background: transparent; padding: 0; -moz-appearance: textfield;
 }
-.net-node .node-size::-webkit-inner-spin-button, .net-node .node-size::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.net-node .node-size:focus { outline: 2px solid var(--accent); background: var(--paper); border-radius: 4px; }
-.net-io { border-color: var(--muted); background: var(--page); border-radius: 0.8rem; }
-.net-io { width: auto; min-width: 4.6rem; }
-.net-out { font-size: 0.8rem; padding: 0.4rem 0.6rem; }
+.net-pill .node-size::-webkit-inner-spin-button, .net-pill .node-size::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.net-pill .node-size:focus { outline: 2px solid var(--accent); background: var(--paper); border-radius: 4px; }
+.net-out { font-size: 0.8rem; min-width: 8rem; }
+.net-add { min-width: 3.2rem; padding: 0; font-size: 1.4rem; font-weight: 700; cursor: pointer; }
+.net-add:hover { background: #b9c3cf; }
 .node-remove {
-  position: absolute; top: -0.5rem; right: -0.5rem; width: 1.3rem; height: 1.3rem; padding: 0;
+  position: absolute; top: -0.45rem; right: -0.45rem; width: 1.3rem; height: 1.3rem; padding: 0;
   border-radius: 50%; font-size: 0.8rem; line-height: 1; background: var(--paper);
   border: 1px solid var(--line); color: var(--bad); cursor: pointer;
 }
+/* A block arrow: a shaft with a triangular head, cut with clip-path. */
 .net-arrow {
-  position: relative; flex: none; min-width: 6.5rem; display: flex; flex-direction: column;
-  align-items: center; gap: 0.15rem; padding: 0 0.2rem;
+  flex: none; width: 8.5rem; height: 4rem; box-sizing: border-box; padding: 0 1.9rem 0 0.4rem;
+  background: #5a9367; display: flex; align-items: center; justify-content: center;
+  clip-path: polygon(0 25%, 70% 25%, 70% 0, 100% 50%, 70% 100%, 70% 75%, 0 75%);
 }
-.net-arrow select { font-size: 0.75rem; padding: 0.1rem; max-width: 6.2rem; }
-.net-line { display: block; width: 100%; height: 2px; background: var(--accent); position: relative; }
-.net-line::after {
-  content: ""; position: absolute; right: -1px; top: -4px;
-  border-left: 8px solid var(--accent); border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+.net-arrow select {
+  max-width: 6rem; font-weight: 700; font-size: 0.85rem; color: #10230f;
+  background: transparent; border: none; padding: 0; cursor: pointer;
 }
-.net-fixed .net-line { background: var(--muted); }
-.net-fixed .net-line::after { border-left-color: var(--muted); }
-.net-label { font-size: 0.75rem; color: var(--muted); font-style: italic; padding: 0.15rem 0; }
-.node-insert {
-  width: 1.2rem; height: 1.2rem; padding: 0; border-radius: 50%; font-size: 0.8rem; line-height: 1;
-  background: var(--paper); border: 1px solid var(--line); color: var(--accent); cursor: pointer;
-}
+.net-arrow select option { color: var(--ink); background: var(--paper); font-weight: 400; }
+.net-fixed { background: #9aa3ae; width: 6.5rem; }
+.net-fixed span { font-weight: 700; font-size: 0.85rem; font-style: italic; color: #1f252d; }
 
 .table-wrap { overflow: auto; max-height: 22rem; margin: 0.5rem 0; }
 .table-wrap.short { max-height: 12rem; }
