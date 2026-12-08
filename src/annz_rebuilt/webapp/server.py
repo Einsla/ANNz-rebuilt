@@ -145,12 +145,27 @@ class OptimiseBody(BaseModel):
     patience: Optional[int] = Field(10, ge=1, le=200)
 
 
+# Defaults for the Train step. "epochs" is the maximum: with a validation
+# split, early stopping usually ends training long before it.
+DEFAULT_TRAINING = {
+    "members": 5,
+    "epochs": 2000,
+    "learning_rate": 0.001,
+    "early_stopping_patience": 30,
+}
+
+
 class TrainBody(BaseModel):
-    epochs: int = Field(10, ge=1, le=5000)
-    learning_rate: float = Field(0.001, gt=0, le=1)
+    epochs: int = Field(DEFAULT_TRAINING["epochs"], ge=1, le=20_000)
+    learning_rate: float = Field(DEFAULT_TRAINING["learning_rate"], gt=0, le=1)
     # 1 = one network; more = a committee (Gaussian: modern, point: legacy).
-    members: int = Field(1, ge=1, le=20)
+    members: int = Field(DEFAULT_TRAINING["members"], ge=1, le=20)
     input_noise: bool = False
+    # Stop when the validation loss has not improved for this many epochs
+    # (the best epoch is kept). None or 0 = always run every epoch.
+    early_stopping_patience: Optional[int] = Field(
+        DEFAULT_TRAINING["early_stopping_patience"], ge=0, le=1000
+    )
 
 
 class EvaluateBody(BaseModel):
@@ -284,6 +299,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     else architecture.to_export_config_dict(),
                     "activations": sorted(SUPPORTED_ACTIVATIONS),
                     "max_search_candidates": MAX_SEARCH_CANDIDATES,
+                    "training_defaults": DEFAULT_TRAINING,
                     "has_model": ws.checkpoint is not None,
                     "trained_mode": trained_mode if ws.checkpoint else None,
                     "tables": {
@@ -699,6 +715,15 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             fail("Map at least one error column before using training noise.")
         options = training_options()
         scheduler = scheduler_settings([body.learning_rate])
+        has_validation = preparation.validation_fraction > 0
+        patience = body.early_stopping_patience or None
+        start_notes = []
+        if patience is not None and not has_validation:
+            patience = None
+            start_notes.append(
+                "Early stopping switched off: it watches the validation loss, and "
+                "this split has no validation rows. Every epoch was run."
+            )
 
         def work(runner):
             on_epoch = report_epoch(runner, body.epochs * body.members)
@@ -717,6 +742,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     device=DEVICE,
                     on_epoch=on_epoch,
                     lr_scheduler=scheduler,
+                    early_stopping_patience=patience,
                 )
             else:
                 result = train_committee(
@@ -732,6 +758,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     committee_type=mode,
                     input_noise_columns=noise or None,
                     lr_scheduler=scheduler,
+                    early_stopping_patience=patience,
                     **options,
                 )
             with ws.lock:
@@ -743,6 +770,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "learning_rate": body.learning_rate,
                     "device": DEVICE,
                     "additional_epochs": body.epochs,
+                    "early_stopping_patience": patience,
                     "committee_size": body.members,
                     "committee_enabled": mode != "single",
                     "committee_type": mode if mode != "single" else None,
@@ -762,11 +790,24 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     if mode != "single"
                     else None,
                 }
-                ws.state["training_notes"] = list(result.get("training_notes", []))
+                ws.state["training_notes"] = start_notes + list(
+                    result.get("training_notes", [])
+                )
                 ws.save()
+            if mode == "single":
+                best_epochs = [result["best_epoch"]]
+                stopped_early = bool(result.get("stopped_early"))
+            else:
+                members = result["members"]
+                best_epochs = [int(e) for e in members["best_epoch"]]
+                stopped_early = bool(
+                    (members["completed_epoch"] < body.epochs).any()
+                )
             return {
                 "completed_epoch": result["completed_epoch"],
                 "device": result["device"],
+                "best_epochs": best_epochs,
+                "stopped_early": stopped_early,
             }
 
         return jobs.start("train", work)

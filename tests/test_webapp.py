@@ -85,6 +85,21 @@ def test_page_and_empty_state_are_served(client):
         "gradient_clip_norm": 5.0,
     }
     assert "vmmin" not in page.text.lower()
+    # The step-by-step page: a start screen with three paths, and every step.
+    for marker in ("start-train", "open-model", "open-project"):
+        assert f'id="{marker}"' in page.text
+    for step in (
+        "model", "data", "check", "split", "network",
+        "optimise", "train", "evaluate", "predict", "save",
+    ):
+        assert f'id="step-{step}"' in page.text
+    # Better committee defaults than 1 member / 10 epochs, with early stopping.
+    assert state["training_defaults"] == {
+        "members": 5,
+        "epochs": 2000,
+        "learning_rate": 0.001,
+        "early_stopping_patience": 30,
+    }
     error = client.post("/api/prepare", json={})
     assert error.status_code == 400 and "Upload" in error.json()["detail"]
 
@@ -176,8 +191,9 @@ def test_modern_committee_flow_through_the_api(client, tmp_path):
 def test_point_baseline_continues_and_settings_changes_clear_the_model(client):
     _prepare(client)
     _run(client, "/api/settings", {"output_mode": "point"})
-    first = _run(client, "/api/train", {"epochs": 2, "learning_rate": 0.01})
-    second = _run(client, "/api/train", {"epochs": 2, "learning_rate": 0.01})
+    once = {"epochs": 2, "learning_rate": 0.01, "members": 1}
+    first = _run(client, "/api/train", once)
+    second = _run(client, "/api/train", once)
     assert first["result"]["completed_epoch"] == 2
     assert second["result"]["completed_epoch"] == 4
     _run(client, "/api/evaluate", {"split": "test"})
@@ -224,7 +240,10 @@ def test_optimisation_and_legacy_committee(client):
 
 def test_jobs_can_be_stopped(client):
     _prepare(client)
-    response = client.post("/api/train", json={"epochs": 2000, "learning_rate": 0.01})
+    response = client.post(
+        "/api/train",
+        json={"epochs": 2000, "learning_rate": 0.01, "early_stopping_patience": 0},
+    )
     assert response.json()["status"] == "running"
     assert client.post("/api/prepare", json={}).status_code == 409
     client.post("/api/job/cancel")
@@ -277,7 +296,9 @@ def test_lr_scheduler_settings_training_and_saving(client):
     )
     # min_lr above the learning rate is refused before a job starts.
     _run(client, "/api/settings", {"lr_scheduler": {"enabled": True, "min_lr": 0.1}})
-    response = client.post("/api/train", json={"epochs": 1, "learning_rate": 0.01})
+    response = client.post(
+        "/api/train", json={"epochs": 1, "learning_rate": 0.01, "members": 1}
+    )
     assert response.status_code == 400
     assert "minimum learning rate" in response.json()["detail"]
 
@@ -286,7 +307,7 @@ def test_lr_scheduler_settings_training_and_saving(client):
         "/api/settings",
         {"lr_scheduler": {"min_lr": 1e-5, "patience": 1, "factor": 0.2}},
     )
-    _run(client, "/api/train", {"epochs": 4, "learning_rate": 0.01})
+    _run(client, "/api/train", {"epochs": 4, "learning_rate": 0.01, "members": 1})
     state = client.get("/api/state").json()
     history = state["tables"]["history"]
     assert "learning_rate" in history["columns"]
@@ -338,3 +359,50 @@ def test_search_uses_scheduler_only_when_asked(client):
     _run(client, "/api/optimise", search)
     state = client.get("/api/state").json()["state"]
     assert state["training_config"]["lr_scheduler"]["patience"] == 1
+
+
+def test_training_stops_early_and_reports_best_epochs(client):
+    _prepare(client)
+    job = _run(
+        client,
+        "/api/train",
+        {
+            "epochs": 400,
+            "learning_rate": 0.05,
+            "members": 2,
+            "early_stopping_patience": 3,
+        },
+    )
+    result = job["result"]
+    assert result["stopped_early"] is True
+    assert result["completed_epoch"] < 400
+    assert len(result["best_epochs"]) == 2
+    state = client.get("/api/state").json()["state"]
+    assert state["training_config"]["early_stopping_patience"] == 3
+    for member in state["training_config"]["committee_members"]:
+        assert member["completed_epoch"] < 400
+        assert member["best_epoch"] <= member["completed_epoch"]
+
+    # 0 switches early stopping off: every epoch is run.
+    job = _run(
+        client,
+        "/api/train",
+        {"epochs": 5, "members": 1, "early_stopping_patience": 0},
+    )
+    assert job["result"]["completed_epoch"] == 5
+    assert job["result"]["stopped_early"] is False
+    state = client.get("/api/state").json()["state"]
+    assert state["training_config"]["early_stopping_patience"] is None
+
+
+def test_early_stopping_is_switched_off_without_a_validation_split(client):
+    data = _catalogue()
+    _run(client, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    _run(client, "/api/selection", {"inputs": ["g", "r"], "targets": ["logsigma"]})
+    _run(client, "/api/prepare", {"train_percent": 80, "validation_percent": 0})
+    _run(client, "/api/network", {"hidden_layers": [4], "hidden_activations": ["tanh"]})
+    job = _run(client, "/api/train", {"epochs": 3, "members": 1})
+    assert job["result"]["completed_epoch"] == 3
+    state = client.get("/api/state").json()["state"]
+    assert state["training_config"]["early_stopping_patience"] is None
+    assert any("Early stopping switched off" in n for n in state["training_notes"])
