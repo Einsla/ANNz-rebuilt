@@ -978,8 +978,19 @@ function candidateDiagram(r) {
         : "") +
       `</div><span class="net-caption">hidden ${i + 1}</span></div>`;
   });
+  // Output symbols in maths notation (MathML, drawn by the browser itself):
+  // μ and σ per target for Gaussian output, ŷ per target for point output.
+  const sub = (sym, t) => `<msub>${sym}<mtext>${attribute(t)}</mtext></msub>`;
+  const yHat = '<mover accent="true"><mi>y</mi><mo>^</mo></mover>';
   const outputs = targets.length
-    ? targets.map((t) => (gaussian ? `${attribute(t)}: μ, σ` : attribute(t))).join("<br>")
+    ? targets
+        .map(
+          (t) =>
+            `<math display="block">${
+              gaussian ? `${sub("<mi>μ</mi>", t)}<mo>,</mo><mspace width="0.4em"></mspace>${sub("<mi>σ</mi>", t)}` : sub(yHat, t)
+            }</math>`,
+        )
+        .join("")
     : "choose targets first";
   html +=
     (sizes.length < 10
