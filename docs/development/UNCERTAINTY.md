@@ -36,7 +36,7 @@ Validation selection always uses the ordinary NLL, whatever `beta_nll` is.
 ### Point baseline and health check
 
 Point networks (MSE) are kept as a baseline. `compare_point_and_gaussian`
-(`baseline.py`, or **Run health check** in step 7 of the web app) trains a
+(`baseline.py`, or **Run health check** in the Evaluate step of the web app) trains a
 point and a Gaussian network on the same split, architecture, activations and
 seed and reports RMSE and bias for both, the Gaussian's mean `sigma_learned`
 next to the point RMS residual, and the Gaussian's `coverage_68`. It warns if

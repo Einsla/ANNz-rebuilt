@@ -17,6 +17,42 @@ Each release updates `version` in `pyproject.toml`, `__version__` in
 `src/annz_rebuilt/__init__.py`, the version line in `README.md` and the user
 guide, and adds an entry below.
 
+## [5.2.0] - 2026-12-08
+
+### Changed
+- The web page is now a step-by-step wizard. A start screen offers **Train a
+  new model**, **Predict with a trained model** and **Open a saved project**
+  (plus **Continue where you left off**), and each path shows only the steps
+  it needs. One step is open at a time with Back/Next; finished steps fold to
+  a one-line summary with a tick; later steps are greyed out until the steps
+  they need are done, and a disabled Next says why. A banner says what to do
+  next.
+- Steps reordered: Data and variables (now including the measurement-error
+  columns) → Check the data → Split → Network → Optimise → Train → Evaluate
+  (with the health check) → Predict → Save. Check the data, Optimise, the
+  health check and (when training) Predict are marked **Optional** and can
+  be skipped.
+- Expert settings (rows per batch/chunk, mini-batch size, minimum sigma,
+  search epochs and patience, early-stopping patience, input noise, Gaussian
+  safeguards, scheduler, Monte Carlo draws, including sigma_input) are under
+  **Advanced settings**. The basic Train view shows only members, max epochs
+  and learning rate.
+- One uncertainty panel (Jacobian or Monte Carlo) is shared by Evaluate and
+  Predict.
+- Web training defaults: **5 members** and **2000 max epochs** (was 1 and 10).
+
+### Added
+- **Early-stopping patience** in the Train step (default 30 epochs, 0 = off;
+  API: `early_stopping_patience` on `/api/train`). Without a validation split
+  it is switched off with a training note. The finished-training message says
+  whether training stopped early and which epoch(s) were kept, and the
+  setting is saved in `training_config`.
+- Hover help (?) for scaled units, NLL, beta-NLL, MSE, the four sigmas,
+  coverage_68, members, epochs, and the training/validation/test splits.
+
+No library, Streamlit or saved-format changes: checkpoints stay at format 2,
+model bundles at 5 and project ZIPs at 8.
+
 ## [5.1.0] - 2026-12-07
 
 ### Added

@@ -1,6 +1,6 @@
 # Local app quick start
 
-**Version 5.1.0** is the current release. It adds an optional learning-rate scheduler. Adam is the only optimiser, the Gaussian output is the default and the point output is kept as a baseline; files saved before 5.0.0 cannot be opened. The local web app is the default and the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
+**Version 5.2.0** is the current release. The web page is now a step-by-step wizard with a start screen, and training has early stopping with better committee defaults. Version 5.1.0 added an optional learning-rate scheduler. Adam is the only optimiser, the Gaussian output is the default and the point output is kept as a baseline; files saved before 5.0.0 cannot be opened. The local web app is the default and the Streamlit interface remains available. The release changes are summarised in the [changelog](../../CHANGELOG.md).
 
 For the latest reviewed implementation state and known parity gaps, see the [22 November 2026 code-review checkpoint](../checkpoints/2026-11-22-deep-code-review.md).
 
@@ -38,21 +38,53 @@ For development:
 
 ## Where your work is kept
 
-The web app saves the uploaded catalogue, settings, trained model, reports and prediction files in `Documents/Galaxy Neural Network Analysis/workspace`. Refreshing the browser or restarting the app keeps them. **Start a new analysis** (top right) clears the workspace except earlier prediction files. Prediction CSVs are listed in step 8 for download.
+The web app saves the uploaded catalogue, settings, trained model, reports and prediction files in `Documents/Galaxy Neural Network Analysis/workspace`. Refreshing the browser or restarting the app keeps them. Choosing **Train a new model** on the start screen while work is in the workspace asks first, then clears it (earlier prediction files are kept). Prediction CSVs are listed in the Predict step for download.
 
 ## Workflow
 
-1. Upload a CSV or TSV file with a header row.
-2. Choose one or more input columns and target columns.
-3. Analyze the catalogue to review invalid values, summary statistics, and exploratory correlations.
-4. Prepare deterministic training, validation, and test splits. Invalid rows are excluded; input and target scaling is fitted from training rows only.
-5. Choose the output (**Gaussian**, the default, or **Point (baseline)**) and describe the network: hidden-layer widths and one activation per layer.
-6. Optionally compare activation functions and learning rates. Each candidate is trained with Adam from fresh weights in the chosen output mode and ranked by validation loss (NLL for Gaussian, MSE for point), with optional early stopping. The search is capped at 24 candidates.
-7. Train with Adam. **Members** = 1 trains one network; more members train a committee.
-8. Evaluate on validation or test data using MAE, RMSE, R-squared, and ANNz+ photo-z metrics when the target is a recognised redshift column.
-9. Upload a catalogue with the selected input columns to write predictions as CSV.
+The page opens on a **start screen** with three choices. Each one shows only the steps it needs:
 
-Map input measurement-error columns in the **Input measurement-error columns** box before section 6. The same mapping is used for modern-committee training noise, evaluation and prediction.
+| Start screen choice | Steps |
+|---|---|
+| **Train a new model** | Data and variables → Check the data *(optional)* → Split the data → Describe the network → Optimise the activations *(optional)* → Train → Evaluate (+ health check, *optional*) → Predict *(optional)* → Save |
+| **Predict with a trained model** | Load the trained model (`.annzmodel`) → Predict |
+| **Open a saved project** | opens a project ZIP, then continues the training path at the first step that is not finished |
+
+If the workspace already holds work, a **Continue where you left off** card appears too. **Start screen** (top right) goes back to it without clearing anything.
+
+**How the steps work**
+
+- One step is open at a time, with **Back** and **Next** buttons. The banner at the top says what to do in the current step.
+- Finished steps fold up to a one-line summary with a ✓ (for example "galaxies.csv: g, r → logsigma; 2 error columns"). Click one to open it again.
+- Later steps are greyed out, with the step they wait for ("Available after "Split the data""). **Next** stays disabled until the current step is done and says why.
+- Optional steps have an **Optional** badge and a **Skip this step** button.
+- Settings most people never change are under **Advanced settings** in each step, with sensible defaults.
+- Hover over (or tab to) a small **?** to read what a term means: scaled units, NLL, beta-NLL, sigma_model, sigma_learned, sigma_input, sigma_total, coverage_68, validation and test rows.
+
+**The training steps**
+
+1. **Data and variables:** upload a CSV or TSV file with a header row, tick the inputs and targets, click **Use these variables**, then map each input's measurement-error column (optional). The same mapping is used for modern-committee training noise, evaluation and prediction.
+2. **Check the data** *(optional)*: reports invalid values, summary statistics and exploratory correlations. Rows with bad values are skipped automatically later anyway.
+3. **Split the data:** deterministic training, validation and test splits. Input and target scaling is fitted from training rows only. Advanced: rows read at a time, mini-batch size.
+4. **Describe the network:** the output (**Gaussian**, the default, or **Point (baseline)**), hidden-layer widths and one activation per layer, then **Use this network**. Advanced: the minimum sigma.
+5. **Optimise the activations** *(optional)*: each ticked combination of activations and learning rates is trained with Adam from fresh weights in the chosen output mode and ranked by validation loss (NLL for Gaussian, MSE for point). The search is capped at 24 candidates. Advanced: epochs and early-stopping patience per candidate, and the scheduler option.
+6. **Train:** the basic view has only **Members**, **Max epochs**, **Learning rate** and **Train**. Advanced: early-stopping patience, training-input noise, the Gaussian safeguards and the learning-rate scheduler.
+7. **Evaluate:** MAE, RMSE, R-squared, coverage_68 for Gaussian models, and ANNz+ photo-z metrics when the target is a recognised redshift column. The optional health check is a fold-out panel in this step.
+8. **Predict** *(optional here)*: upload a catalogue with the model's input columns to write predictions as CSV.
+9. **Save:** download the trained model (`.annzmodel`) and/or a full project ZIP. A settings ZIP and the architecture JSON are under **More downloads**.
+
+The **uncertainty settings** (Jacobian or Monte Carlo for `sigma_input`, draws, and whether `sigma_input` is included in `sigma_total`) are one shared panel, shown in both Evaluate and Predict.
+
+### Training defaults and early stopping
+
+| Setting | Default | Purpose |
+|---|---|---|
+| Members | 5 | networks trained from different random starts; their spread is sigma_model |
+| Max epochs | 2000 | upper limit only |
+| Learning rate | 0.001 | Adam step size |
+| Early-stopping patience (Advanced) | 30 epochs (0 = off) | stops when the validation loss has not improved for this many epochs and keeps the best epoch |
+
+Early stopping needs a validation split; without one it is switched off and a note says so. The message after training says whether it stopped early and which epoch(s) were kept. Keep the scheduler patience smaller than the early-stopping patience.
 
 ### Output and members
 
@@ -63,7 +95,7 @@ Map input measurement-error columns in the **Input measurement-error columns** b
 | Point (baseline) | 1 | one point network; training again continues it |
 | Point (baseline) | N | legacy ANNzPlus committee of N point networks |
 
-Gaussian networks can add training-input noise from the mapped error columns. Choose Jacobian or Monte Carlo for `sigma_input`, and whether `sigma_input` is included in `sigma_total`, in the uncertainty settings above section 7. See the [uncertainty guide](../development/UNCERTAINTY.md).
+Gaussian networks can add training-input noise from the mapped error columns. Choose Jacobian or Monte Carlo for `sigma_input`, and whether `sigma_input` is included in `sigma_total`, in the shared uncertainty settings of the Evaluate and Predict steps. See the [uncertainty guide](../development/UNCERTAINTY.md).
 
 ### Gaussian training safeguards
 
@@ -76,7 +108,7 @@ Gaussian networks can add training-input noise from the mapped error columns. Ch
 
 ### Learning-rate scheduler (optional)
 
-Below the training settings in step 6. Off by default, so the learning rate stays constant.
+Under **Advanced settings** in the Train step. Off by default, so the learning rate stays constant.
 
 | Setting | Default | Purpose |
 |---|---|---|
@@ -85,20 +117,19 @@ Below the training settings in step 6. Off by default, so the learning rate stay
 | Patience (epochs) | 10 | epochs without a better validation loss before a drop |
 | Minimum learning rate | 0.000001 | the rate never goes below this; must not exceed the starting rate |
 
-It watches the validation loss (NLL for Gaussian, MSE for point), ignores MSE warm-start epochs and needs a validation split; without one it is switched off and a note appears above the training history. Each committee member has its own scheduler. The training history and chart show the learning rate of every epoch (dashed line, right-hand log axis). When you continue training a single point network, the scheduler carries on from where it stopped, but the learning rate you enter now is used as the new starting rate. In step 5 the search uses a constant learning rate unless you tick **Also use the learning-rate scheduler in the search**; a warning appears if the scheduler patience is not smaller than the search's early-stopping patience. The settings are saved in settings/project ZIPs and model bundles.
+It watches the validation loss (NLL for Gaussian, MSE for point), ignores MSE warm-start epochs and needs a validation split; without one it is switched off and a note appears above the training history. Each committee member has its own scheduler. The training history and chart show the learning rate of every epoch (dashed line, right-hand log axis). When you continue training a single point network, the scheduler carries on from where it stopped, but the learning rate you enter now is used as the new starting rate. In the Optimise step the search uses a constant learning rate unless you tick **Also use the learning-rate scheduler in the search**; a warning appears if the scheduler patience is not smaller than the search's early-stopping patience. The settings are saved in settings/project ZIPs and model bundles.
 
-**Comparing off and on fairly:** keep the catalogue, preparation (percentages and seed), network, output mode, safeguards, members, starting learning rate and epochs the same, and only change the scheduler. Train once with it off, download the model or project, then train again with it on. Compare the best validation loss and the epoch it was reached (from the history), and in step 7 the test RMSE and coverage_68. Repeat with another seed if the difference is small.
+**Comparing off and on fairly:** keep the catalogue, preparation (percentages and seed), network, output mode, safeguards, members, starting learning rate and epochs the same, and only change the scheduler. Train once with it off, download the model or project, then train again with it on. Compare the best validation loss and the epoch it was reached (from the history), and in the Evaluate step the test RMSE and coverage_68. Repeat with another seed if the difference is small.
 
 ### Health check against the point baseline
 
-In step 7, **Run health check** trains a point and a Gaussian network on the same split, architecture, activations and seed. Compare:
+In the Evaluate step, open **Health check** and click **Run health check**. It trains a point and a Gaussian network on the same split, architecture, activations and seed. Compare:
 
 - **RMSE and bias:** the Gaussian should predict about as well as the point baseline. A warning appears if its RMSE is more than 10% worse.
 - **mean sigma_learned vs the point RMS residual:** these should be similar; the learned width estimates the scatter the network cannot explain.
 - **coverage_68:** about 0.68 if the widths are well sized; a warning appears outside 0.60-0.76.
 
 If the Gaussian is clearly worse, try more epochs, an MSE warm-start, beta-NLL = 0.5 or a different learning rate.
-10. Download a reusable settings ZIP or a full project ZIP.
 
 **Important:** Use validation results for model selection. Keep the test split for final assessment after architecture and hyperparameters have been chosen. The optimiser does not inspect the test split.
 

@@ -1,6 +1,6 @@
 # ANNzPlus Python Rebuild
 
-**Version 5.1.0** - adds an optional `ReduceLROnPlateau` learning-rate scheduler (off by default) and records the learning rate of every epoch. Version 5.0.0: Adam is the only optimiser (legacy vmmin was removed by decision; it remains available at git tag `v2.0.0`), the Gaussian (mean + learned width) output is the default, and the point (MSE) output is kept as a baseline for comparison and health checks. Files saved before 5.0.0 can no longer be opened. Version 4.0.0 introduced per-layer `hidden_activations`; 3.1.0 the local web app and ML guide; 3.0.0 modern committee uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
+**Version 5.2.0** - the web page is a step-by-step wizard (start screen with three paths, one step at a time, optional steps marked, expert settings under Advanced settings) and web training gets early stopping with 5-member / 2000-epoch / patience-30 defaults. Version 5.1.0 added an optional `ReduceLROnPlateau` learning-rate scheduler (off by default) and records the learning rate of every epoch. Version 5.0.0: Adam is the only optimiser (legacy vmmin was removed by decision; it remains available at git tag `v2.0.0`), the Gaussian (mean + learned width) output is the default, and the point (MSE) output is kept as a baseline for comparison and health checks. Files saved before 5.0.0 can no longer be opened. Version 4.0.0 introduced per-layer `hidden_activations`; 3.1.0 the local web app and ML guide; 3.0.0 modern committee uncertainties and Python 3.14 support. See [CHANGELOG.md](CHANGELOG.md) for the full change history.
 
 ## Project overview
 
@@ -49,7 +49,7 @@ For development:
 
 - Catalogues are copied to disk in pieces, so there is no 200 MB upload limit.
 - Training, analysis, evaluation and prediction run in the background with a progress bar and a Stop button.
-- Your work is kept in `Documents/Galaxy Neural Network Analysis/workspace`, so refreshing the page or restarting the app does not lose a trained model. **Start a new analysis** clears it.
+- Your work is kept in `Documents/Galaxy Neural Network Analysis/workspace`, so refreshing the page or restarting the app does not lose a trained model. **Train a new model** on the start screen clears it (after asking).
 - New to machine learning? Read [docs/ML_GUIDE.md](docs/ML_GUIDE.md).
 
 ## Application workflow
@@ -75,7 +75,7 @@ The test split is held out from architecture and hyperparameter selection. It sh
 
 ### Health check: Gaussian versus the point baseline
 
-Step 7 of the web app has a **Run health check** button (library function `compare_point_and_gaussian`). It trains one point and one Gaussian network on the same split, architecture, activations and seed, then shows side by side the RMSE and bias of both, the Gaussian's mean `sigma_learned` next to the point model's RMS residual, and the Gaussian's 68% coverage. It warns if the Gaussian RMSE is more than 10% worse than the point baseline, or if coverage is outside 0.60-0.76. In a healthy model the RMSEs are similar, the mean `sigma_learned` is close to the point RMS residual, and coverage is near 0.68.
+The Evaluate step of the web app has an optional **Health check** panel (library function `compare_point_and_gaussian`). It trains one point and one Gaussian network on the same split, architecture, activations and seed, then shows side by side the RMSE and bias of both, the Gaussian's mean `sigma_learned` next to the point model's RMS residual, and the Gaussian's 68% coverage. It warns if the Gaussian RMSE is more than 10% worse than the point baseline, or if coverage is outside 0.60-0.76. In a healthy model the RMSEs are similar, the mean `sigma_learned` is close to the point RMS residual, and coverage is near 0.68.
 
 ## Repository map
 
