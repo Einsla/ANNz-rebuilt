@@ -800,9 +800,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             else:
                 members = result["members"]
                 best_epochs = [int(e) for e in members["best_epoch"]]
-                stopped_early = bool(
-                    (members["completed_epoch"] < body.epochs).any()
-                )
+                stopped_early = bool((members["completed_epoch"] < body.epochs).any())
             return {
                 "completed_epoch": result["completed_epoch"],
                 "device": result["device"],

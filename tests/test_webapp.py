@@ -89,8 +89,16 @@ def test_page_and_empty_state_are_served(client):
     for marker in ("start-train", "open-model", "open-project"):
         assert f'id="{marker}"' in page.text
     for step in (
-        "model", "data", "check", "split", "network",
-        "optimise", "train", "evaluate", "predict", "save",
+        "model",
+        "data",
+        "check",
+        "split",
+        "network",
+        "optimise",
+        "train",
+        "evaluate",
+        "predict",
+        "save",
     ):
         assert f'id="step-{step}"' in page.text
     # Better committee defaults than 1 member / 10 epochs, with early stopping.

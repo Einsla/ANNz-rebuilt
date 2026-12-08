@@ -116,7 +116,7 @@ details[open].advanced, details[open].optional-block { background: #fafbfd; }
 main { max-width: 1150px; margin: 0 auto; padding: 1rem 2rem; }
 section {
   background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
-  padding: 1.2rem 1.4rem; margin: 0.8rem 0; scroll-margin-top: 3.5rem;
+  padding: 1.2rem 1.4rem; margin: 0.8rem 0; scroll-margin-top: 6rem;
 }
 
 .row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.8rem; margin: 0.5rem 0; }
@@ -124,6 +124,12 @@ label { font-size: 0.88rem; display: inline-flex; flex-direction: column; gap: 0
 label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
   flex-direction: row; align-items: center; gap: 0.35rem;
 }
+/* A label with a ? keeps the ? next to its text, with the field below. */
+label:has(> .term) {
+  display: inline-grid; grid-template-columns: auto auto; justify-content: start;
+  align-items: center; column-gap: 0.3rem;
+}
+label:has(> .term) > input, label:has(> .term) > select { grid-column: 1 / -1; }
 input[type="number"], select {
   padding: 0.35rem 0.45rem; border: 1px solid var(--line); border-radius: 6px;
   font: inherit; min-width: 6rem; background: var(--paper);

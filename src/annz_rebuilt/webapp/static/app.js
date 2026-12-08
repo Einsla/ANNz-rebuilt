@@ -143,7 +143,7 @@ function formatCell(value) {
 function drawTable(elementId, table, highlightRow = -1, maxRows = 300) {
   const element = $(elementId);
   if (!table) {
-    element.innerHTML = '<p class="muted">Nothing yet.</p>';
+    element.innerHTML = "";
     return;
   }
   const head = table.columns.map((c) => `<th>${c}</th>`).join("");
@@ -671,6 +671,7 @@ function render() {
   drawErrorColumns(s);
 
   // Check data
+  $("check-results").hidden = !current.tables.quality;
   drawTable("quality", current.tables.quality);
   drawTable("correlations", current.tables.correlations);
 
@@ -863,7 +864,13 @@ function updateSearchCount() {
 // ---------------------------------------------------------------------------
 
 function confirmFreshStart() {
-  return !hasWork() || confirm("Start a new analysis? This forgets the current catalogue, settings and trained model.");
+  return (
+    !hasWork() ||
+    confirm(
+      "This replaces the current analysis: its catalogue, settings and trained model are " +
+      "forgotten (download them first if you need them). Continue?",
+    )
+  );
 }
 
 $("start-train").onclick = () => {
@@ -882,6 +889,10 @@ $("go-home").onclick = () => {
 };
 
 function openModel(inputId) {
+  if (inputId === "open-model" && !confirmFreshStart()) {
+    $(inputId).value = "";
+    return;
+  }
   filledForms = false;
   startPath("predict");
   act(() => api("POST", "/api/open/model", uploadForm(inputId)));
@@ -889,6 +900,10 @@ function openModel(inputId) {
 $("open-model").onchange = () => openModel("open-model");
 $("open-model-2").onchange = () => openModel("open-model-2");
 $("open-project").onchange = () => {
+  if (!confirmFreshStart()) {
+    $("open-project").value = "";
+    return;
+  }
   filledForms = false;
   startPath("train");
   act(() => api("POST", "/api/open/project", uploadForm("open-project")));
