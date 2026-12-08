@@ -1006,7 +1006,7 @@ function drawCandidates() {
         `<div class="candidate-head">` +
         (several ? `<strong>Candidate ${r + 1}</strong>` : "") +
         `<label>Hidden layers <input type="text" class="candidate-layers" data-row="${r}" value="${attribute(row.layers)}" placeholder="10,10"></label>` +
-        (several ? `<button type="button" class="remove-candidate" data-row="${r}">Remove candidate</button>` : "") +
+        (several ? `<button type="button" class="remove-candidate secondary" data-row="${r}">Remove candidate</button>` : "") +
         `</div>` +
         `<div class="net-diagram" id="candidate-diagram-${r}">${candidateDiagram(r)}</div>` +
         `</div>`,
