@@ -79,7 +79,7 @@ Splits the usable rows once into training, validation and test sets (default
 column is then scaled using the training rows only.
 
 Keep some validation rows: early stopping, the learning-rate scheduler and
-the activation search all need them. Keep the test rows untouched until the
+the candidate comparison all need them. Keep the test rows untouched until the
 end; nothing in the app uses them to make a choice.
 
 ### 4. Describe the network

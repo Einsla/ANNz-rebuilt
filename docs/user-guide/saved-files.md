@@ -14,7 +14,7 @@ What each file the app writes contains, and how to use it again.
 
 Contains the best-validation network weights (or all committee members), the
 matching Adam state, the architecture, the training-row scaling values, the
-training settings, the full loss history, any search results, the evaluation
+training settings, the full loss history, any candidate-comparison results, the evaluation
 report and the error-column mapping. It does not contain the catalogue.
 
 To use it: on the start screen choose **Predict with a trained model**, load

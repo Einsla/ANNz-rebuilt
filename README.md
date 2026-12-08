@@ -46,12 +46,13 @@ The app is a step-by-step wizard. To train a model you:
    input's measurement-error column;
 2. optionally check the data for missing or invalid values;
 3. split the rows into training, validation and test sets;
-4. describe the network (layer sizes and activation functions);
-5. optionally search for the best activation functions;
-6. train one network or a committee of networks with Adam;
-7. evaluate on the test set, with an optional health check;
-8. predict for new galaxies and download a CSV;
-9. save the trained model (`.annzmodel`) or the whole project (ZIP).
+4. describe the network: one layout, or several candidate layouts and
+   activations that the app compares on the validation set (each result is
+   saved and reused when the same comparison runs again);
+5. train one network or a committee of networks with Adam;
+6. evaluate on the test set, with an optional health check;
+7. predict for new galaxies and download a CSV;
+8. save the trained model (`.annzmodel`) or the whole project (ZIP).
 
 Each prediction can come with separate uncertainty terms: from the input
 measurement errors (`sigma_input`), from disagreement between networks
