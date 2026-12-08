@@ -384,7 +384,7 @@ def test_older_workspaces_get_the_scheduler_switched_on(tmp_path):
     workspace = Workspace(folder)
     assert workspace.state["lr_scheduler"]["enabled"] is True
     assert workspace.state["lr_scheduler"]["patience"] == 7
-    assert workspace.state["state_version"] == 3
+    assert workspace.state["state_version"] == 4
     # sigma_input in sigma_total is no longer a saved choice.
     assert "include_sigma_input" not in workspace.state["uncertainty"]
 
@@ -622,3 +622,37 @@ def test_candidate_comparison_rejects_bad_candidates(client):
     response = client.post("/api/optimise", json={**base, "candidates": many})
     assert response.status_code == 400
     assert "maximum" in response.json()["detail"]
+
+
+def test_auto_layers_from_older_versions_are_migrated(tmp_path):
+    from annz_rebuilt.webapp.workspace import Workspace
+
+    def load(name, state, files=()):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "state.json").write_text(
+            json.dumps({"state_version": 3, **state}), encoding="utf-8"
+        )
+        for file in files:
+            (folder / file).write_text("x", encoding="utf-8")
+        return Workspace(folder).state
+
+    old = {
+        "hidden_layers": [6, 3],
+        "hidden_activations": ["tanh", "relu"],
+        "auto_activations": [True, False],
+        "network_candidates": [
+            {"hidden_layers": [6, 3], "activations": ["auto", "relu"]}
+        ],
+    }
+    # Never searched: the Auto layer was only a placeholder, so the network
+    # must be confirmed again.
+    state = load("placeholder", old)
+    assert state["auto_activations"] is None
+    assert state["hidden_activations"] is None
+    assert state["network_candidates"][0]["activations"] == ["tanh", "relu"]
+    assert state["state_version"] == 4
+    # Already searched (or trained): the chosen activations are kept.
+    state = load("searched", old, files=["optimisation.csv"])
+    assert state["auto_activations"] is None
+    assert state["hidden_activations"] == ["tanh", "relu"]

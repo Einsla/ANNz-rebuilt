@@ -16,6 +16,23 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.7.1] - 2026-12-08
+
+### Changed
+- The **Auto** activation option is removed from Describe the network. Every
+  layer now has a real activation (tanh by default). To compare activations,
+  add candidates that differ only in them; **+ Add candidate** copies the last
+  row's activations. One candidate is used as it is (**Use this network**);
+  several are compared (**Compare candidates**), as is one candidate with
+  several learning rates under Advanced settings. The "Activations Auto
+  tries" setting is gone.
+- Workspaces saved by 5.4.0 to 5.7.0 with Auto layers are migrated when
+  loaded (state version 4): if a search had run or a model was trained, the
+  chosen activations are kept; otherwise the layer shows tanh and the network
+  has to be confirmed again. `/api/network` still accepts `auto_activations`
+  and `/api/optimise` still accepts several activations per layer, for
+  scripts.
+
 ## [5.7.0] - 2026-12-08
 
 ### Changed

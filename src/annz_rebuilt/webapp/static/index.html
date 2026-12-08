@@ -134,8 +134,8 @@
       <p class="hint" id="output-help"></p>
       <h3>Hidden layers and activations
         <span class="term" tabindex="0" data-tip="Type the neurons in each hidden layer, separated by commas: 10 is one layer of 10, 10,10 is two layers. The activation is the function each hidden neuron applies to its weighted inputs (for example tanh); it decides what kind of curves the network can fit.">?</span></h3>
-      <p class="hint">Describe one network, or add more candidates to compare them. A layer on <strong>Auto</strong> tries several activations and keeps the best.
-        With one candidate and no Auto layer, <strong>Use this network</strong> takes it as it is. Otherwise <strong>Compare candidates</strong> trains each one briefly,
+      <p class="hint">Describe one network, or add more candidates (other layer sizes, depths or activations) to compare them. Every layer starts on tanh.
+        With one candidate, <strong>Use this network</strong> takes it as it is. With several, <strong>Compare candidates</strong> trains each one briefly,
         and the lowest validation loss wins (NLL <span class="term" tabindex="0" data-tip="Negative log-likelihood: the Gaussian network's loss. It rewards a correct mean and an honest width. Lower is better, and it can be negative.">?</span> for Gaussian,
         MSE <span class="term" tabindex="0" data-tip="Mean squared error: the point network's loss.">?</span> for point). The test split is never used.</p>
       <div id="candidates"></div>
@@ -144,8 +144,6 @@
       </div>
       <p id="search-count" class="muted"></p>
       <details class="advanced"><summary>Advanced settings</summary>
-        <h3>Activations Auto tries</h3>
-        <div id="auto-choices" class="checklist inline"></div>
         <h3>Comparison</h3>
         <div class="row">
           <label>Max epochs per candidate <input type="number" id="search-epochs" value="80" min="1"></label>

@@ -14,8 +14,8 @@ checked. It describes version 5.6.1.
 | How you run it | command line, parameter files, one source folder per activation | local web app wizard or Python functions | intentional |
 | Data format | whitespace records: inputs, their errors, optional targets | CSV/TSV with named columns and an input → error-column mapping | intentional |
 | Network | fully connected, bias on every node, linear outputs | same | same |
-| Activations | Tanh, Sigmoid, Leaky ReLU (slope 0.01), ReLU, Mish, Softplus, SiLU; one per build | same seven; each hidden layer can use a different one, and **Auto** (the default) lets the candidate comparison pick it | same, extended |
-| Choosing the activation | compile and train each activation folder, compare by hand | **Compare candidates** in Describe the network: trains every combination of the Auto layers briefly and keeps the one with the lowest validation loss (5.4.0, Auto default 5.5.0, merged into Describe the network 5.7.0) | intentional |
+| Activations | Tanh, Sigmoid, Leaky ReLU (slope 0.01), ReLU, Mish, Softplus, SiLU; one per build | same seven; each hidden layer can use a different one (tanh by default) | same, extended |
+| Choosing the activation | compile and train each activation folder, compare by hand | **Compare candidates** in Describe the network: candidates that differ in their activations are trained briefly and the one with the lowest validation loss is kept (search added in 5.4.0, merged into Describe the network in 5.7.0, the Auto option replaced by explicit candidates in 5.7.1) | intentional |
 | Choosing the layout | write one layout per parameter file, train each, compare by hand | list candidate layouts (e.g. 10 and 10,10) in Describe the network; **Compare candidates** ranks them by validation loss and saves each result as a JSON file that is reused when the same comparison runs again (5.7.0) | intentional |
 | Output | one value per target | Gaussian (value + learned width) by default; one value ("point") as baseline | intentional |
 | Loss | squared error plus weight decay | Gaussian NLL (default) or MSE (point); no weight decay | intentional |
@@ -81,8 +81,8 @@ checked. It describes version 5.6.1.
 6. **R2** is reported using the evaluated split's own mean. Predictive Q2 was
    removed in 5.0.0 (almost identical to R2 for large samples).
 7. **Candidate comparison and learning-rate adaptation replace hand tuning.**
-   Describe the network compares candidate layouts and the activations of
-   Auto layers; every candidate uses the starting learning rate by default,
+   Describe the network compares the candidate networks you list (layouts
+   and activations); every candidate uses the starting learning rate by default,
    and comparing several learning rates is an Advanced option, because the
    scheduler adapts the rate during training. Each result is saved as a JSON
    file and reused only when the catalogue, split, inputs, targets, output,

@@ -43,9 +43,9 @@ DEFAULT_STATE: dict[str, Any] = {
     "preparation": None,
     "hidden_layers": [10],
     "hidden_activations": None,
-    # One flag per hidden layer: True = "Auto" in the web page, so the
-    # activation-search step picks that layer's activation (and is required).
-    # None = no layer is Auto.
+    # Before 5.7.1 a layer could be "Auto" (one flag per layer). The page no
+    # longer offers it; older workspaces are migrated when loaded. Kept for
+    # scripts that still send the flags.
     "auto_activations": None,
     # The candidate networks typed in the Network step, as the page shows
     # them: [{"hidden_layers": [10, 10], "activations": ["auto", "tanh"]}].
@@ -53,8 +53,9 @@ DEFAULT_STATE: dict[str, Any] = {
     "network_candidates": None,
     # Version of the saved settings: 2 = scheduler on by default (5.5.0),
     # 3 = (5.6.0 only) a choice for sigma_input in sigma_total, since 5.6.1
-    # decided automatically from the model, so the key is dropped on loading.
-    "state_version": 3,
+    # decided automatically from the model, so the key is dropped on loading;
+    # 4 = no "Auto" activations (5.7.1): older Auto layers are migrated.
+    "state_version": 4,
     # "gaussian" (default) or "point" (baseline). With Gaussian output every
     # model is a modern committee (1 member = a single Gaussian network); with
     # point output, 1 member is a single network and more use the legacy
@@ -137,8 +138,34 @@ class Workspace:
                     self.state["lr_scheduler"]["enabled"] = True
                 # sigma_input in sigma_total is no longer a setting (5.6.1).
                 self.state["uncertainty"].pop("include_sigma_input", None)
+                if old_version < 4:
+                    self._migrate_auto_activations()
             except (OSError, json.JSONDecodeError, TypeError, ValueError):
                 pass  # A damaged state file just means starting fresh.
+
+    def _migrate_auto_activations(self) -> None:
+        """Turn "Auto" layers (5.4.0 to 5.7.0) into ordinary choices.
+
+        With a trained model or a search result the activations were already
+        chosen, so they are kept. Otherwise an Auto layer only held a
+        placeholder, so the activations are forgotten (tanh is shown) and the
+        network has to be confirmed again.
+        """
+        auto = self.state.get("auto_activations") or []
+        if any(auto):
+            chosen = (self.folder / "checkpoint.bin").exists() or (
+                self.folder / TABLE_FILES["optimisation"]
+            ).exists()
+            if not chosen:
+                self.state["hidden_activations"] = None
+        self.state["auto_activations"] = None
+        rows = self.state.get("network_candidates")
+        if isinstance(rows, list):
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                activations = row.get("activations") or []
+                row["activations"] = ["tanh" if a == "auto" else a for a in activations]
 
     # -- saving ------------------------------------------------------------
 

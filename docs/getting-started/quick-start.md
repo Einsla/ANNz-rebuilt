@@ -42,8 +42,8 @@ explains why.
 
 Keep **Output: Gaussian** (each network predicts a value and its own error
 bar). Type `10` for one hidden layer of 10 neurons, pick `tanh`, then click
-**Use this network**. Later you can leave a layer on **Auto** or add more
-candidates to let the app compare networks for you.
+**Use this network**. Later you can add more candidates
+(other layer sizes or activations) to let the app compare networks for you.
 
 ## 6. Train
 

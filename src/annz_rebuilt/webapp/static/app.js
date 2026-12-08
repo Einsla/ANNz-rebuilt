@@ -368,16 +368,9 @@ function pathSteps() {
   return PATHS[currentPath()] || [];
 }
 
-// Layers whose activation is "Auto" in the Network step and not yet chosen
-// by a candidate comparison.
-// Until activations are chosen, every layer counts as Auto (the default).
-function isAutoLayer(i) {
-  if (!current) return false;
-  if (!current.state.hidden_activations) return true;
-  const auto = current.state.auto_activations;
-  return !!(auto && auto[i]);
-}
-
+// Layers still marked "Auto" by an older version (5.4.0 to 5.7.0). The server
+// turns those back into a normal choice when it loads a workspace, so this
+// is only a safety net: the network must be confirmed again.
 function anyAutoLayer() {
   if (!current) return false;
   if (!current.state.hidden_activations) return true;
@@ -413,7 +406,7 @@ function isDone(step) {
       return !!current.preparation;
     case "network":
       // The server always has a default network; it counts once confirmed.
-      // An Auto layer still waits for a candidate comparison.
+      // Counts once confirmed with Use this network or Compare candidates.
       return !!current.architecture && !!s.hidden_activations && !anyAutoLayer();
     case "train":
       return current.has_model;
@@ -544,7 +537,7 @@ function networkText() {
       .map(
         (n, i) =>
           `${n} (${
-            isAutoLayer(i) ? "Auto" : arch.hidden_activations[i]
+            arch.hidden_activations[i]
           })`,
       )
       .join(" → ")} → ${arch.target_columns.length} output(s)` +
@@ -801,9 +794,6 @@ function render() {
     candidateRows = rowsFromState();
     drawCandidates();
   }
-  if (!$("auto-choices").innerHTML) {
-    checklist("auto-choices", current.activations, ["tanh", "leaky_relu"], "auto-act");
-  }
   if (!$("search-rates").innerHTML) {
     checklist("search-rates", ["0.0001", "0.0003", "0.001", "0.003", "0.01"], ["0.0003", "0.001"], "rate");
   }
@@ -923,10 +913,11 @@ function fillTrainingForm(config) {
 // Network step: one or more candidate networks
 // ---------------------------------------------------------------------------
 // Each candidate is its hidden-layer sizes ("10,10") plus, per layer, an
-// activation or "auto" (try the activations ticked under Advanced settings).
+// activation (tanh by default).
 // The rows live here while the user edits them; otherwise they are redrawn
 // from the server (state.network_candidates, or the current network).
 
+const DEFAULT_ACTIVATION = "tanh";
 let candidateRows = [];
 let candidatesDirty = false;
 
@@ -935,10 +926,10 @@ function rowsFromState() {
   if (Array.isArray(s.network_candidates) && s.network_candidates.length) {
     return s.network_candidates.map((c) => ({
       layers: (c.hidden_layers || []).join(","),
-      acts: [...(c.activations || [])],
+      acts: (c.activations || []).map((a) => (current.activations.includes(a) ? a : DEFAULT_ACTIVATION)),
     }));
   }
-  const acts = s.hidden_layers.map((_, i) => (isAutoLayer(i) ? "auto" : s.hidden_activations[i]));
+  const acts = s.hidden_layers.map((_, i) => (s.hidden_activations || [])[i] || DEFAULT_ACTIVATION);
   return [{ layers: s.hidden_layers.join(","), acts }];
 }
 
@@ -960,10 +951,8 @@ function activationSelects(r) {
   if (!sizes) return '<span class="muted">Type 1-10 layer sizes, for example 10 or 10,10.</span>';
   return sizes
     .map((n, i) => {
-      const chosen = row.acts[i] || "auto";
-      const options =
-        `<option value="auto" ${chosen === "auto" ? "selected" : ""}>Auto</option>` +
-        current.activations.map((a) => `<option ${a === chosen ? "selected" : ""}>${a}</option>`).join("");
+      const chosen = row.acts[i] || DEFAULT_ACTIVATION;
+      const options = current.activations.map((a) => `<option ${a === chosen ? "selected" : ""}>${a}</option>`).join("");
       return `<label>Layer ${i + 1} (${n}) <select data-row="${r}" data-layer="${i}">${options}</select></label>`;
     })
     .join("");
@@ -984,12 +973,8 @@ function drawCandidates() {
     .join("");
 }
 
-function autoChoices() {
-  return checkedValues("auto-act");
-}
-
-// The candidates as /api/optimise takes them (Auto = the ticked
-// activations), or null while a row's layers are not valid.
+// The candidates as /api/optimise takes them (one activation per layer),
+// or null while a row's layers are not valid.
 function candidatePlan() {
   const plan = [];
   for (const row of candidateRows) {
@@ -997,27 +982,24 @@ function candidatePlan() {
     if (!sizes) return null;
     plan.push({
       hidden_layers: sizes,
-      activations: sizes.map((_, i) => {
-        const chosen = row.acts[i] || "auto";
-        return chosen === "auto" ? autoChoices() : [chosen];
-      }),
+      activations: sizes.map((_, i) => [row.acts[i] || DEFAULT_ACTIVATION]),
     });
   }
   return plan;
 }
 
-// The rows as typed (with "auto"), kept by the server for redrawing them.
+// The rows as typed, kept by the server for redrawing them.
 function typedCandidates() {
   return candidateRows.map((row) => {
     const sizes = parseLayers(row.layers) || [];
-    return { hidden_layers: sizes, activations: sizes.map((_, i) => row.acts[i] || "auto") };
+    return { hidden_layers: sizes, activations: sizes.map((_, i) => row.acts[i] || DEFAULT_ACTIVATION) };
   });
 }
 
-// One candidate with every activation fixed needs no comparison.
+// One candidate is used as it is, unless several learning rates are to be
+// compared (Advanced settings).
 function needsComparison() {
-  if (candidateRows.length > 1) return true;
-  return typedCandidates().some((c) => c.activations.includes("auto"));
+  return candidateRows.length > 1 || searchRates().length > 1;
 }
 
 // How many networks the comparison trains or reuses (duplicates count once).
@@ -1078,9 +1060,6 @@ function updateSearchCount() {
   let text = "";
   if (!plan) {
     text = "Fix the hidden layers above first.";
-  } else if (compare && !autoChoices().length && typedCandidates().some((c) => c.activations.includes("auto"))) {
-    ok = false;
-    text = "Tick at least one activation for Auto (Advanced settings).";
   } else if (compare && !searchRates().length) {
     ok = false;
     text = "Tick at least one learning rate to try (Advanced settings).";
@@ -1190,17 +1169,18 @@ $("candidates").onclick = (event) => {
   drawCandidates();
   updateSearchCount();
 };
-// A new candidate starts one layer deeper than the last one, all on Auto.
+// A new candidate starts one layer deeper than the last one, with the same
+// activations (the new layer copies the last layer's).
 $("add-candidate").onclick = () => {
   const last = candidateRows[candidateRows.length - 1];
   const sizes = parseLayers(last.layers) || [10];
   const deeper = sizes.length < 10 ? [...sizes, sizes[sizes.length - 1]] : sizes;
-  candidateRows.push({ layers: deeper.join(","), acts: deeper.map(() => "auto") });
+  const acts = deeper.map((_, i) => last.acts[Math.min(i, sizes.length - 1)] || DEFAULT_ACTIVATION);
+  candidateRows.push({ layers: deeper.join(","), acts });
   candidatesDirty = true;
   drawCandidates();
   updateSearchCount();
 };
-$("auto-choices").onchange = updateSearchCount;
 $("search-rates").onchange = updateSearchCount;
 $("evaluation-details").onchange = () => render();
 $("search-try-rates").onchange = () => {

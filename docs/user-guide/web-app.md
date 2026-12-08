@@ -92,21 +92,21 @@ Choose the **output**:
 
 Then describe the hidden layers. Type the neurons per layer separated by
 commas (`10` is one layer of 10, `10,10` is two layers) and pick an activation
-for each layer: **Auto** (the default) or a fixed `tanh`, `sigmoid`, `relu`,
-`leaky_relu`, `mish`, `softplus` or `silu`.
+for each layer: `tanh` (the default), `sigmoid`, `relu`, `leaky_relu`,
+`mish`, `softplus` or `silu`.
 
 To compare networks, click **+ Add candidate** (it starts one layer deeper
-than the last row, for example `5,10,5` then `5,10,10,5`) and edit the rows.
+than the last row, for example `5,10,5` then `5,10,10,5`, with the same
+activations) and edit the rows. To compare activations, add a candidate with
+the same layers and other activations.
 The button below the rows follows what you typed:
 
-- **Use this network**: one candidate with every activation fixed. The network
-  is taken as it is.
-- **Compare candidates**: several candidates, or any layer on Auto. Each
-  candidate, with each activation an Auto layer tries, is trained briefly from
-  fresh weights and ranked by validation loss (NLL for Gaussian, MSE for
-  point; at most 24 networks). The winner's layers and activations become the
-  network, and the results table shows every candidate. The test split is
-  never used. Train is greyed out while a layer is still Auto.
+- **Use this network**: one candidate. The network is taken as it is.
+- **Compare candidates**: several candidates (or one candidate with several
+  learning rates, see Advanced settings). Each is trained briefly from fresh
+  weights and ranked by validation loss (NLL for Gaussian, MSE for point; at
+  most 24 networks). The winner's layers and activations become the network,
+  and the results table shows every candidate. The test split is never used.
 
 The comparison does not keep a trained network: the winner is trained in the
 Train step with your full settings.
@@ -121,8 +121,7 @@ says `saved` (reused) or `trained`. Any change to those settings means a fresh
 result. The folder survives **Train a new model**, and you can delete files in
 it at any time; they are only a time saver.
 
-Under **Advanced settings**: the activations Auto tries (tanh and leaky_relu
-ticked), max epochs (80) and early-stopping patience (10) per candidate,
+Under **Advanced settings**: max epochs (80) and early-stopping patience (10) per candidate,
 **Also try different learning rates** (off = every candidate uses the Train
 step's starting learning rate), whether the comparison uses the
 learning-rate scheduler, and the Gaussian minimum sigma.
