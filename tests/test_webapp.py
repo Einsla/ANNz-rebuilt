@@ -280,9 +280,7 @@ def test_jobs_can_be_stopped(client):
 
 def test_health_check_compares_point_and_gaussian(client):
     _prepare(client)
-    job = _run(
-        client, "/api/compare", {"epochs": 3, "learning_rate": 0.01, "split": "test"}
-    )
+    job = _run(client, "/api/compare", {"epochs": 3, "learning_rate": 0.01})
     assert "warnings" in job["result"]
     state = client.get("/api/state").json()
     table = state["tables"]["comparison"]

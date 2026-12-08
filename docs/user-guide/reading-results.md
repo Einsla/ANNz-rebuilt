@@ -50,8 +50,9 @@ checked yet.
 
 ## The health check
 
-The **Health check** in the Evaluate step trains a point network and a
-Gaussian network the same way and puts them side by side:
+The **Health check** (under Advanced settings in the Evaluate step) trains a
+point network and a Gaussian network the same way and compares them on the
+validation split, so the test split stays unseen until you evaluate:
 
 | Row | Healthy when |
 |---|---|

@@ -80,13 +80,13 @@ learning rate and epochs the same. Compare the best validation loss, the epoch
 it was reached, and the test RMSE and `coverage_68`. Repeat with another seed
 if the difference is small.
 
-## Health check (Evaluate step)
+## Health check (Evaluate step, Advanced)
 
 | Setting | Default |
 |---|---|
 | Epochs (each) | 50 |
 | Learning rate | 0.001 |
-| Split | test |
+| Split | validation (fixed, so the test split stays unseen until Evaluate) |
 
 ## Uncertainty settings (Evaluate and Predict)
 

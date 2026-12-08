@@ -836,7 +836,7 @@ function render() {
         .map((w) => `<li>${w}</li>`)
         .join("")
     : "";
-  if (current.tables.comparison) $("health-check").open = true;
+  if (current.tables.comparison) $("evaluate-advanced").open = $("health-check").open = true;
 
   // Predict
   $("prediction-files").innerHTML = current.predictions
@@ -1172,7 +1172,7 @@ $("compare").onclick = () =>
     api("POST", "/api/compare", {
       epochs: Number($("compare-epochs").value),
       learning_rate: Number($("compare-rate").value),
-      split: $("compare-split").value,
+      split: "validation", // the test split is kept for Evaluate
     }),
   );
 

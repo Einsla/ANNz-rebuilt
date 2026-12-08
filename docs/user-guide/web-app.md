@@ -144,8 +144,9 @@ RMSE and R2 per target, `coverage_68` for Gaussian models, and the three
 ANNz+ photo-z metrics when the target is a redshift column (`z`, `redshift`,
 `z_spec`, `zspec`, `specz`, `spec_z`).
 
-The optional **Health check** panel trains one point and one Gaussian network
-the same way and compares them. How to read all of this is in
+The optional **Health check**, under **Advanced settings**, trains one point
+and one Gaussian network the same way and compares them on the validation
+split (the test split is kept for Evaluate). How to read all of this is in
 [reading your results](reading-results.md).
 
 ### 8. Predict (optional when training)

@@ -227,17 +227,18 @@
       <div id="evaluation" class="table-wrap"></div>
       <p class="hint" id="coverage-help" hidden>coverage_68 is the fraction of objects whose true value lies within prediction &plusmn; sigma_total. Honest error bars give about 0.68: lower means they are too small, higher too large.</p>
 
+      <details class="advanced" id="evaluate-advanced"><summary>Advanced settings</summary>
       <details class="optional-block" id="health-check">
         <summary>Health check: Gaussian vs point baseline <span class="badge">Optional</span></summary>
-        <p class="hint">Trains one point network and one Gaussian network on the same split, architecture, activations and seed, then compares them. The Gaussian's mean sigma_learned should be close to the point model's RMS residual, and its coverage close to 0.68.</p>
+        <p class="hint">Trains one point network and one Gaussian network on the same split, architecture, activations and seed, then compares them on the validation split (the test split stays reserved for Evaluate). The Gaussian's mean sigma_learned should be close to the point model's RMS residual, and its coverage close to 0.68.</p>
         <div class="row">
           <label>Epochs (each) <input type="number" id="compare-epochs" value="50" min="1"></label>
           <label>Learning rate <input type="number" id="compare-rate" value="0.001" step="0.0001" min="0.000001"></label>
-          <label>Split <select id="compare-split"><option>test</option><option>validation</option></select></label>
           <button id="compare" class="secondary">Run health check</button>
         </div>
         <ul id="comparison-warnings" class="warnings"></ul>
         <div id="comparison" class="table-wrap"></div>
+      </details>
       </details>
     </section>
 

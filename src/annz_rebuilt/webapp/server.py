@@ -181,7 +181,8 @@ class CompareBody(BaseModel):
     epochs: int = Field(50, ge=1, le=5000)
     learning_rate: float = Field(0.001, gt=0, le=1)
     patience: Optional[int] = Field(None, ge=1, le=200)
-    split: str = "test"
+    # The web page always uses validation, keeping test for Evaluate.
+    split: str = "validation"
 
 
 # ---------------------------------------------------------------------------

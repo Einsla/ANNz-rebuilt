@@ -35,6 +35,9 @@ The release checklist is in
 - The Evaluate step no longer asks for a split: it always scores the
   **test** split, the only rows no earlier step used. Evaluating a split
   with no rows now gives a clear message. (The API still accepts `split`.)
+- The **health check** moved under the Evaluate step's Advanced settings and
+  always compares on the **validation** split, so the test split stays
+  unseen until Evaluate. `/api/compare` now defaults to `validation`.
 
 ### Fixed
 - After the Optimise step, the Train step showed Max epochs 10 and Members 1
