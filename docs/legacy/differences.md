@@ -5,7 +5,7 @@ software. The research team decided that exact agreement with the C++ results
 is **not** a goal: the rebuild keeps the network type and the legacy committee
 rules, and changes other parts on purpose to follow modern practice. This page
 says what is the same, what was changed deliberately, and what has not been
-checked.
+checked. It describes version 5.6.1.
 
 ## At a glance
 
@@ -14,16 +14,23 @@ checked.
 | How you run it | command line, parameter files, one source folder per activation | local web app wizard or Python functions | intentional |
 | Data format | whitespace records: inputs, their errors, optional targets | CSV/TSV with named columns and an input → error-column mapping | intentional |
 | Network | fully connected, bias on every node, linear outputs | same | same |
-| Activations | Tanh, Sigmoid, Leaky ReLU (slope 0.01), ReLU, Mish, Softplus, SiLU | same seven, and each hidden layer can use a different one | same, extended |
+| Activations | Tanh, Sigmoid, Leaky ReLU (slope 0.01), ReLU, Mish, Softplus, SiLU; one per build | same seven; each hidden layer can use a different one, and **Auto** (the default) lets the Optimise step pick it | same, extended |
+| Choosing the activation | compile and train each activation folder, compare by hand | **Optimise** step: trains every ticked combination briefly and keeps the one with the lowest validation loss (5.4.0, Auto default 5.5.0) | intentional |
 | Output | one value per target | Gaussian (value + learned width) by default; one value ("point") as baseline | intentional |
 | Loss | squared error plus weight decay | Gaussian NLL (default) or MSE (point); no weight decay | intentional |
-| Optimiser | variable-metric quasi-Newton ("vmmin") with periodic weight-decay update | Adam, optional learning-rate scheduler, early stopping | intentional (5.0.0) |
+| Optimiser | variable-metric quasi-Newton ("vmmin") with periodic weight-decay update | Adam (5.0.0) | intentional |
+| Learning rate | fixed by the vmmin line search | starting rate 0.001 (Train > Advanced); reduce-on-plateau scheduler **on by default** (halves it after 10 epochs without improvement, minimum 1e-6; 5.5.0); progress shows the rate per epoch (5.6.0) | intentional |
+| Stopping | fixed number of iterations | maximum 2000 epochs with early stopping (patience 30), best validation epoch kept | intentional |
 | Scaling | fitted on training + validation rows | fitted on training rows only, to avoid leakage | intentional |
 | Splits | separate training and validation files you prepare | automatic, repeatable train/validation/test split | intentional |
 | Model selection | best validation RMS weights saved | best validation loss weights saved | same idea |
-| Committee | mean of members; scatter with M/(M-1) correction, zero for 1 or 2 members | legacy rules kept for point committees; Gaussian committees use the modern deep-ensemble rules | same, extended |
-| Input-error propagation | averaged member Jacobians, committee only | same rule; also for single networks; Monte Carlo option | same, extended |
+| Committee | mean of members; scatter with M/(M-1) correction, zero for 1 or 2 members | legacy rules kept for point committees; Gaussian committees (default 5 members) use the modern deep-ensemble rules | same, extended |
+| Uncertainty terms | committee scatter and input-error term | point: same as C++; Gaussian: `sigma_model` (member spread), `sigma_learned` (predicted width), `sigma_input` (input errors), combined in quadrature into `sigma_total` | same, extended |
+| Input-error propagation | averaged member Jacobians, committee only | same rule; also for single networks; Monte Carlo option (draws setting shown only for Monte Carlo) | same, extended |
+| `sigma_input` in the total | always added | added automatically unless the model was trained with input noise, where it would be counted twice (5.6.1; not a setting) | intentional |
+| Evaluation | on the files you supply | always on the held-back **test** split (5.6.0); table shows N, RMSE, R², ⟨sigma_total⟩, coverage_68, with the rest under Show details | intentional |
 | Photo-z metrics | sigma_RMS, sigma_68, outlier fraction | same three, plus MAE, RMSE, R2, coverage_68 | same, extended |
+| Gaussian vs point check | none | optional health check (Evaluate > Advanced) trains both and compares them on the validation split | new |
 | Saved models | per-network weight files | `.annzmodel` bundle and project ZIP | intentional |
 | Numerical agreement | reference | not compared on matched data | not checked |
 
@@ -59,10 +66,26 @@ checked.
 3. **Training-only scaling.** C++ uses training plus validation rows, which
    lets validation information leak into training.
 4. **Automatic three-way split** instead of user-prepared files, so a test
-   set is always held back.
+   set is always held back. How each split is used:
+
+   | Split | Used for |
+   |---|---|
+   | train | weight updates and the scaling |
+   | validation | best epoch, early stopping, the scheduler, ranking Optimise candidates, the health check |
+   | test | only the Evaluate step |
+
+   The **Check the data** summary and correlations use every row; they change
+   nothing in the model.
 5. **Named columns** instead of a fixed record layout.
 6. **R2** is reported using the evaluated split's own mean. Predictive Q2 was
    removed in 5.0.0 (almost identical to R2 for large samples).
+7. **Activation search and learning-rate adaptation replace hand tuning.**
+   The Optimise step searches activations only by default (every candidate
+   uses the starting learning rate); comparing several learning rates is an
+   Advanced option, because the scheduler adapts the rate during training.
+8. **Gaussian training safeguards** with no C++ counterpart: minimum sigma
+   (0.001 scaled), MSE warm-start epochs (0), beta-NLL (0) and gradient
+   clipping (5.0). See the [settings reference](../user-guide/settings-reference.md).
 
 ## Not checked or not implemented
 

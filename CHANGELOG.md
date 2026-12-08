@@ -27,6 +27,14 @@ The release checklist is in
   included otherwise) and the panel says which. The 5.6.0 Auto / Always
   include / Always leave out control is gone, and `/api/settings` ignores
   `include_sigma_input`. Saved results still record the decision.
+
+### Documentation
+- [Differences from legacy ANNzPlus](docs/legacy/differences.md) and
+  [Coming from ANNzPlus](docs/legacy/coming-from-annzplus.md) updated for
+  everything up to 5.6.1: activation search with Auto, the learning-rate
+  scheduler and early stopping, the Gaussian uncertainty terms, the automatic
+  sigma_input rule, test-only evaluation, how each split is used and the
+  health check.
 - The Evaluate table first shows only Target, N, RMSE, R², ⟨σ_total⟩ and
   coverage₆₈ (plus the photo-z metrics for redshift targets). **Show
   details** adds MAE, ⟨σ_input⟩, ⟨σ_model⟩, ⟨σ_learned⟩, the σ_input method
