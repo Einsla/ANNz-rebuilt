@@ -16,6 +16,23 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.4.0] - 2026-12-08
+
+### Changed
+- The separate "choose them myself / let the Optimise step choose them"
+  selection in the Network step is replaced by an **Auto (Optimise step)**
+  option in each layer's activation dropdown. If any layer is Auto, the
+  Optimise step is required, and it searches only the Auto layers (the
+  other layers keep the activation you picked). Without Auto layers the step
+  stays optional and searches every layer, as before. An Auto layer shows the
+  activation the search found. The step keeps the name "Optimise".
+- API: `/api/network` takes `auto_activations` (one flag per layer); the
+  workspace keeps them as `auto_activations`. The `activation_choice`
+  setting from 5.3.0 is removed. Changing which layers are Auto clears an
+  earlier search result.
+
+No library, Streamlit or saved-format changes.
+
 ## [5.3.0] - 2026-12-08
 
 ### Added

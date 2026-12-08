@@ -299,23 +299,26 @@ function pathSteps() {
   return PATHS[currentPath()] || [];
 }
 
-function optimiseChosen() {
-  return !!current && current.state.activation_choice === "optimise";
+// Layers whose activation is "Auto (Optimise step)" in the Network step.
+function isAutoLayer(i) {
+  const auto = current ? current.state.auto_activations : null;
+  return !!(auto && auto[i]);
 }
 
+function anyAutoLayer() {
+  return !!current && (current.state.auto_activations || []).some(Boolean);
+}
+
+// With any Auto layer, the Optimise step must run before training.
 function isOptional(step) {
-  if (step === "optimise") return !optimiseChosen();
+  if (step === "optimise") return !anyAutoLayer();
   return step === "check" || (step === "predict" && currentPath() === "train");
 }
 
-// The Network and Optimise instructions depend on who picks the activations.
 function todo(step) {
-  if (step === "network" && optimiseChosen()) {
-    return "Choose the output and the hidden layers, then click Use this network.";
-  }
-  if (step === "optimise" && optimiseChosen()) {
+  if (step === "optimise" && anyAutoLayer()) {
     return "Tick the activations and learning rates to try and click Run optimisation. " +
-      "This step is required because you chose to let it pick the activations.";
+      "This step is required because at least one layer's activation is set to Auto.";
   }
   return section(step).dataset.todo;
 }
@@ -467,7 +470,12 @@ function networkText() {
   if (!arch) return "Choose inputs and targets first.";
   return (
     `${arch.input_columns.length} inputs → ${arch.hidden_layers
-      .map((n, i) => `${n} (${arch.hidden_activations[i]})`)
+      .map(
+        (n, i) =>
+          `${n} (${
+            isAutoLayer(i) && !current.tables.optimisation ? "Auto" : arch.hidden_activations[i]
+          })`,
+      )
       .join(" → ")} → ${arch.target_columns.length} output(s)` +
     (arch.output_mode === "gaussian" ? " × 2 (mean and width)" : "")
   );
@@ -721,18 +729,7 @@ function render() {
     $("layer-count").value = s.hidden_layers.length;
     drawLayerInputs(s.hidden_layers, current.architecture ? current.architecture.hidden_activations : null, false);
   }
-  $("network-diagram").textContent =
-    optimiseChosen() && !current.tables.optimisation
-      ? "Activations will be chosen in the Optimise step."
-      : networkText();
-  document.querySelectorAll('input[name="activation-choice"]').forEach((r) => {
-    r.checked = r.value === s.activation_choice;
-  });
-  $("activation-choice-help").textContent = optimiseChosen()
-    ? "The Optimise step becomes required: it tries the activations you tick and keeps the best."
-    : "Pick an activation for each layer below. The Optimise step stays optional.";
-  showWhen(".specify-only", !optimiseChosen());
-  showWhen(".optimise-only", optimiseChosen());
+  $("network-diagram").textContent = networkText();
   document.querySelectorAll('input[name="output"]').forEach((r) => {
     r.checked = r.value === s.output_mode;
   });
@@ -835,35 +832,61 @@ function drawLayerInputs(layers, activations, keepEdits) {
         act: row.querySelector("select").value,
       }))
     : [];
+  const found = !!current.tables.optimisation;
   let html = "";
   for (let i = 0; i < count; i++) {
     const size = old[i] ? old[i].size : layers[i] || 10;
-    const act = old[i] ? old[i].act : activations ? activations[i] : "tanh";
-    const options = current.activations
-      .map((a) => `<option ${a === act ? "selected" : ""}>${a}</option>`)
-      .join("");
-    // With "let Optimise choose", the picker is hidden; its value is only a
-    // placeholder until the search writes the winning activations.
+    const saved = activations ? activations[i] : "tanh";
+    const act = old[i] ? old[i].act : isAutoLayer(i) ? "auto" : saved;
+    // "Auto" lets the Optimise step pick this layer's activation.
+    const options =
+      `<option value="auto" ${act === "auto" ? "selected" : ""}>Auto (Optimise step)</option>` +
+      current.activations.map((a) => `<option ${a === act ? "selected" : ""}>${a}</option>`).join("");
+    const note =
+      act === "auto" && isAutoLayer(i) && found && saved ? `found by Optimise: ${saved}` : "";
     html +=
       `<div class="layer-row"><label>Layer ${i + 1} neurons <input type="number" min="1" max="4096" value="${size}"></label>` +
-      `<label class="specify-only">Activation <select>${options}</select></label>` +
-      `<span class="optimise-only muted">Activation: ${
-        current.tables.optimisation ? `${act} (chosen by Optimise)` : "chosen in the Optimise step"
-      }</span></div>`;
+      `<label>Activation <select>${options}</select></label>` +
+      `<span class="muted">${note}</span></div>`;
   }
   box.innerHTML = html;
 }
 
+// Which layers the search varies: the Auto layers, or every layer when none
+// is Auto. The other layers keep the activation chosen in the Network step.
+function searchedLayer(i) {
+  return !anyAutoLayer() || isAutoLayer(i);
+}
+
+function fixedActivation(i) {
+  const arch = current.architecture;
+  return arch ? arch.hidden_activations[i] : "tanh";
+}
+
+function searchChoices(i) {
+  return searchedLayer(i) ? checkedValues(`search-${i}`) : [fixedActivation(i)];
+}
+
 function drawSearchChoices(layerCount) {
   const box = $("search-layers");
-  if (box.dataset.layers === String(layerCount)) return; // keep the user's ticks
-  box.dataset.layers = String(layerCount);
+  const key = `${layerCount}:${JSON.stringify(current.state.auto_activations)}:${(
+    current.state.hidden_activations || []
+  ).join(",")}`;
+  if (box.dataset.layers === key) return; // keep the user's ticks
+  box.dataset.layers = key;
   box.innerHTML = "";
   for (let i = 0; i < layerCount; i++) {
     const div = document.createElement("div");
-    div.innerHTML = `<h3>Layer ${i + 1}: activations to try</h3><div id="search-layer-${i}" class="checklist inline"></div>`;
-    box.appendChild(div);
-    checklist(`search-layer-${i}`, current.activations, ["tanh", "leaky_relu"], `search-${i}`);
+    if (searchedLayer(i)) {
+      div.innerHTML =
+        `<h3>Layer ${i + 1}: activations to try${isAutoLayer(i) ? " (Auto)" : ""}</h3>` +
+        `<div id="search-layer-${i}" class="checklist inline"></div>`;
+      box.appendChild(div);
+      checklist(`search-layer-${i}`, current.activations, ["tanh", "leaky_relu"], `search-${i}`);
+    } else {
+      div.innerHTML = `<h3>Layer ${i + 1}: ${fixedActivation(i)} <span class="muted">(fixed in the Network step)</span></h3>`;
+      box.appendChild(div);
+    }
   }
   if (!$("search-rates").innerHTML) {
     checklist("search-rates", ["0.0001", "0.0003", "0.001", "0.003", "0.01"], ["0.0003", "0.001"], "rate");
@@ -898,7 +921,7 @@ function updateSearchCount() {
   if (!current) return;
   const layers = current.state.hidden_layers.length;
   let combos = 1;
-  for (let i = 0; i < layers; i++) combos *= checkedValues(`search-${i}`).length;
+  for (let i = 0; i < layers; i++) combos *= searchChoices(i).length;
   const total = combos * checkedValues("rate").length;
   $("search-count").textContent =
     `${total} candidates planned` +
@@ -975,20 +998,18 @@ $("prepare").onclick = () =>
     }),
   );
 
-$("layer-count").oninput = () => {
-  drawLayerInputs(current.state.hidden_layers, null, true);
-  showWhen(".specify-only", !optimiseChosen());
-  showWhen(".optimise-only", optimiseChosen());
-};
-document.querySelectorAll('input[name="activation-choice"]').forEach((radio) => {
-  radio.onchange = () => act(() => api("POST", "/api/settings", { activation_choice: radio.value }));
-});
+$("layer-count").oninput = () => drawLayerInputs(current.state.hidden_layers, null, true);
 $("save-network").onclick = () => {
   const rows = [...$("layers").querySelectorAll(".layer-row")];
+  const chosen = rows.map((r) => r.querySelector("select").value);
+  const previous = current.state.hidden_activations || [];
   act(() =>
     api("POST", "/api/network", {
       hidden_layers: rows.map((r) => Number(r.querySelector("input").value)),
-      hidden_activations: rows.map((r) => r.querySelector("select").value),
+      // An Auto layer keeps its current activation as a placeholder until
+      // the Optimise step picks one.
+      hidden_activations: chosen.map((a, i) => (a === "auto" ? previous[i] || "tanh" : a)),
+      auto_activations: chosen.map((a) => a === "auto"),
     }),
   );
 };
@@ -999,7 +1020,7 @@ $("optimise").onclick = () => {
   const layers = current.state.hidden_layers.length;
   act(() =>
     api("POST", "/api/optimise", {
-      activation_choices: [...Array(layers).keys()].map((i) => checkedValues(`search-${i}`)),
+      activation_choices: [...Array(layers).keys()].map((i) => searchChoices(i)),
       learning_rates: checkedValues("rate").map(Number),
       max_epochs: Number($("search-epochs").value),
       patience: Number($("search-patience").value),

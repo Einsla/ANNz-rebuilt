@@ -1,6 +1,6 @@
 # Using the web app
 
-This page explains every step of the app (version 5.3.0). To install it, see
+This page explains every step of the app (version 5.4.0). To install it, see
 [installation](../getting-started/installation.md). For a guided first run,
 see the [quick start](../getting-started/quick-start.md).
 
@@ -88,20 +88,18 @@ Choose the **output**:
   own uncertainty (`sigma_learned`).
 - **Point (baseline)**: one value per target, as in legacy ANNzPlus.
 
-Then set the number of hidden layers and the neurons in each, and choose how
-the activation functions are picked:
+Then set the number of hidden layers and the neurons in each, and pick an
+activation function for each layer (`tanh`, `sigmoid`, `relu`, `leaky_relu`,
+`mish`, `softplus`, `silu`) or **Auto (Optimise step)**. Click **Use this
+network**.
 
-- **I'll choose them myself** (default): pick one for each layer (`tanh`,
-  `sigmoid`, `relu`, `leaky_relu`, `mish`, `softplus`, `silu`). The Optimise
-  step stays optional.
-- **Let the Optimise step choose them**: the activation pickers are hidden and
-  the Optimise step becomes **required** (no Optional badge, no Skip). Train
-  stays greyed out until the search has run.
+If any layer is **Auto**, the Optimise step becomes **required** (no Optional
+badge, no Skip) and Train stays greyed out until the search has run. Only the
+Auto layers are searched; the other layers keep the activation you picked.
+After the search, an Auto layer shows "found by Optimise: …". Changing the
+layer sizes or which layers are Auto clears an earlier search result.
 
-Click **Use this network**. Changing the number of layers or their sizes
-clears an earlier search result, because it was for the old layer sizes.
-
-### 5. Optimise the activations (optional, or required if you chose it in step 4)
+### 5. Optimise the activations (optional, or required if a layer is Auto)
 
 Keeps your layer sizes fixed and tries every combination of the activations
 and learning rates you tick (at most 24 candidates). Each is trained briefly

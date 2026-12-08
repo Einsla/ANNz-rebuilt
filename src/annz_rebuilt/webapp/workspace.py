@@ -41,9 +41,10 @@ DEFAULT_STATE: dict[str, Any] = {
     "preparation": None,
     "hidden_layers": [10],
     "hidden_activations": None,
-    # How the activations are chosen in the web page: "specify" (picked in
-    # the Network step) or "optimise" (the Optimise step is then required).
-    "activation_choice": "specify",
+    # One flag per hidden layer: True = "Auto" in the web page, so the
+    # activation-search step picks that layer's activation (and is required).
+    # None = no layer is Auto.
+    "auto_activations": None,
     # "gaussian" (default) or "point" (baseline). With Gaussian output every
     # model is a modern committee (1 member = a single Gaussian network); with
     # point output, 1 member is a single network and more use the legacy

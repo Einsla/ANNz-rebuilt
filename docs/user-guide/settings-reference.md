@@ -23,8 +23,7 @@ The test set is whatever is left (default 15%).
 |---|---|---|
 | Output | Gaussian | you want the point baseline for comparison |
 | Hidden layers and neurons | (your choice) | 1 or 2 layers of 5 to 20 neurons suit a few inputs |
-| Activation functions | I'll choose them myself | or **Let the Optimise step choose them**, which makes the Optimise step required |
-| Activation per layer | (your choice) | the legacy README recommends `tanh`, `leaky_relu` or `relu`; hidden when Optimise chooses |
+| Activation per layer | (your choice) | the legacy README recommends `tanh`, `leaky_relu` or `relu`; **Auto (Optimise step)** lets the search pick it and makes that step required |
 | Minimum sigma *(Advanced)* | 0.001 (scaled) | the learned widths collapse to tiny values; changing it clears the trained model |
 
 ## Optimise the activations

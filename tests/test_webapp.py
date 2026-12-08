@@ -416,30 +416,53 @@ def test_early_stopping_is_switched_off_without_a_validation_split(client):
     assert any("Early stopping switched off" in n for n in state["training_notes"])
 
 
-def test_activation_choice_and_stale_search_results(client):
+def test_auto_activation_layers_and_stale_search_results(client):
     _prepare(client)
     state = client.get("/api/state").json()["state"]
-    assert state["activation_choice"] == "specify"
-    assert (
-        client.post("/api/settings", json={"activation_choice": "guess"}).status_code
-        == 400
-    )
-    _run(client, "/api/settings", {"activation_choice": "optimise"})
-    assert client.get("/api/state").json()["state"]["activation_choice"] == "optimise"
+    assert state["auto_activations"] is None
+    bad = {"hidden_layers": [6], "auto_activations": [True, False]}
+    assert client.post("/api/network", json=bad).status_code == 400
 
+    # Layer 1 is Auto (its activation is a placeholder), layer 2 is fixed.
+    _run(
+        client,
+        "/api/network",
+        {
+            "hidden_layers": [6, 3],
+            "hidden_activations": ["tanh", "relu"],
+            "auto_activations": [True, False],
+        },
+    )
+    assert client.get("/api/state").json()["state"]["auto_activations"] == [
+        True,
+        False,
+    ]
     search = {
-        "activation_choices": [["tanh", "relu"]],
+        "activation_choices": [["tanh", "leaky_relu"], ["relu"]],
         "learning_rates": [0.01],
         "max_epochs": 2,
         "patience": 2,
     }
     _run(client, "/api/optimise", search)
+    state = client.get("/api/state").json()
+    assert state["tables"]["optimisation"] is not None
+    assert state["state"]["hidden_activations"][1] == "relu"
+    assert state["state"]["auto_activations"] == [True, False]
+
+    # Same layers and Auto flags: the search result still applies.
+    same = {
+        "hidden_layers": [6, 3],
+        "hidden_activations": state["state"]["hidden_activations"],
+        "auto_activations": [True, False],
+    }
+    _run(client, "/api/network", same)
     assert client.get("/api/state").json()["tables"]["optimisation"] is not None
-    # Same layer sizes: the search result still applies.
-    _run(client, "/api/network", {"hidden_layers": [6]})
-    assert client.get("/api/state").json()["tables"]["optimisation"] is not None
-    # New layer sizes: the old search no longer applies and is cleared.
-    _run(client, "/api/network", {"hidden_layers": [6, 3]})
+    # Different Auto layers: the old search no longer applies.
+    _run(client, "/api/network", {**same, "auto_activations": [False, False]})
     state = client.get("/api/state").json()
     assert state["tables"]["optimisation"] is None
-    assert state["state"]["hidden_activations"] is None
+    assert state["state"]["auto_activations"] is None
+    # New layer sizes also clear Auto flags and activations.
+    _run(client, "/api/network", {"hidden_layers": [4]})
+    state = client.get("/api/state").json()["state"]
+    assert state["hidden_activations"] is None and state["auto_activations"] is None

@@ -115,6 +115,9 @@ class AnalyseBody(BaseModel):
 class NetworkBody(BaseModel):
     hidden_layers: List[int]
     hidden_activations: Optional[List[str]] = None
+    # One flag per layer: True = let the activation search choose it (the
+    # matching hidden_activations entry is then only a placeholder).
+    auto_activations: Optional[List[bool]] = None
 
 
 class LrSchedulerBody(BaseModel):
@@ -136,7 +139,6 @@ class SettingsBody(BaseModel):
     mc_draws: Optional[int] = Field(None, ge=2, le=10_000)
     include_sigma_input: Optional[bool] = None
     lr_scheduler: Optional[LrSchedulerBody] = None
-    activation_choice: Optional[str] = None
 
 
 class OptimiseBody(BaseModel):
@@ -471,15 +473,26 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             unknown = set(activations).difference(SUPPORTED_ACTIVATIONS)
             if unknown:
                 fail("Unsupported activations: " + ", ".join(sorted(unknown)))
+        auto = body.auto_activations
+        if auto is not None and len(auto) != len(layers):
+            fail("Give one Auto flag per hidden layer.")
         with ws.lock:
             old = (ws.state["hidden_layers"], ws.state["hidden_activations"])
+            old_auto = ws.state["auto_activations"]
             ws.state["hidden_layers"] = layers
+            # Auto flags only change which steps the page asks for, so they
+            # never clear the model.
+            if auto is not None:
+                ws.state["auto_activations"] = list(auto) if any(auto) else None
+            elif layers != old[0]:
+                ws.state["auto_activations"] = None
             if activations is not None:
                 ws.state["hidden_activations"] = activations
             elif layers != old[0]:
                 ws.state["hidden_activations"] = None
-            if layers != old[0]:
-                # A search was run for the old layer sizes, so it no longer applies.
+            if layers != old[0] or ws.state["auto_activations"] != old_auto:
+                # A search was run for other layer sizes or other Auto layers,
+                # so it no longer applies.
                 ws.write_table("optimisation", None)
             if (ws.state["hidden_layers"], ws.state["hidden_activations"]) != old:
                 ws.clear_model()
@@ -519,11 +532,6 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 value = getattr(body, key)
                 if value is not None:
                     ws.state["safeguards"][key] = value
-            if body.activation_choice is not None:
-                # Only changes which steps the page asks for; the model is kept.
-                if body.activation_choice not in ("specify", "optimise"):
-                    fail("Activation choice must be specify or optimise.")
-                ws.state["activation_choice"] = body.activation_choice
             if body.lr_scheduler is not None:
                 # Only affects future training, so the model is kept.
                 for key, value in body.lr_scheduler.model_dump().items():

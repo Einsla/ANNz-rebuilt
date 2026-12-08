@@ -137,11 +137,7 @@
       </div>
       <h3>Activation functions
         <span class="term" tabindex="0" data-tip="The activation is the function each hidden neuron applies to its weighted inputs (for example tanh). It decides what kind of curves the network can fit.">?</span></h3>
-      <div class="row" id="activation-choice">
-        <label><input type="radio" name="activation-choice" value="specify"> I'll choose them myself</label>
-        <label><input type="radio" name="activation-choice" value="optimise"> Let the Optimise step choose them</label>
-      </div>
-      <p class="hint" id="activation-choice-help"></p>
+      <p class="hint">Pick one for each layer, or <strong>Auto (Optimise step)</strong> to let the next step try several and keep the best. If any layer is Auto, the Optimise step is required.</p>
       <div id="layers"></div>
       <details class="advanced gaussian-only"><summary>Advanced settings</summary>
         <div class="row">
