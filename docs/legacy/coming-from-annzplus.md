@@ -1,0 +1,41 @@
+# Coming from ANNzPlus
+
+If you have used the C++ ANNzPlus, this page maps what you know to the
+Python app. Details of each difference are in
+[differences from legacy ANNzPlus](differences.md).
+
+| In legacy ANNzPlus you… | In ANNzPlus Python you… |
+|---|---|
+| pick the source folder of one activation function (`Tanh/`, `ReLU/`, …) and compile it | choose an activation per hidden layer in the **Describe the network** step; no compiling |
+| write the network layout (inputs, hidden layers, outputs) in a parameter file | set the hidden layers in **Describe the network**; inputs and outputs follow from the columns you ticked |
+| prepare separate training and validation files | upload one catalogue; **Split the data** makes training, validation and test sets |
+| put each input's measurement error right after the inputs in every record | keep errors in their own named columns and map them in **Data and variables** |
+| train each committee member separately, with different seeds | set **Members** in **Train**; members get different seeds automatically |
+| keep a weight file per network | download one `.annzmodel` file holding every member |
+| run the test program on the committee's weight files | load the `.annzmodel` with **Predict with a trained model** and upload the catalogue |
+| read the committee prediction, scatter and error columns | read `t`, `t_committee_std`, `t_input_error_std`, `t_total_std` (point committee) or the `t_prediction`, `t_sigma_*` columns (Gaussian committee); see [saved files](../user-guide/saved-files.md#prediction-csv) |
+
+## Getting the closest match to legacy behaviour
+
+Choose **Output: Point (baseline)** and **Members** of 3 or more. That trains a
+legacy-style committee with the legacy committee and error-propagation rules.
+It still uses Adam, training-only scaling and the automatic split, so results
+will not be identical to C++.
+
+## Converting an old input file
+
+The app reads CSV or TSV with a header row. A legacy record of three inputs,
+their three errors and one target can be converted with pandas:
+
+```python
+import pandas as pd
+
+names = ["g", "r", "i", "g_err", "r_err", "i_err", "z"]
+data = pd.read_csv("legacy_train.dat", sep=r"\s+", header=None, names=names,
+                   comment="#")
+data.to_csv("legacy_train.csv", index=False)
+```
+
+Change `names` to match your file's layout and check the first rows before
+using it. If your legacy training and validation rows are in separate files,
+join them into one CSV; the app makes its own split.

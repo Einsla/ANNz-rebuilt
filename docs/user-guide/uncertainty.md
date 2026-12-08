@@ -6,6 +6,20 @@ predictions with uncertainties; the **legacy ANNzPlus committee** of point
 networks remains available as a baseline. This page explains what each
 uncertainty term means, how it is calculated, and when to include it.
 
+## The four sigmas at a glance
+
+| Term | Where it comes from | Shrinks when |
+|---|---|---|
+| `sigma_input` | the measurement errors of the inputs, pushed through the network | the inputs are measured more precisely |
+| `sigma_model` | disagreement between committee members | there is more training data like this galaxy |
+| `sigma_learned` | the scatter each network learned the target has around its prediction | the target itself scatters less (it cannot go below what the data allow) |
+| `sigma_total` | all three combined in quadrature | any of them shrinks |
+
+The legacy committee (point networks) reports two of these under older
+names: `committee_std` (like `sigma_model`, with the legacy M/(M-1)
+correction) and `input_error_std` (like `sigma_input`, Jacobian method),
+plus their total `total_std`. It has no `sigma_learned`.
+
 ## Probabilistic (Gaussian) members
 
 A point network outputs one value per target and is trained with mean squared
@@ -118,20 +132,18 @@ catalogue; without them it is zero and the report says so.
 This is a single global check. Calibration, PIT/CRPS, binned coverage and
 out-of-distribution flags are not implemented yet.
 
-## Prediction CSV columns (modern committee)
+## Prediction CSV columns
 
-`source_row`, then for each target `t`:
+Gaussian models write, for each target `t`: `t_prediction, t_sigma_input,
+t_sigma_model, t_sigma_learned, t_sigma_total, t_lower_68, t_upper_68`.
+The columns written for point networks and the legacy committee are listed in
+[saved files](saved-files.md#prediction-csv).
 
-`t_prediction, t_sigma_input, t_sigma_model, t_sigma_learned, t_sigma_total,
-t_lower_68, t_upper_68`
+## Where to go next
 
-Legacy-committee and single-network CSV columns are unchanged.
-
-## Saved formats
-
-- Committee checkpoints: format 2 (adds committee type, output mode and noise
-  columns). Format 1 checkpoints load as legacy committees.
-- Model bundles (`.annzmodel`): format 5 (Adam-only checkpoints, `output_mode`
-  always written, `sigma_floor` and training safeguards). Older formats are
-  rejected.
-- Project ZIPs: format 8. Older formats are rejected.
+- [Reading your results](reading-results.md): what to do when `coverage_68`
+  is too low or too high.
+- [Settings reference](settings-reference.md#uncertainty-settings-evaluate-and-predict):
+  the uncertainty settings and their defaults.
+- [ML guide](../learn/ml-guide.md#5-measurement-errors-on-the-inputs-sigma_input):
+  the same ideas explained from the beginning.

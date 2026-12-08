@@ -1,26 +1,16 @@
 # Installation resources
 
-This directory contains installation-specific resources, kept separate from the
-application source code and user documentation.
+Scripts used by the Windows installer. **How to install** is described in the
+[installation guide](../docs/getting-started/installation.md).
 
-## Windows
+| File | Purpose |
+|---|---|
+| `windows/install.py` | installs the CUDA 12.8 or CPU PyTorch build, then this project |
+| `windows/Create_ANNzPlus_Shortcut.ps1` | creates the Desktop and Start Menu shortcuts |
+| `dependencies/README.md` | where dependencies are declared and why PyTorch is installed separately |
+| `../Install_ANNzPlus.bat` | the one-click installer (repository root) |
+| `../Run_ANNzPlus.bat` | starts the web app |
+| `../Run_ANNzPlus_Streamlit.bat` | starts the older Streamlit interface (deprecated) |
 
-See [Windows installation guide](windows/README.md).
-
-- `windows/install.py`: selects the CUDA 12.8 or CPU PyTorch wheel and installs
-  the project.
-- `windows/Create_ANNzPlus_Shortcut.ps1`: creates Desktop and Start Menu
-  shortcuts.
-- Repository-root `Install_ANNzPlus.bat`: user-facing one-click installer.
-- Repository-root `Run_ANNzPlus.bat`: user-facing launcher for the local web app.
-- Repository-root `Run_ANNzPlus_Streamlit.bat`: launcher for the older Streamlit interface.
-
-## Dependencies
-
-The project dependency declarations remain in the repository-root
-`pyproject.toml` so Python build tools can discover them reliably. The
-`dependencies/` directory is reserved for future platform-specific
-requirements or offline installation manifests.
-
-Large PyTorch wheels and virtual environments are deliberately not committed.
-The installer downloads the correct wheel for the target machine.
+Large PyTorch wheels and virtual environments are deliberately not committed;
+the installer downloads the right wheel for each computer.

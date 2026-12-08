@@ -1,5 +1,7 @@
 # Project checkpoint — 19 November 2026
 
+> **Historical record.** This describes the project on the date above and is not updated. Current behaviour is in the [documentation](../../README.md).
+
 ## Checkpoint identity
 
 - Integration branch: `main`
@@ -57,4 +59,4 @@ The local verification run completed successfully:
 - Start from the `main` branch at this checkpoint.
 - The checkpoint tag is `checkpoint-committee-input-errors-2026-11-19`.
 - Run the verification commands above before further development.
-- Use `docs/development/ANNZPLUS_PARITY.md` as the authoritative list of confirmed behaviour and remaining C++ parity tasks.
+- Use `docs/development/ANNZPLUS_PARITY.md` (now merged into `docs/legacy/differences.md`) as the authoritative list of confirmed behaviour and remaining C++ parity tasks.

@@ -1,0 +1,78 @@
+# Saved files
+
+What each file the app writes contains, and how to use it again.
+
+| File | Made in | Contains the catalogue? | Use it to |
+|---|---|---|---|
+| `.annzmodel` model bundle | Save step | No | predict later without retraining |
+| Full project ZIP | Save step | Optional | restore every step and continue training |
+| Settings ZIP | Save → More downloads | No | reuse the settings on the same catalogue |
+| Architecture JSON | Save → More downloads | No | record the network design |
+| Prediction CSV | Predict step | No | your results |
+
+## Model bundle (`.annzmodel`)
+
+Contains the best-validation network weights (or all committee members), the
+matching Adam state, the architecture, the training-row scaling values, the
+training settings, the full loss history, any search results, the evaluation
+report and the error-column mapping. It does not contain the catalogue.
+
+To use it: on the start screen choose **Predict with a trained model**, load
+the file, and upload a catalogue with the same input column names. The target
+column is not needed.
+
+## Project ZIP
+
+A project ZIP holds:
+
+| Member | Contents |
+|---|---|
+| `project.json` | architecture, split settings and scaling, training settings |
+| `README.txt` | short description of the archive |
+| `data/` | the original catalogue, if you ticked "include the catalogue" |
+| `analysis/` | `data_quality_summary.csv` and `sample_correlations.csv` |
+| `training/checkpoint.pt` | model weights and optimiser state |
+| `training/history.csv` | loss per epoch |
+| `training/optimisation_results.csv` | ranked activation-search results |
+
+Open it with **Open a saved project** on the start screen. If the catalogue is
+not inside, upload the identical file when asked. The app checks its SHA-256
+fingerprint so that saved splits, scaling and weights are never reused with a
+different catalogue by mistake.
+
+The settings ZIP is the same archive without the catalogue.
+
+## Architecture JSON
+
+The input and target columns, the hidden-layer sizes, `hidden_activations`
+(one activation per hidden layer, in order), the output mode and the minimum
+sigma.
+
+## Prediction CSV
+
+The first column, `source_row`, is the row number in the uploaded catalogue
+(1 = first data row). Rows with missing or invalid inputs are skipped. Then,
+for each target `t`:
+
+| Model | Columns |
+|---|---|
+| Gaussian (one network or a modern committee) | `t_prediction`, `t_sigma_input`, `t_sigma_model`, `t_sigma_learned`, `t_sigma_total`, `t_lower_68`, `t_upper_68` |
+| One point network | `t`; plus `t_input_error_std` if error columns are mapped |
+| Legacy committee (point, 2 or more members) | `t`, `t_committee_std`, `t_input_error_std`, `t_total_std` |
+
+All values are in the target's original units. The meaning of each sigma is
+in the [uncertainty guide](uncertainty.md).
+
+## Format versions
+
+Saved files carry a format number so the app can refuse files it cannot read
+correctly.
+
+| File | Current format | Opens files from |
+|---|---|---|
+| Model bundle | 5 | version 5.0.0 onwards |
+| Project ZIP / settings ZIP | 8 | version 5.0.0 onwards |
+| Network checkpoint (inside both) | 2 | version 5.0.0 onwards |
+
+Files saved before 5.0.0 are refused with a message asking you to retrain and
+save again.

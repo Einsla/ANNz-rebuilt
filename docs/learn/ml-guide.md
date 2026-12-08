@@ -176,42 +176,18 @@ result = train_model(
 ```
 
 - After each epoch it looks at the **same validation loss** early stopping
-  uses (Gaussian NLL, or MSE for point networks). If that loss has not
-  improved for `patience` epochs, the learning rate is multiplied by `factor`
-  (0.5 halves it), but never goes below `min_lr`. `lr_scheduler={}` uses
-  these defaults; `None` (the default) keeps the rate constant.
-- **MSE warm-start epochs are skipped**: the scheduler only starts watching
-  once NLL training begins, just like early stopping.
-- It needs a **validation split**. Without one it is switched off and
-  `result["training_notes"]` says so.
-- If the scheduler's patience is **not smaller** than the early-stopping
-  patience, training would normally stop before the rate could ever drop, so
-  a warning is shown (and added to `training_notes`). Typical choice:
-  scheduler patience about a third of the early-stopping patience.
-- The history gains a **`learning_rate`** column (the rate used for that
-  epoch), so you can see where the drops happened next to the loss curves.
-  The web page draws it on the right-hand, logarithmic axis of the chart.
-- Every committee member has its own scheduler. The activation search keeps a
-  constant rate unless you tick "Also use the learning-rate scheduler in the
-  search" (`run_activation_search(..., use_lr_scheduler=True)`), so candidates
-  are normally compared on their starting rate alone.
+  uses. If that loss has not improved for `patience` epochs, the learning
+  rate is multiplied by `factor` (0.5 halves it), but never goes below
+  `min_lr`. `lr_scheduler={}` uses these defaults; `None` (the default) keeps
+  the rate constant.
+- It needs a validation split and ignores MSE warm-start epochs. Its
+  patience should be smaller than the early-stopping patience (about a
+  third), or training stops before the rate can drop.
+- The history gains a `learning_rate` column, drawn on the right-hand
+  logarithmic axis of the training chart.
 
-**A fair comparison (scheduler off vs on).** Change only the scheduler and
-keep everything else identical: the same catalogue file, the same prepared
-split (same percentages and random seed), the same architecture and
-activations, the same output mode and safeguards, the same starting learning
-rate, epochs and early-stopping patience, and the same member count (each
-member's starting weights come from the seed). Then compare:
-
-1. the **best validation loss** (the one used to pick the returned weights);
-2. the **epoch where early stopping triggered** (or the best epoch, if you
-   train for a fixed number of epochs) - a scheduler often trains longer but
-   ends lower;
-3. on the **test** split, **RMSE** and, for Gaussian models, **coverage_68**
-   (should stay near 0.68).
-
-One run each is a start, but differences of a few per cent can be noise:
-repeating both with a few different seeds shows whether the gap is real.
+How to compare runs with and without the scheduler fairly is in the
+[settings reference](../user-guide/settings-reference.md#learning-rate-scheduler-advanced).
 
 ### Checkpoints
 
@@ -260,12 +236,15 @@ Magnitudes have measurement errors. How do they affect the prediction?
 
 `sigma_total` combines all three:
 `sqrt(sigma_input^2 + sigma_model^2 + sigma_learned^2)`.
-See [development/UNCERTAINTY.md](development/UNCERTAINTY.md) for when to leave
+See the [uncertainty guide](../user-guide/uncertainty.md) for when to leave
 `sigma_input` out.
 
 ---
 
 ## 6. Judging the result
+
+Practical advice on what to do with these numbers is in
+[reading your results](../user-guide/reading-results.md).
 
 *Functions `evaluate_model()`, `evaluate_committee()`,
 `evaluate_modern_committee()`*
@@ -303,16 +282,11 @@ draws results. Each button sends a request to the local Python server
 the background (`jobs.py`), and everything is saved in a workspace folder
 (`workspace.py`) so nothing is lost if the page is refreshed.
 
-## Suggested reading order
+## Next steps
 
-1. `data_preparation.py` - splits and scaling
-2. `architecture.py` - what a network description contains
-3. `neural_network.py` - `build_network`, then `_run_one_adam_epoch`, then
-   `_train_adam`
-4. `committee.py` - `train_committee`, `combine_modern_committee`
-5. `optimisation.py` - trying several activation functions
-6. `baseline.py` - the Gaussian-versus-point health check
-7. `webapp/server.py` - how the page calls all of the above
+- Read the code in the order suggested by the
+  [code reading guide](code-reading-guide.md).
+- Run the same steps from a Python script: [using the library](using-the-library.md).
 
 ## Glossary
 

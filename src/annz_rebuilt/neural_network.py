@@ -1,6 +1,6 @@
 """Build, train, evaluate and use one neural network.
 
-Reading guide (see docs/ML_GUIDE.md for the ideas behind each step):
+Reading guide (see docs/learn/ml-guide.md for the ideas behind each step):
 
 * build_network        - stack of layers: inputs -> hidden layers -> outputs.
 * split_output         - for Gaussian networks, split raw output into mean and width.

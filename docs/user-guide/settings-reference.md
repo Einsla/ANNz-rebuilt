@@ -1,0 +1,109 @@
+# Settings reference
+
+Every setting in the web app, its default, and when to change it. Settings
+marked *Advanced* are under **Advanced settings** in their step. Values in
+"scaled units" are in units of the training data's standard deviation (see
+the [ML guide](../learn/ml-guide.md#scaling)).
+
+## Split the data
+
+| Setting | Default | Allowed | Change it when |
+|---|---|---|---|
+| Training % | 70 | 50 to 90 | you have very few rows (raise it a little) |
+| Validation % | 15 | 0 to 40 | rarely; 0 turns off early stopping and the scheduler |
+| Random seed | 42 | 0 or more | you want to check results do not depend on one particular split |
+| Rows read at a time *(Advanced)* | 50,000 | 1,000 to 1,000,000 | the computer runs short of memory (lower it) |
+| Mini-batch size *(Advanced)* | 512 | 1 to 65,536 | the GPU runs out of memory (lower it) |
+
+The test set is whatever is left (default 15%).
+
+## Describe the network
+
+| Setting | Default | Change it when |
+|---|---|---|
+| Output | Gaussian | you want the point baseline for comparison |
+| Hidden layers and neurons | (your choice) | 1 or 2 layers of 5 to 20 neurons suit a few inputs |
+| Activation per layer | (your choice) | the legacy README recommends `tanh`, `leaky_relu` or `relu` |
+| Minimum sigma *(Advanced)* | 0.001 (scaled) | the learned widths collapse to tiny values; changing it clears the trained model |
+
+## Optimise the activations
+
+| Setting | Default | Notes |
+|---|---|---|
+| Activations to try (per layer) | (your choice) | every combination is tried |
+| Learning rates | 0.0003 and 0.001 | each combination is tried with each rate |
+| Max epochs per candidate *(Advanced)* | 80 | short on purpose: it only ranks candidates |
+| Early-stopping patience *(Advanced)* | 10 | |
+| Also use the scheduler in the search *(Advanced)* | off | off compares candidates at a constant learning rate |
+
+At most 24 candidates are allowed.
+
+## Train
+
+| Setting | Default | Allowed | Change it when |
+|---|---|---|---|
+| Members | 5 | 1 to 20 | more members give a steadier `sigma_model` but take longer |
+| Max epochs | 2000 | 1 to 20,000 | only an upper limit when early stopping is on |
+| Learning rate | 0.001 | above 0, up to 1 | loss jumps about (lower it) or falls very slowly (raise it) |
+| Early-stopping patience *(Advanced)* | 30 | 0 to 1000; 0 = off | small data sets can use 50 to 100 |
+| Training-input noise *(Advanced)* | off | Gaussian only | your inputs have significant errors; see [uncertainty](uncertainty.md#optional-training-input-noise) |
+
+### Gaussian training safeguards (Advanced)
+
+| Setting | Default | What it does | Try it when |
+|---|---|---|---|
+| MSE warm-start epochs | 0 (off) | fits only the mean for the first N epochs; those epochs are never kept | the Gaussian predicts worse than the point baseline |
+| beta-NLL | 0 (off) | stops the network hiding a poor mean behind large widths; 0.5 is typical | same as above |
+| Gradient clipping norm | 5.0 (0 = off) | limits the size of each update | training is unstable at the start |
+
+### Learning-rate scheduler (Advanced)
+
+Off by default, so the learning rate stays constant.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Reduce the learning rate… | off | turns on `ReduceLROnPlateau` |
+| Factor | 0.5 | the rate is multiplied by this at each drop |
+| Patience (epochs) | 10 | epochs without improvement before a drop |
+| Minimum learning rate | 0.000001 | the rate never goes below this |
+
+It watches the same validation loss as early stopping and needs a validation
+split. Keep its patience smaller than the early-stopping patience (about a
+third), otherwise training stops before the rate can drop and a warning is
+shown. When you continue training, the learning rate you type now is the new
+starting rate.
+
+**Comparing scheduler off and on fairly:** change only the scheduler. Keep the
+catalogue, split and seed, network, output, safeguards, members, starting
+learning rate and epochs the same. Compare the best validation loss, the epoch
+it was reached, and the test RMSE and `coverage_68`. Repeat with another seed
+if the difference is small.
+
+## Health check (Evaluate step)
+
+| Setting | Default |
+|---|---|
+| Epochs (each) | 50 |
+| Learning rate | 0.001 |
+| Split | test |
+
+## Uncertainty settings (Evaluate and Predict)
+
+| Setting | Default | Notes |
+|---|---|---|
+| sigma_input method | Jacobian | Monte Carlo is slower but handles curved responses |
+| Monte Carlo draws per object *(Advanced)* | 100 | 2 to 10,000 |
+| Include sigma_input in sigma_total *(Advanced)* | on | consider turning off if members were trained with input noise |
+
+## Library defaults that differ from the web app
+
+When you call the Python functions directly, some defaults are more cautious
+than the web app's:
+
+| Function | Setting | Library default | Web app default |
+|---|---|---|---|
+| `train_model` | `epochs` | 10 | 2000 |
+| `train_model`, `train_committee` | `early_stopping_patience` | None (off) | 30 |
+| `train_committee` | `committee_size`, `epochs` | 5, 100 | 5, 2000 |
+
+See [using the library](../learn/using-the-library.md).

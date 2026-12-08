@@ -13,9 +13,42 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 - **MAJOR** (4.0.0, ...) for changes that break compatibility, for example a
   saved format that older versions or older files can no longer use.
 
-Each release updates `version` in `pyproject.toml`, `__version__` in
-`src/annz_rebuilt/__init__.py`, the version line in `README.md` and the user
-guide, and adds an entry below.
+The release checklist is in
+[docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
+
+## [5.2.1] - 2026-12-08
+
+Documentation release; no code or saved-format changes.
+
+### Changed
+- Documentation reorganised by reader under `docs/`: `getting-started/`,
+  `user-guide/`, `learn/`, `legacy/`, `development/` and `history/`, with
+  a new home page at `docs/README.md`. Old paths moved as follows:
+  `docs/ML_GUIDE.md` → `docs/learn/ml-guide.md`;
+  `docs/user-guide/LOCAL_APP.md` → `docs/user-guide/web-app.md`;
+  `docs/development/UNCERTAINTY.md` → `docs/user-guide/uncertainty.md`;
+  `docs/development/PYTHON_CODE_READING_GUIDE.md` →
+  `docs/learn/code-reading-guide.md` (rewritten for the web app);
+  `docs/development/LEGACY_VS_PYTHON.md` and `ANNZPLUS_PARITY.md` merged
+  into `docs/legacy/differences.md`; `installation/windows/README.md` →
+  `docs/getting-started/installation.md`; `docs/checkpoints/` →
+  `docs/history/checkpoints/`.
+- README shortened to an overview, install steps and links.
+- Corrected statements left over from older versions (upload held in memory,
+  prediction folder, error-column mapping in the Predict step, single
+  activation, vmmin advice, Streamlit as the main interface, MSE as the only
+  objective, the weight-decay to-do).
+
+### Deprecated
+- The Streamlit interface (`app.py`, `Run_ANNzPlus_Streamlit.bat`). It still
+  works in this release but is no longer updated and will be removed in a
+  future release; use the web app.
+
+### Added
+- `examples/` with two small synthetic catalogues.
+- New pages: quick start, settings reference, reading your results, saved
+  files, troubleshooting, using the library from Python, coming from
+  ANNzPlus, architecture (modules and web API) and contributing.
 
 ## [5.2.0] - 2026-12-08
 
@@ -194,7 +227,7 @@ output, point kept as baseline.
 
 Version 3 adds a modern committee (deep ensemble) with separate uncertainty
 components, Monte Carlo input-error propagation and Python 3.14 support.
-See [docs/development/UNCERTAINTY.md](docs/development/UNCERTAINTY.md).
+See [docs/user-guide/uncertainty.md](docs/user-guide/uncertainty.md).
 
 ### Added
 - Gaussian (probabilistic) network option: each network outputs a mean and a
@@ -272,6 +305,6 @@ work and the subsequent training, optimisation, and checkpoint improvements.
 - This release does not claim bit-for-bit or end-to-end scientific parity with
   the original C++ ANNzPlus. Differences in normalization, initialisation,
   floating-point execution, and numerical end-to-end comparisons remain
-  documented in [the parity assessment](docs/development/ANNZPLUS_PARITY.md).
+  documented in [the differences page](docs/legacy/differences.md).
 - vmmin uses a dense inverse-Hessian approximation with O(P^2) CPU memory;
   Adam remains the recommended optimiser for larger networks.

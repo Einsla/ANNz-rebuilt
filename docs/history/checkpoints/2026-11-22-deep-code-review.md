@@ -1,5 +1,7 @@
 # Project checkpoint — 22 November 2026
 
+> **Historical record.** This describes the project on the date above and is not updated. Current behaviour is in the [documentation](../../README.md).
+
 ## Scope
 
 Deep review of the Python ANNzPlus application and the review fixes originally
