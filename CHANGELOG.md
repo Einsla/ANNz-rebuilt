@@ -28,6 +28,9 @@ The release checklist is in
   and included otherwise. The page shows the current decision. "Always
   include" and "Always leave out" replace the old checkbox. Workspaces and
   saved files that had it on (the old default) become Auto; off stays off.
+- The Evaluate step no longer asks for a split: it always scores the
+  **test** split, the only rows no earlier step used. Evaluating a split
+  with no rows now gives a clear message. (The API still accepts `split`.)
 
 ### Fixed
 - After the Optimise step, the Train step showed Max epochs 10 and Members 1

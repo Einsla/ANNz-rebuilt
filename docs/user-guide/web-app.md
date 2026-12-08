@@ -137,7 +137,9 @@ and the learning-rate scheduler. See the [settings reference](settings-reference
 
 ### 7. Evaluate
 
-Choose a split (normally **test**) and click **Evaluate model**. You get MAE,
+Click **Evaluate model**. The model is always scored on the **test** split,
+the rows that no earlier step used (training, scaling, early stopping, the
+scheduler and Optimise only use the training and validation rows). You get MAE,
 RMSE and R2 per target, `coverage_68` for Gaussian models, and the three
 ANNz+ photo-z metrics when the target is a redshift column (`z`, `redshift`,
 `z_spec`, `zspec`, `specz`, `spec_z`).

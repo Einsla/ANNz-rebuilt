@@ -917,6 +917,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             fail("Split must be train, validation or test.")
         path = require_catalogue()
         preparation = require_preparation()
+        if not preparation.rows_by_split.get(body.split):
+            fail(
+                f"The {body.split} split has no rows. In the Split step, keep "
+                "train % + validation % below 100 so some rows are left for testing."
+            )
         architecture = require_architecture()
         checkpoint = require_model()
         mode = training_mode_from_config(ws.state["training_config"])

@@ -465,6 +465,18 @@ def test_early_stopping_is_switched_off_without_a_validation_split(client):
     assert any("Early stopping switched off" in n for n in state["training_notes"])
 
 
+def test_evaluate_needs_test_rows(client):
+    data = _catalogue()
+    _run(client, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    _run(client, "/api/selection", {"inputs": ["g", "r"], "targets": ["logsigma"]})
+    _run(client, "/api/prepare", {"train_percent": 85, "validation_percent": 15})
+    _run(client, "/api/network", {"hidden_layers": [4], "hidden_activations": ["tanh"]})
+    _run(client, "/api/train", {"epochs": 2, "members": 1})
+    response = client.post("/api/evaluate", json={"split": "test"})
+    assert response.status_code == 400
+    assert "test split has no rows" in response.json()["detail"]
+
+
 def test_auto_activation_layers_and_stale_search_results(client):
     _prepare(client)
     state = client.get("/api/state").json()["state"]

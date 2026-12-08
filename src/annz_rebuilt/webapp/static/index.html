@@ -218,12 +218,12 @@
 
     <!-- Evaluate --------------------------------------------------------->
     <section id="step-evaluate" data-title="Evaluate"
-             data-todo="Choose a split (normally test) and click Evaluate model.">
+             data-todo="Click Evaluate model.">
       <div class="uncertainty-slot"></div>
       <div class="row">
-        <label>Split <select id="split"><option>test</option><option>validation</option><option>train</option></select></label>
         <button id="evaluate">Evaluate model</button>
       </div>
+      <p class="hint">The model is scored on the test split: the rows that no earlier step used for training, scaling, early stopping, the scheduler or Optimise.</p>
       <div id="evaluation" class="table-wrap"></div>
       <p class="hint" id="coverage-help" hidden>coverage_68 is the fraction of objects whose true value lies within prediction &plusmn; sigma_total. Honest error bars give about 0.68: lower means they are too small, higher too large.</p>
 

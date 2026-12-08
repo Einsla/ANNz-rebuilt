@@ -1135,7 +1135,7 @@ $("compare").onclick = () =>
 $("evaluate").onclick = () =>
   act(async () => {
     await saveUncertainty();
-    return api("POST", "/api/evaluate", { split: $("split").value });
+    return api("POST", "/api/evaluate", { split: "test" });
   });
 $("predict").onclick = () =>
   act(async () => {
