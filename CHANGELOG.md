@@ -18,6 +18,16 @@ The release checklist is in
 
 ## [5.7.1] - 2026-12-08
 
+### Added
+- Each candidate in Describe the network is drawn as a network diagram:
+  the inputs (read only), one circle per hidden layer holding its neuron
+  count (click to edit, × to remove), arrows carrying each layer's
+  activation (pick it on the arrow, + inserts a layer), a linear arrow into
+  the outputs, and an outputs node that follows the output choice (μ and σ
+  per target for Gaussian, one value per target for point). The text box
+  with the sizes (e.g. `5,10,10,5`) stays in sync with the diagram. Plain
+  HTML and CSS, so it works offline.
+
 ### Changed
 - The **Auto** activation option is removed from Describe the network. Every
   layer now has a real activation (tanh by default). To compare activations,

@@ -147,9 +147,48 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .checklist { display: flex; flex-direction: column; gap: 0.2rem; max-height: 14rem; overflow: auto; }
 .checklist.inline { flex-direction: row; flex-wrap: wrap; gap: 1rem; max-height: none; }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
-.candidate-row { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: end; margin: 0.4rem 0; padding: 0.4rem 0; border-bottom: 1px solid #e3e6ea; }
-.candidate-acts { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.candidate-row { margin: 0.4rem 0; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.candidate-head { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
 .candidate-layers { width: 8rem; }
+/* Candidate diagram: nodes joined by activation arrows, left to right. */
+.net-diagram { display: flex; align-items: center; overflow-x: auto; padding: 0.8rem 0.2rem 0.4rem; }
+.net-node {
+  position: relative; flex: none; min-width: 4.2rem; min-height: 4.2rem; padding: 0.3rem;
+  box-sizing: border-box; border: 2px solid var(--accent); border-radius: 50%;
+  background: var(--accent-soft); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center;
+}
+.net-node small { color: var(--muted); font-size: 0.7rem; }
+.net-node .node-size {
+  width: 3.2rem; text-align: center; font-weight: 600; font-size: 1rem;
+  border: none; background: transparent; padding: 0; -moz-appearance: textfield;
+}
+.net-node .node-size::-webkit-inner-spin-button, .net-node .node-size::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.net-node .node-size:focus { outline: 2px solid var(--accent); background: var(--paper); border-radius: 4px; }
+.net-io { border-color: var(--muted); background: var(--page); border-radius: 0.8rem; }
+.net-out { font-size: 0.8rem; padding: 0.4rem 0.6rem; }
+.node-remove {
+  position: absolute; top: -0.5rem; right: -0.5rem; width: 1.3rem; height: 1.3rem; padding: 0;
+  border-radius: 50%; font-size: 0.8rem; line-height: 1; background: var(--paper);
+  border: 1px solid var(--line); color: var(--bad); cursor: pointer;
+}
+.net-arrow {
+  position: relative; flex: none; min-width: 6.5rem; display: flex; flex-direction: column;
+  align-items: center; gap: 0.15rem; padding: 0 0.2rem;
+}
+.net-arrow select { font-size: 0.75rem; padding: 0.1rem; max-width: 6.2rem; }
+.net-line { display: block; width: 100%; height: 2px; background: var(--accent); position: relative; }
+.net-line::after {
+  content: ""; position: absolute; right: -1px; top: -4px;
+  border-left: 8px solid var(--accent); border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+}
+.net-fixed .net-line { background: var(--muted); }
+.net-fixed .net-line::after { border-left-color: var(--muted); }
+.net-label { font-size: 0.75rem; color: var(--muted); font-style: italic; padding: 0.15rem 0; }
+.node-insert {
+  width: 1.2rem; height: 1.2rem; padding: 0; border-radius: 50%; font-size: 0.8rem; line-height: 1;
+  background: var(--paper); border: 1px solid var(--line); color: var(--accent); cursor: pointer;
+}
 
 .table-wrap { overflow: auto; max-height: 22rem; margin: 0.5rem 0; }
 .table-wrap.short { max-height: 12rem; }

@@ -90,10 +90,24 @@ Choose the **output**:
   own uncertainty (`sigma_learned`).
 - **Point (baseline)**: one value per target, as in legacy ANNzPlus.
 
-Then describe the hidden layers. Type the neurons per layer separated by
-commas (`10` is one layer of 10, `10,10` is two layers) and pick an activation
-for each layer: `tanh` (the default), `sigmoid`, `relu`, `leaky_relu`,
-`mish`, `softplus` or `silu`.
+Then describe the hidden layers. Each candidate is drawn as a network, left
+to right:
+
+- the **inputs** node (read only) shows how many input columns you chose
+  (hover for their names);
+- one circle per **hidden layer** holds its number of neurons; click the
+  number to change it, and **×** removes that layer;
+- the **arrow into each hidden layer** carries that layer's activation:
+  `tanh` (the default), `sigmoid`, `relu`, `leaky_relu`, `mish`, `softplus`
+  or `silu`; **+** on an arrow inserts a layer there (copying its neighbour);
+- the arrow into the outputs is **linear** (no activation);
+- the **outputs** node (read only) follows the output choice: `μ, σ` per
+  target for Gaussian (σ is kept positive by softplus plus the minimum
+  sigma), or one value per target for point.
+
+The text box above each diagram holds the same layer sizes separated by
+commas (`10` is one layer of 10, `10,10` is two layers); typing there
+redraws the diagram, and editing the diagram updates the text.
 
 To compare networks, click **+ Add candidate** (it starts one layer deeper
 than the last row, for example `5,10,5` then `5,10,10,5`, with the same

@@ -790,10 +790,10 @@ function render() {
 
   // Network
   if (!filledForms) candidatesDirty = false;
-  if (!candidatesDirty) {
-    candidateRows = rowsFromState();
-    drawCandidates();
-  }
+  if (!candidatesDirty) candidateRows = rowsFromState();
+  // Redrawn every time (the output node follows the output choice), unless
+  // the user is typing in a candidate.
+  if (!$("candidates").contains(document.activeElement)) drawCandidates();
   if (!$("search-rates").innerHTML) {
     checklist("search-rates", ["0.0001", "0.0003", "0.001", "0.003", "0.01"], ["0.0003", "0.001"], "rate");
   }
@@ -945,17 +945,56 @@ function attribute(text) {
   return String(text).replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]);
 }
 
-function activationSelects(r) {
+// A candidate drawn as a network, left to right: the inputs (read only), one
+// node per hidden layer holding its neuron count (type to change it), and
+// the outputs (read only). The arrow into each hidden layer carries that
+// layer's activation (pick it there); the arrow into the outputs is linear.
+// "+" on an arrow inserts a layer there; "×" on a node removes that layer.
+function candidateDiagram(r) {
   const row = candidateRows[r];
   const sizes = parseLayers(row.layers);
-  if (!sizes) return '<span class="muted">Type 1-10 layer sizes, for example 10 or 10,10.</span>';
-  return sizes
-    .map((n, i) => {
-      const chosen = row.acts[i] || DEFAULT_ACTIVATION;
-      const options = current.activations.map((a) => `<option ${a === chosen ? "selected" : ""}>${a}</option>`).join("");
-      return `<label>Layer ${i + 1} (${n}) <select data-row="${r}" data-layer="${i}">${options}</select></label>`;
-    })
-    .join("");
+  if (!sizes) {
+    return '<p class="muted">Type 1-10 layer sizes above, for example 10 or 10,10, to see this candidate.</p>';
+  }
+  const s = current.state;
+  const inputs = s.inputs || [];
+  const targets = s.targets || [];
+  const gaussian = s.output_mode === "gaussian";
+  const insert = (pos) =>
+    sizes.length < 10
+      ? `<button type="button" class="node-insert" data-row="${r}" data-pos="${pos}" title="Insert a hidden layer here">+</button>`
+      : "";
+  let html =
+    `<div class="net-node net-io" title="Inputs: ${attribute(inputs.join(", ") || "none chosen yet")}">` +
+    `<strong>${inputs.length}</strong><small>input${inputs.length === 1 ? "" : "s"}</small></div>`;
+  sizes.forEach((n, i) => {
+    const chosen = row.acts[i] || DEFAULT_ACTIVATION;
+    const options = current.activations
+      .map((a) => `<option ${a === chosen ? "selected" : ""}>${a}</option>`)
+      .join("");
+    html +=
+      `<div class="net-arrow"><select data-row="${r}" data-layer="${i}" title="Activation of hidden layer ${i + 1}">${options}</select>` +
+      `<span class="net-line"></span>${insert(i)}</div>` +
+      `<div class="net-node" title="Hidden layer ${i + 1}: neurons">` +
+      `<input type="number" class="node-size" data-row="${r}" data-layer="${i}" min="1" max="4096" value="${n}">` +
+      `<small>layer ${i + 1}</small>` +
+      (sizes.length > 1
+        ? `<button type="button" class="node-remove" data-row="${r}" data-layer="${i}" title="Remove this layer">×</button>`
+        : "") +
+      `</div>`;
+  });
+  const outputs = targets.length
+    ? targets.map((t) => (gaussian ? `${attribute(t)}: μ, σ` : attribute(t))).join("<br>")
+    : "choose targets first";
+  html +=
+    `<div class="net-arrow net-fixed"><span class="net-label" title="The output layer is linear: no activation">linear</span>` +
+    `<span class="net-line"></span>${insert(sizes.length)}</div>` +
+    `<div class="net-node net-io net-out" title="${
+      gaussian
+        ? "Gaussian output: a mean (μ) and a width (σ) per target; σ is kept positive by softplus plus the minimum sigma"
+        : "Point output: one value per target"
+    }"><small>${gaussian ? "Gaussian" : "point"}</small><span>${outputs}</span></div>`;
+  return html;
 }
 
 function drawCandidates() {
@@ -964,13 +1003,20 @@ function drawCandidates() {
     .map(
       (row, r) =>
         `<div class="candidate-row">` +
-        `<label>${several ? `Candidate ${r + 1}: h` : "H"}idden layers ` +
-        `<input type="text" class="candidate-layers" data-row="${r}" value="${attribute(row.layers)}" placeholder="10,10"></label>` +
-        `<span class="candidate-acts" id="candidate-acts-${r}">${activationSelects(r)}</span>` +
-        (several ? `<button type="button" class="remove-candidate" data-row="${r}">Remove</button>` : "") +
+        `<div class="candidate-head">` +
+        (several ? `<strong>Candidate ${r + 1}</strong>` : "") +
+        `<label>Hidden layers <input type="text" class="candidate-layers" data-row="${r}" value="${attribute(row.layers)}" placeholder="10,10"></label>` +
+        (several ? `<button type="button" class="remove-candidate" data-row="${r}">Remove candidate</button>` : "") +
+        `</div>` +
+        `<div class="net-diagram" id="candidate-diagram-${r}">${candidateDiagram(r)}</div>` +
         `</div>`,
     )
     .join("");
+}
+
+function redrawCandidate(r) {
+  $(`candidate-diagram-${r}`).innerHTML = candidateDiagram(r);
+  document.querySelector(`.candidate-layers[data-row="${r}"]`).value = candidateRows[r].layers;
 }
 
 // The candidates as /api/optimise takes them (one activation per layer),
@@ -1147,11 +1193,20 @@ $("prepare").onclick = () =>
 
 $("candidates").oninput = (event) => {
   const box = event.target;
-  if (!box.classList.contains("candidate-layers")) return;
   const r = Number(box.dataset.row);
-  candidateRows[r].layers = box.value;
+  if (box.classList.contains("candidate-layers")) {
+    // Typed sizes: redraw the diagram, keeping the cursor in the text box.
+    candidateRows[r].layers = box.value;
+    $(`candidate-diagram-${r}`).innerHTML = candidateDiagram(r);
+  } else if (box.classList.contains("node-size")) {
+    // A neuron count typed in a node: update the text, keep the node focused.
+    const sizes = [...document.querySelectorAll(`.node-size[data-row="${r}"]`)].map((n) => n.value.trim());
+    candidateRows[r].layers = sizes.join(",");
+    document.querySelector(`.candidate-layers[data-row="${r}"]`).value = candidateRows[r].layers;
+  } else {
+    return;
+  }
   candidatesDirty = true;
-  $(`candidate-acts-${r}`).innerHTML = activationSelects(r);
   updateSearchCount();
 };
 $("candidates").onchange = (event) => {
@@ -1163,10 +1218,35 @@ $("candidates").onchange = (event) => {
 };
 $("candidates").onclick = (event) => {
   const button = event.target;
-  if (!button.classList.contains("remove-candidate")) return;
-  candidateRows.splice(Number(button.dataset.row), 1);
+  const r = Number(button.dataset.row);
+  const row = candidateRows[r];
+  if (button.classList.contains("remove-candidate")) {
+    candidateRows.splice(r, 1);
+    drawCandidates();
+  } else if (button.classList.contains("node-remove")) {
+    const sizes = parseLayers(row.layers);
+    const i = Number(button.dataset.layer);
+    if (!sizes || sizes.length < 2) return;
+    sizes.splice(i, 1);
+    row.acts.splice(i, 1);
+    row.layers = sizes.join(",");
+    redrawCandidate(r);
+  } else if (button.classList.contains("node-insert")) {
+    // The new layer copies its neighbour's size and activation.
+    const sizes = parseLayers(row.layers);
+    const pos = Number(button.dataset.pos);
+    if (!sizes || sizes.length >= 10) return;
+    const near = Math.max(0, Math.min(pos, sizes.length) - 1);
+    const acts = sizes.map((_, i) => row.acts[i] || DEFAULT_ACTIVATION);
+    sizes.splice(pos, 0, sizes[near]);
+    acts.splice(pos, 0, acts[near]);
+    row.acts = acts;
+    row.layers = sizes.join(",");
+    redrawCandidate(r);
+  } else {
+    return;
+  }
   candidatesDirty = true;
-  drawCandidates();
   updateSearchCount();
 };
 // A new candidate starts one layer deeper than the last one, with the same
