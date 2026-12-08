@@ -34,9 +34,10 @@ The release checklist is in
   editable; input and output are labelled "read only"; the × button is
   bigger (24 px) and sits above the arrow; every diagram control has a
   screen-reader label and a visible keyboard focus ring.
-- The output box lists each target by name followed by its symbols in maths
-  notation (MathML, drawn by the browser with no download): μ, σ for
-  Gaussian output and ŷ for point output.
+- The output box reads "target: μ, σ" for Gaussian output or "target: ŷ"
+  for point output ("3 targets: μ, σ each" with several), with the symbols
+  in maths notation (MathML, drawn by the browser with no download). Hover
+  the box for the target column names.
 - Long networks stay on one line and the diagram scrolls sideways (with a
   visible scrollbar; it can also be scrolled with the arrow keys once
   focused).

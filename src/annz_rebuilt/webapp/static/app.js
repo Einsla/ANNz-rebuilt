@@ -984,7 +984,9 @@ function candidateDiagram(r) {
     ? '<math><mi>μ</mi><mo>,</mo><mspace width="0.3em"></mspace><mi>σ</mi></math>'
     : '<math><mover accent="true"><mi>y</mi><mo>^</mo></mover></math>';
   const outputs = targets.length
-    ? targets.map((t) => `<span class="net-target">${attribute(t)}: ${symbols}</span>`).join("")
+    ? `<span class="net-target">${targets.length === 1 ? "target" : `${targets.length} targets`}: ${symbols}${
+        targets.length === 1 ? "" : " each"
+      }</span>`
     : "choose targets first";
   html +=
     (sizes.length < 10
@@ -995,7 +997,7 @@ function candidateDiagram(r) {
       gaussian
         ? "Gaussian output: a mean (μ) and a width (σ) per target; σ is kept positive by softplus plus the minimum sigma"
         : "Point output: one value per target"
-    }"><small>output (${gaussian ? "Gaussian" : "point"})</small>${outputs}</div><span class="net-caption net-fixed-tag">read only</span></div></div>`;
+    }. Targets: ${attribute(targets.join(", ") || "none chosen yet")}"><small>output (${gaussian ? "Gaussian" : "point"})</small>${outputs}</div><span class="net-caption net-fixed-tag">read only</span></div></div>`;
   return html;
 }
 

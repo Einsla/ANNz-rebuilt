@@ -104,9 +104,9 @@ to right:
 - the grey arrow into the outputs is **linear** (no activation);
 - the dashed **+** box after the last hidden layer adds a hidden layer
   (copying the last one);
-- the **outputs** node (read only) follows the output choice: each target
-  by name with μ, σ for Gaussian (σ is kept positive by softplus plus the
-  minimum sigma), or ŷ for point.
+- the **outputs** node (read only) follows the output choice: "target:
+  μ, σ" for Gaussian (σ is kept positive by softplus plus the minimum sigma)
+  or "target: ŷ" for point; hover it for the target column names.
 
 A long network stays on one line; scroll the diagram sideways to see the rest.
 
