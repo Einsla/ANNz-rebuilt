@@ -332,7 +332,7 @@ function isDone(step) {
     case "evaluate":
       return !!current.tables.evaluation;
     case "predict":
-      return current.predictions.length > 0;
+      return newPredictions().length > 0;
     case "save":
       return remember.get("saved") === "yes" && current.has_model;
     default:
@@ -434,8 +434,10 @@ function summary(step) {
         (coverage >= 0 ? `, coverage_68 ${formatCell(row[coverage])}` : "")
       );
     }
-    case "predict":
-      return `${current.predictions.length} prediction file${current.predictions.length > 1 ? "s" : ""} written`;
+    case "predict": {
+      const count = newPredictions().length;
+      return `${count} prediction file${count > 1 ? "s" : ""} written`;
+    }
     case "save":
       return "Downloaded";
     default:
@@ -551,7 +553,7 @@ function drawWizard() {
       const locked = !!blockingStep(i);
       return `<a href="#" data-step="${step}" class="${step === active ? "active" : ""} ${
         done ? "done" : ""
-      } ${locked ? "locked" : ""}">${done ? "✓" : i + 1}. ${title(step)}${
+      } ${locked ? "locked" : ""}">${done ? "✓" : `${i + 1}.`} ${title(step)}${
         isOptional(step) ? ' <span class="badge">Optional</span>' : ""
       }</a>`;
     })
@@ -608,6 +610,18 @@ function startPath(path) {
   remember.set("step", null);
   remember.set("skipped", null);
   remember.set("saved", null);
+  // Earlier prediction files survive a fresh start; only new ones count.
+  remember.set("old-predictions", JSON.stringify(current ? current.predictions : []));
+}
+
+function newPredictions() {
+  let old = [];
+  try {
+    old = JSON.parse(remember.get("old-predictions") || "[]");
+  } catch {
+    old = [];
+  }
+  return current.predictions.filter((name) => !old.includes(name));
 }
 
 // ---------------------------------------------------------------------------

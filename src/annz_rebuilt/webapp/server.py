@@ -205,7 +205,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     def require_preparation():
         preparation = ws.preparation
         if preparation is None:
-            fail("Prepare the data splits first (step 3).")
+            fail("Prepare the data splits first (Split the data step).")
         return preparation
 
     def require_architecture():
@@ -217,7 +217,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     def require_model() -> bytes:
         checkpoint = ws.checkpoint
         if checkpoint is None:
-            fail("Train a model (step 6) or load a saved model first.")
+            fail("Train a model (Train step) or load a saved model first.")
         return checkpoint
 
     def require_training_allowed():
@@ -1119,7 +1119,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             ws.save()
         return {
             "ok": True,
-            "message": "Trained model loaded. Upload a catalogue in step 8 to predict.",
+            "message": "Trained model loaded. Upload a catalogue in the Predict "
+            "step to predict.",
         }
 
     # -- the page itself -------------------------------------------------------------------
