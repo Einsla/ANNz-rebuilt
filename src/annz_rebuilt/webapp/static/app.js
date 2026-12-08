@@ -820,6 +820,7 @@ function render() {
     r.checked = r.value === u.sigma_input_method;
   });
   $("mc-draws").value = u.mc_draws;
+  showMcDraws();
   $("include-sigma-input").value = String(u.include_sigma_input);
   $("sigma-input-decision").textContent = (current.sigma_input_in_total || {}).reason || "";
 
@@ -1157,6 +1158,15 @@ $("train").onclick = () =>
       input_noise: current.state.output_mode === "gaussian" && $("input-noise").checked,
     }),
   );
+
+// The number of Monte Carlo draws only matters for the Monte Carlo method.
+function showMcDraws() {
+  const method = (document.querySelector('input[name="sigma-method"]:checked') || {}).value;
+  $("mc-draws-field").hidden = method !== "monte_carlo";
+}
+document.querySelectorAll('input[name="sigma-method"]').forEach((r) => {
+  r.addEventListener("change", showMcDraws);
+});
 
 // Uncertainty settings are sent just before evaluating or predicting.
 function saveUncertainty() {

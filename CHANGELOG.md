@@ -16,6 +16,13 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.6.1] - 2026-12-08
+
+### Changed
+- In the uncertainty settings, **Monte Carlo draws per object** is shown
+  only when the Monte Carlo method is selected (it has no effect with
+  Jacobian).
+
 ## [5.6.0] - 2026-12-08
 
 ### Added
