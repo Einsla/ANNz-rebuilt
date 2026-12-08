@@ -166,6 +166,25 @@ const MATH_HEADERS = {
   rms_residual: "RMS residual",
 };
 
+// The Evaluate columns shown before "Show details" (plus the photo-z
+// metrics, which only appear for redshift targets). The CSV keeps them all.
+const EVALUATION_SUMMARY = [
+  "target",
+  "rows",
+  "RMSE",
+  "R2",
+  "mean_sigma_total",
+  "coverage_68",
+  "sigma_RMS",
+  "sigma_68",
+  "outlier_fraction_percent",
+];
+
+function keepColumns(table, names) {
+  const keep = table.columns.map((c, i) => (names.includes(c) ? i : -1)).filter((i) => i >= 0);
+  return { columns: keep.map((i) => table.columns[i]), rows: table.rows.map((row) => keep.map((i) => row[i])) };
+}
+
 // A column name such as logR_u or logsigma written as maths: log R_u, log σ.
 function mathName(name) {
   const text = String(name);
@@ -825,7 +844,11 @@ function render() {
   $("sigma-input-decision").textContent = (current.sigma_input_in_total || {}).reason || "";
 
   // Evaluate
-  drawTable("evaluation", current.tables.evaluation, -1, 300, true);
+  const evaluation = current.tables.evaluation;
+  const details = $("evaluation-details").checked;
+  const shortTable = evaluation && !details ? keepColumns(evaluation, EVALUATION_SUMMARY) : evaluation;
+  drawTable("evaluation", shortTable, -1, 300, true);
+  $("evaluation-details-toggle").hidden = !evaluation || keepColumns(evaluation, EVALUATION_SUMMARY).columns.length === evaluation.columns.length;
   $("coverage-help").hidden = !(
     current.tables.evaluation && current.tables.evaluation.columns.includes("coverage_68")
   );
@@ -1086,6 +1109,7 @@ $("save-network").onclick = () => {
 
 $("search-layers").onchange = updateSearchCount;
 $("search-rates").onchange = updateSearchCount;
+$("evaluation-details").onchange = () => render();
 $("search-try-rates").onchange = () => {
   $("search-rates-box").hidden = !$("search-try-rates").checked;
   updateSearchCount();

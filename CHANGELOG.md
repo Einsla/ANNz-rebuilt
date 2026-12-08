@@ -22,6 +22,10 @@ The release checklist is in
 - In the uncertainty settings, **Monte Carlo draws per object** is shown
   only when the Monte Carlo method is selected (it has no effect with
   Jacobian).
+- The Evaluate table first shows only Target, N, RMSE, R², ⟨σ_total⟩ and
+  coverage₆₈ (plus the photo-z metrics for redshift targets). **Show
+  details** adds MAE, ⟨σ_input⟩, ⟨σ_model⟩, ⟨σ_learned⟩, the σ_input method
+  and whether σ_input is in σ_total. The saved results keep every column.
 
 ## [5.6.0] - 2026-12-08
 

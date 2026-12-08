@@ -225,7 +225,8 @@
       </div>
       <p class="hint">The model is scored on the test split: the rows that no earlier step used for training, scaling, early stopping, the scheduler or Optimise.</p>
       <div id="evaluation" class="table-wrap"></div>
-      <p class="hint" id="coverage-help" hidden>coverage_68 is the fraction of objects whose true value lies within prediction &plusmn; sigma_total. Honest error bars give about 0.68: lower means they are too small, higher too large.</p>
+      <label id="evaluation-details-toggle" hidden><input type="checkbox" id="evaluation-details"> Show details (MAE and each part of the uncertainty)</label>
+      <p class="hint" id="coverage-help" hidden>coverage<sub>68</sub> is the fraction of objects whose true value lies within prediction &plusmn; &sigma;<sub>total</sub>. Honest error bars give about 0.68: lower means they are too small, higher too large.</p>
 
       <details class="advanced" id="evaluate-advanced"><summary>Advanced settings</summary>
       <details class="optional-block" id="health-check">
