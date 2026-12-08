@@ -308,8 +308,11 @@ function isOptional(step) {
   return step === "check" || (step === "predict" && currentPath() === "train");
 }
 
-// The Optimise step's instructions depend on whether it is required.
+// The Network and Optimise instructions depend on who picks the activations.
 function todo(step) {
+  if (step === "network" && optimiseChosen()) {
+    return "Choose the output and the hidden layers, then click Use this network.";
+  }
   if (step === "optimise" && optimiseChosen()) {
     return "Tick the activations and learning rates to try and click Run optimisation. " +
       "This step is required because you chose to let it pick the activations.";
