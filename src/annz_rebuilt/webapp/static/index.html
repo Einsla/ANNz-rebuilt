@@ -135,8 +135,14 @@
       <div class="row">
         <label>Hidden layers <input type="number" id="layer-count" value="1" min="1" max="10"></label>
       </div>
+      <h3>Activation functions
+        <span class="term" tabindex="0" data-tip="The activation is the function each hidden neuron applies to its weighted inputs (for example tanh). It decides what kind of curves the network can fit.">?</span></h3>
+      <div class="row" id="activation-choice">
+        <label><input type="radio" name="activation-choice" value="specify"> I'll choose them myself</label>
+        <label><input type="radio" name="activation-choice" value="optimise"> Let the Optimise step choose them</label>
+      </div>
+      <p class="hint" id="activation-choice-help"></p>
       <div id="layers"></div>
-      <p class="hint">The next step (optional) can choose the activations for you.</p>
       <details class="advanced gaussian-only"><summary>Advanced settings</summary>
         <div class="row">
           <label>Minimum sigma (scaled units) <span class="term" tabindex="0" data-tip="The smallest width a Gaussian network may predict, in scaled units (1 = one training standard deviation of the target). Stops the loss from blowing up on perfectly fitted rows.">?</span>

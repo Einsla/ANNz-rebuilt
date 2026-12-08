@@ -1,6 +1,6 @@
 # Using the web app
 
-This page explains every step of the app (version 5.2.1). To install it, see
+This page explains every step of the app (version 5.3.0). To install it, see
 [installation](../getting-started/installation.md). For a guided first run,
 see the [quick start](../getting-started/quick-start.md).
 
@@ -88,11 +88,20 @@ Choose the **output**:
   own uncertainty (`sigma_learned`).
 - **Point (baseline)**: one value per target, as in legacy ANNzPlus.
 
-Then set the number of hidden layers, the neurons in each, and an activation
-function for each layer (`tanh`, `sigmoid`, `relu`, `leaky_relu`, `mish`,
-`softplus`, `silu`), and click **Use this network**.
+Then set the number of hidden layers and the neurons in each, and choose how
+the activation functions are picked:
 
-### 5. Optimise the activations (optional)
+- **I'll choose them myself** (default): pick one for each layer (`tanh`,
+  `sigmoid`, `relu`, `leaky_relu`, `mish`, `softplus`, `silu`). The Optimise
+  step stays optional.
+- **Let the Optimise step choose them**: the activation pickers are hidden and
+  the Optimise step becomes **required** (no Optional badge, no Skip). Train
+  stays greyed out until the search has run.
+
+Click **Use this network**. Changing the number of layers or their sizes
+clears an earlier search result, because it was for the old layer sizes.
+
+### 5. Optimise the activations (optional, or required if you chose it in step 4)
 
 Keeps your layer sizes fixed and tries every combination of the activations
 and learning rates you tick (at most 24 candidates). Each is trained briefly

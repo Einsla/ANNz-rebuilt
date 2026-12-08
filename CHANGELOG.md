@@ -16,6 +16,22 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.3.0] - 2026-12-08
+
+### Added
+- The Network step of the web page asks how the activation functions are
+  picked: **I'll choose them myself** (default, as before) or **Let the
+  Optimise step choose them**. With the second, the activation pickers are
+  hidden and the Optimise step becomes required (no Optional badge or Skip),
+  so Train stays greyed out until the search has run. Saved in the workspace
+  as `activation_choice` (API: `/api/settings`).
+
+### Fixed
+- Changing the number or sizes of the hidden layers now clears an earlier
+  activation-search result, which was for the old layer sizes.
+
+No library, Streamlit or saved-format changes.
+
 ## [5.2.1] - 2026-12-08
 
 Documentation release; no code or saved-format changes.

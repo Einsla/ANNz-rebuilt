@@ -1,6 +1,6 @@
 # ANNzPlus Python Rebuild
 
-**Version 5.2.1.** See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+**Version 5.3.0.** See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ANNzPlus Python predicts a quantity you cannot measure cheaply (for example a
 galaxy's redshift or velocity dispersion) from quantities you can (for

@@ -414,3 +414,32 @@ def test_early_stopping_is_switched_off_without_a_validation_split(client):
     state = client.get("/api/state").json()["state"]
     assert state["training_config"]["early_stopping_patience"] is None
     assert any("Early stopping switched off" in n for n in state["training_notes"])
+
+
+def test_activation_choice_and_stale_search_results(client):
+    _prepare(client)
+    state = client.get("/api/state").json()["state"]
+    assert state["activation_choice"] == "specify"
+    assert (
+        client.post("/api/settings", json={"activation_choice": "guess"}).status_code
+        == 400
+    )
+    _run(client, "/api/settings", {"activation_choice": "optimise"})
+    assert client.get("/api/state").json()["state"]["activation_choice"] == "optimise"
+
+    search = {
+        "activation_choices": [["tanh", "relu"]],
+        "learning_rates": [0.01],
+        "max_epochs": 2,
+        "patience": 2,
+    }
+    _run(client, "/api/optimise", search)
+    assert client.get("/api/state").json()["tables"]["optimisation"] is not None
+    # Same layer sizes: the search result still applies.
+    _run(client, "/api/network", {"hidden_layers": [6]})
+    assert client.get("/api/state").json()["tables"]["optimisation"] is not None
+    # New layer sizes: the old search no longer applies and is cleared.
+    _run(client, "/api/network", {"hidden_layers": [6, 3]})
+    state = client.get("/api/state").json()
+    assert state["tables"]["optimisation"] is None
+    assert state["state"]["hidden_activations"] is None

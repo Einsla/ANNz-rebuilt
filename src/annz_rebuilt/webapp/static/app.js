@@ -299,8 +299,22 @@ function pathSteps() {
   return PATHS[currentPath()] || [];
 }
 
+function optimiseChosen() {
+  return !!current && current.state.activation_choice === "optimise";
+}
+
 function isOptional(step) {
-  return step === "check" || step === "optimise" || (step === "predict" && currentPath() === "train");
+  if (step === "optimise") return !optimiseChosen();
+  return step === "check" || (step === "predict" && currentPath() === "train");
+}
+
+// The Optimise step's instructions depend on whether it is required.
+function todo(step) {
+  if (step === "optimise" && optimiseChosen()) {
+    return "Tick the activations and learning rates to try and click Run optimisation. " +
+      "This step is required because you chose to let it pick the activations.";
+  }
+  return section(step).dataset.todo;
 }
 
 function skippedSteps() {
@@ -543,7 +557,7 @@ function drawWizard() {
     if (next) nextButton.innerHTML = `Next: ${title(next)} &rarr;`;
     const ready = done || optional;
     if (!busy) nextButton.disabled = !ready;
-    why.textContent = next && !ready ? `Finish this step first: ${sec.dataset.todo}` : "";
+    why.textContent = next && !ready ? `Finish this step first: ${todo(step)}` : "";
   });
 
   // Progress pills at the top.
@@ -573,7 +587,7 @@ function drawWizard() {
       (next ? ` Click <em>Next</em> to go on to ${title(next)}${isOptional(next) ? " (optional)" : ""}.` : " All steps are finished.")
     : `<strong>Step ${index + 1} of ${steps.length}: ${title(active)}</strong>${
         isOptional(active) ? " (optional)" : ""
-      }. ${section(active).dataset.todo}`;
+      }. ${todo(active)}`;
 
   // The shared uncertainty settings sit inside Evaluate or Predict, whichever is open.
   const panel = $("uncertainty-panel");
@@ -704,7 +718,18 @@ function render() {
     $("layer-count").value = s.hidden_layers.length;
     drawLayerInputs(s.hidden_layers, current.architecture ? current.architecture.hidden_activations : null, false);
   }
-  $("network-diagram").textContent = networkText();
+  $("network-diagram").textContent =
+    optimiseChosen() && !current.tables.optimisation
+      ? "Activations will be chosen in the Optimise step."
+      : networkText();
+  document.querySelectorAll('input[name="activation-choice"]').forEach((r) => {
+    r.checked = r.value === s.activation_choice;
+  });
+  $("activation-choice-help").textContent = optimiseChosen()
+    ? "The Optimise step becomes required: it tries the activations you tick and keeps the best."
+    : "Pick an activation for each layer below. The Optimise step stays optional.";
+  showWhen(".specify-only", !optimiseChosen());
+  showWhen(".optimise-only", optimiseChosen());
   document.querySelectorAll('input[name="output"]').forEach((r) => {
     r.checked = r.value === s.output_mode;
   });
@@ -814,9 +839,14 @@ function drawLayerInputs(layers, activations, keepEdits) {
     const options = current.activations
       .map((a) => `<option ${a === act ? "selected" : ""}>${a}</option>`)
       .join("");
+    // With "let Optimise choose", the picker is hidden; its value is only a
+    // placeholder until the search writes the winning activations.
     html +=
       `<div class="layer-row"><label>Layer ${i + 1} neurons <input type="number" min="1" max="4096" value="${size}"></label>` +
-      `<label>Activation <select>${options}</select></label></div>`;
+      `<label class="specify-only">Activation <select>${options}</select></label>` +
+      `<span class="optimise-only muted">Activation: ${
+        current.tables.optimisation ? `${act} (chosen by Optimise)` : "chosen in the Optimise step"
+      }</span></div>`;
   }
   box.innerHTML = html;
 }
@@ -942,7 +972,14 @@ $("prepare").onclick = () =>
     }),
   );
 
-$("layer-count").oninput = () => drawLayerInputs(current.state.hidden_layers, null, true);
+$("layer-count").oninput = () => {
+  drawLayerInputs(current.state.hidden_layers, null, true);
+  showWhen(".specify-only", !optimiseChosen());
+  showWhen(".optimise-only", optimiseChosen());
+};
+document.querySelectorAll('input[name="activation-choice"]').forEach((radio) => {
+  radio.onchange = () => act(() => api("POST", "/api/settings", { activation_choice: radio.value }));
+});
 $("save-network").onclick = () => {
   const rows = [...$("layers").querySelectorAll(".layer-row")];
   act(() =>
