@@ -16,6 +16,13 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.6.0] - 2026-12-08
+
+### Added
+- The progress message for each epoch in the Optimise, Train and health
+  check steps now shows the learning rate used in that epoch, so you can see
+  the scheduler lower it while a job runs.
+
 ## [5.5.0] - 2026-12-08
 
 ### Changed

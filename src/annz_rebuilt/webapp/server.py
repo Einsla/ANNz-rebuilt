@@ -594,6 +594,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         except ValueError as exc:
             fail(str(exc))
 
+    def learning_rate_text(event, separator="; "):
+        """The learning rate used in this epoch, for the progress message."""
+        rate = event.get("learning_rate")
+        return f"{separator}learning rate {rate:.3g}" if rate is not None else ""
+
     def report_epoch(runner, total_steps):
         """A progress callback that counts epochs across members or models."""
         done = {"steps": 0}
@@ -613,6 +618,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 f"{prefix}epoch {event['epoch']}{phase}: training loss "
                 f"{event['training_loss']:.6g}; validation loss "
                 + (f"{loss:.6g}" if loss is not None else "n/a")
+                + learning_rate_text(event)
                 + f" ({event['device']})",
                 done["steps"] / total_steps,
             )
@@ -646,6 +652,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     f"Candidate {event['candidate']}/{event['candidates']} - "
                     f"epoch {event['epoch']}"
                     + (f" - validation loss {loss:.6g}" if loss is not None else "")
+                    + learning_rate_text(event, separator=" - ")
                 )
 
             search = run_activation_search(

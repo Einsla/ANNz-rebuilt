@@ -382,9 +382,13 @@ def test_search_uses_scheduler_only_when_asked(client):
         "patience": 2,
     }
     _run(client, "/api/settings", {"lr_scheduler": {"enabled": True, "patience": 1}})
-    _run(client, "/api/optimise", search)
+    job = _run(client, "/api/optimise", search)
     state = client.get("/api/state").json()["state"]
     assert state["training_config"]["lr_scheduler"] is None
+    # Each epoch's progress message shows the learning rate in use.
+    assert any(
+        "epoch 1" in line and "learning rate 0.01" in line for line in job["log"]
+    )
 
     _run(client, "/api/settings", {"lr_scheduler": {"use_in_search": True}})
     _run(client, "/api/optimise", search)
@@ -422,6 +426,9 @@ def test_training_stops_early_and_reports_best_epochs(client):
     )
     assert job["result"]["completed_epoch"] == 5
     assert job["result"]["stopped_early"] is False
+    assert any(
+        "epoch 1:" in line and "; learning rate 0.001" in line for line in job["log"]
+    )
     state = client.get("/api/state").json()["state"]
     assert state["training_config"]["early_stopping_patience"] is None
 

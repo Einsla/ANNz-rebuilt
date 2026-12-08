@@ -47,7 +47,9 @@ in the Save step first.
   [settings reference](settings-reference.md).
 - Hover over (or tab to) a **?** to see what a term means.
 - Slow work (checking, training, evaluating, predicting) runs in the
-  background with a progress bar and a **Stop** button.
+  background with a progress bar and a **Stop** button. Each epoch's
+  progress message shows the losses and the learning rate in use, so you can
+  see the scheduler lower it.
 
 ## The training path
 
