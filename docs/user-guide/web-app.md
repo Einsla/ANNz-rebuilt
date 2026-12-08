@@ -1,6 +1,6 @@
 # Using the web app
 
-This page explains every step of the app (version 5.4.0). To install it, see
+This page explains every step of the app (version 5.5.0). To install it, see
 [installation](../getting-started/installation.md). For a guided first run,
 see the [quick start](../getting-started/quick-start.md).
 
@@ -89,9 +89,9 @@ Choose the **output**:
 - **Point (baseline)**: one value per target, as in legacy ANNzPlus.
 
 Then set the number of hidden layers and the neurons in each, and pick an
-activation function for each layer (`tanh`, `sigmoid`, `relu`, `leaky_relu`,
-`mish`, `softplus`, `silu`) or **Auto (Optimise step)**. Click **Use this
-network**.
+activation function for each layer. Every layer starts on **Auto (Optimise
+step)** (the default); pick `tanh`, `sigmoid`, `relu`, `leaky_relu`, `mish`,
+`softplus` or `silu` instead to fix that layer. Click **Use this network**.
 
 If any layer is **Auto**, the Optimise step becomes **required** (no Optional
 badge, no Skip) and Train stays greyed out until the search has run. Only the

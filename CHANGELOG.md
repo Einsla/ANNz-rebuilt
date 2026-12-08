@@ -16,6 +16,15 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.5.0] - 2026-12-08
+
+### Changed
+- **Auto (Optimise step)** is now the default activation for every hidden
+  layer in the web page's Network step, so the Optimise step is required
+  unless you pick fixed activations. Projects and models that already have
+  activations keep them. The API is unchanged: `/api/network` without
+  `auto_activations` still means no Auto layers.
+
 ## [5.4.0] - 2026-12-08
 
 ### Changed

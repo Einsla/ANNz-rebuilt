@@ -300,13 +300,18 @@ function pathSteps() {
 }
 
 // Layers whose activation is "Auto (Optimise step)" in the Network step.
+// Until activations are chosen, every layer counts as Auto (the default).
 function isAutoLayer(i) {
-  const auto = current ? current.state.auto_activations : null;
+  if (!current) return false;
+  if (!current.state.hidden_activations) return true;
+  const auto = current.state.auto_activations;
   return !!(auto && auto[i]);
 }
 
 function anyAutoLayer() {
-  return !!current && (current.state.auto_activations || []).some(Boolean);
+  if (!current) return false;
+  if (!current.state.hidden_activations) return true;
+  return (current.state.auto_activations || []).some(Boolean);
 }
 
 // With any Auto layer, the Optimise step must run before training.
@@ -837,7 +842,8 @@ function drawLayerInputs(layers, activations, keepEdits) {
   for (let i = 0; i < count; i++) {
     const size = old[i] ? old[i].size : layers[i] || 10;
     const saved = activations ? activations[i] : "tanh";
-    const act = old[i] ? old[i].act : isAutoLayer(i) ? "auto" : saved;
+    // Auto is the default, also for a layer added while editing.
+    const act = old[i] ? old[i].act : keepEdits || isAutoLayer(i) ? "auto" : saved;
     // "Auto" lets the Optimise step pick this layer's activation.
     const options =
       `<option value="auto" ${act === "auto" ? "selected" : ""}>Auto (Optimise step)</option>` +
