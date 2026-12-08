@@ -821,10 +821,15 @@ function fillPreparationForm(config) {
 }
 
 // The Train form starts from the last training run, or the server's defaults.
+// After only an Optimise search, members and epochs use the defaults: the
+// search's single short-trained network is not a Train setting (only Train
+// saves early_stopping_patience).
 function fillTrainingForm(config) {
   const d = current.training_defaults;
-  $("members").value = config.committee_size || d.members;
-  $("epochs").value = config.additional_epochs || d.epochs;
+  const fromSearch = !!config.optimisation && !("early_stopping_patience" in config);
+  const run = fromSearch ? {} : config;
+  $("members").value = run.committee_size || d.members;
+  $("epochs").value = run.additional_epochs || d.epochs;
   $("learning-rate").value = config.learning_rate || d.learning_rate;
   $("early-stopping").value =
     config.early_stopping_patience === undefined || config.early_stopping_patience === null

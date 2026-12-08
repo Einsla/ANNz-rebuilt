@@ -385,6 +385,8 @@ def test_search_uses_scheduler_only_when_asked(client):
     job = _run(client, "/api/optimise", search)
     state = client.get("/api/state").json()["state"]
     assert state["training_config"]["lr_scheduler"] is None
+    # The search's short run is not a Train setting (the form keeps its defaults).
+    assert "additional_epochs" not in state["training_config"]
     # Each epoch's progress message shows the learning rate in use.
     assert any(
         "epoch 1" in line and "learning rate 0.01" in line for line in job["log"]

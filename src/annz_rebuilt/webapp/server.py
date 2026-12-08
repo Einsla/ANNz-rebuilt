@@ -682,7 +682,6 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.state["training_config"] = {
                     "learning_rate": search["learning_rate"],
                     "device": DEVICE,
-                    "additional_epochs": 10,
                     "optimisation": search["config"],
                     "lr_scheduler": search["config"]["lr_scheduler"],
                 }

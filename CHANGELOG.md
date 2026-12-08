@@ -23,6 +23,12 @@ The release checklist is in
   check steps now shows the learning rate used in that epoch, so you can see
   the scheduler lower it while a job runs.
 
+### Fixed
+- After the Optimise step, the Train step showed Max epochs 10 and Members 1
+  (the search's own short run) instead of the defaults, 2000 and 5. It now
+  shows the defaults until you train; Train still remembers your own last
+  settings.
+
 ## [5.5.0] - 2026-12-08
 
 ### Changed
