@@ -40,17 +40,84 @@ h3 { font-size: 0.95rem; margin: 1.2rem 0 0.5rem; }
 }
 .steps a {
   text-decoration: none; color: var(--muted); padding: 0.25rem 0.6rem;
-  border-radius: 999px; font-size: 0.85rem;
+  border-radius: 999px; font-size: 0.85rem; border: 1px solid transparent;
 }
 .steps a.done { color: var(--good); }
-.steps a:hover { background: var(--accent-soft); color: var(--accent); }
+.steps a.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.steps a.locked { opacity: 0.45; cursor: not-allowed; }
+.steps a:not(.locked):hover { background: var(--accent-soft); color: var(--accent); }
+.steps .badge { font-size: 0.65rem; }
+
+.banner {
+  max-width: 1150px; margin: 0.8rem auto 0; padding: 0.6rem 1rem; box-sizing: border-box;
+  border-left: 4px solid var(--accent); background: var(--paper); border-radius: 6px;
+}
+
+/* Start screen */
+.start { max-width: 1150px; margin: 1.5rem auto; padding: 0 2rem; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.card {
+  background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
+  padding: 1.2rem 1.4rem; display: flex; flex-direction: column; align-items: flex-start;
+}
+.card h3 { margin-top: 0; font-size: 1.05rem; }
+.card p { flex: 1; }
+#card-continue { border-color: var(--accent); }
+
+/* Steps: one open at a time; finished ones fold to a summary line. */
+.step-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.step-head h2 { margin: 0; }
+.step-num {
+  display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem;
+  border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 0.85rem;
+}
+.step-status { color: var(--muted); font-size: 0.88rem; }
+.step-body { margin-top: 1rem; }
+section.done .step-num { background: var(--good); color: white; }
+section.done .step-status { color: var(--good); }
+section.done, section.later, section.skipped { padding-top: 0.7rem; padding-bottom: 0.7rem; }
+section.done .step-head, section.later .step-head, section.skipped .step-head { cursor: pointer; }
+section.done:hover, section.later:hover, section.skipped:hover { border-color: var(--accent); }
+section.locked { opacity: 0.5; padding-top: 0.7rem; padding-bottom: 0.7rem; }
+section.current { border-color: var(--accent); box-shadow: 0 2px 10px rgba(47, 95, 208, 0.08); }
+.step-actions {
+  display: flex; align-items: center; gap: 0.8rem; margin-top: 1.4rem; padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.step-actions .why { flex: 1; color: var(--muted); font-size: 0.85rem; text-align: right; }
+
+.badge {
+  display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.45rem;
+  border-radius: 999px; background: #fff3e0; color: #9a5b00; border: 1px solid #f0c98a; vertical-align: middle;
+}
+
+details.advanced, details.optional-block {
+  margin: 1rem 0; border: 1px dashed var(--line); border-radius: 8px; padding: 0.5rem 0.9rem;
+}
+details.advanced > summary, details.optional-block > summary {
+  cursor: pointer; color: var(--accent); font-size: 0.9rem; font-weight: 600;
+}
+details[open].advanced, details[open].optional-block { background: #fafbfd; }
+.panel { border: 1px solid var(--line); border-radius: 8px; padding: 0.2rem 1rem 0.5rem; margin-bottom: 1rem; }
+
+/* Help for jargon: hover or focus the ? to read it. */
+.term {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.05rem; height: 1.05rem; border-radius: 50%; font-size: 0.7rem; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent); cursor: help; vertical-align: middle;
+}
+.term:hover::after, .term:focus::after {
+  content: attr(data-tip); position: absolute; left: 50%; top: 1.5rem; transform: translateX(-50%);
+  width: 20rem; max-width: 70vw; padding: 0.55rem 0.7rem; border-radius: 6px; z-index: 20;
+  background: var(--ink); color: white; font-size: 0.8rem; font-weight: 400; line-height: 1.35;
+  white-space: normal; text-align: left;
+}
 
 main { max-width: 1150px; margin: 0 auto; padding: 1rem 2rem; }
 section {
   background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
-  padding: 1.2rem 1.4rem; margin: 1rem 0; scroll-margin-top: 3.5rem;
+  padding: 1.2rem 1.4rem; margin: 0.8rem 0; scroll-margin-top: 3.5rem;
 }
-section.disabled { opacity: 0.55; }
 
 .row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.8rem; margin: 0.5rem 0; }
 label { font-size: 0.88rem; display: inline-flex; flex-direction: column; gap: 0.2rem; }
@@ -108,5 +175,5 @@ td:first-child, th:first-child { text-align: left; }
 
 @media (max-width: 760px) {
   .columns.two { grid-template-columns: 1fr; }
-  main, .top, .steps { padding-left: 1rem; padding-right: 1rem; }
+  main, .top, .steps, .start { padding-left: 1rem; padding-right: 1rem; }
 }

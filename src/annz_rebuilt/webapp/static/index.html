@@ -13,195 +13,280 @@
     <p class="muted">ANNzPlus Python <span id="version"></span> &middot; runs only on this computer &middot; workspace <code id="workspace"></code></p>
   </div>
   <div class="top-actions">
-    <label class="button secondary">Open project ZIP<input type="file" id="open-project" accept=".zip" hidden></label>
-    <label class="button secondary">Load trained model<input type="file" id="open-model" accept=".annzmodel" hidden></label>
-    <button class="secondary" id="reset">Start a new analysis</button>
+    <button class="secondary" id="go-home" hidden>&#8962; Start screen</button>
   </div>
 </header>
 
-<nav class="steps" id="step-nav"></nav>
 <div id="notice" class="notice" hidden></div>
 
-<main>
-  <!-- 1 ------------------------------------------------------------------>
-  <section id="s1" data-title="Data">
-    <h2>1. Choose the data and variables</h2>
-    <p class="muted" id="loaded-model-note" hidden>A trained model is loaded for prediction only. Go to step 8 to predict, or start a new analysis to train.</p>
-    <div class="row">
-      <input type="file" id="catalogue-file" accept=".csv,.tsv">
-      <button id="upload-catalogue">Upload catalogue</button>
-      <span class="muted" id="catalogue-name"></span>
+<!-- Start screen: choose what to do. Each path shows only the steps it needs. -->
+<div id="start" class="start" hidden>
+  <h2>What would you like to do?</h2>
+  <div class="cards">
+    <div class="card" id="card-continue" hidden>
+      <h3>Continue where you left off</h3>
+      <p id="continue-text" class="muted"></p>
+      <button id="start-continue" class="primary">Continue</button>
     </div>
-    <p class="hint">CSV or TSV with a header row. The file is copied to the workspace folder in pieces, so there is no upload size limit.</p>
-    <div id="preview" class="table-wrap"></div>
-    <div class="columns two training-only">
-      <div><h3>Inputs (e.g. magnitudes)</h3><div id="inputs" class="checklist"></div></div>
-      <div><h3>Targets (e.g. log velocity dispersion)</h3><div id="targets" class="checklist"></div></div>
+    <div class="card">
+      <h3>Train a new model</h3>
+      <p class="muted">Upload a galaxy catalogue, choose the inputs and targets, train a network (or a committee of networks) and check how well it does.</p>
+      <button id="start-train" class="primary">Start training</button>
     </div>
-    <button id="save-selection" class="training-only">Use these variables</button>
-  </section>
+    <div class="card">
+      <h3>Predict with a trained model</h3>
+      <p class="muted">Load a <code>.annzmodel</code> file saved earlier and write predictions for a new catalogue. No training needed.</p>
+      <label class="button">Choose .annzmodel file<input type="file" id="open-model" accept=".annzmodel" hidden></label>
+    </div>
+    <div class="card">
+      <h3>Open a saved project</h3>
+      <p class="muted">Open a project ZIP to carry on from where it was saved: settings, data splits, training progress and results.</p>
+      <label class="button">Choose project ZIP<input type="file" id="open-project" accept=".zip" hidden></label>
+    </div>
+  </div>
+</div>
 
-  <!-- 2 ------------------------------------------------------------------>
-  <section id="s2" data-title="Analyse" class="training-only">
-    <h2>2. Analyse the galaxy data</h2>
-    <p class="hint">Scans the whole file for missing, non-numeric and infinite values, and shows correlations from a sample of up to 20,000 rows.</p>
-    <div class="row">
-      <label>Rows per batch <input type="number" id="analyse-rows" value="50000" min="1000" step="1000"></label>
-      <button id="analyse">Analyse data</button>
-    </div>
-    <h3>Data quality</h3><div id="quality" class="table-wrap"></div>
-    <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>
-  </section>
+<div id="wizard" hidden>
+  <nav class="steps" id="step-nav"></nav>
+  <div id="next-banner" class="banner"></div>
 
-  <!-- 3 ------------------------------------------------------------------>
-  <section id="s3" data-title="Prepare" class="training-only">
-    <h2>3. Prepare training data</h2>
-    <p class="hint">Rows are split once into training, validation and test sets. Scaling (mean and spread of each column) is learned from training rows only.</p>
-    <div class="row">
-      <label>Training % <input type="number" id="train-percent" value="70" min="50" max="90" step="5"></label>
-      <label>Validation % <input type="number" id="validation-percent" value="15" min="0" max="40" step="5"></label>
-      <label>Random seed <input type="number" id="seed" value="42" min="0"></label>
-      <label>Rows per chunk <input type="number" id="prepare-rows" value="50000" min="1000" step="1000"></label>
-      <label>Mini-batch size <input type="number" id="batch-size" value="512" min="1"></label>
-      <button id="prepare">Prepare data splits</button>
-    </div>
-    <div id="preparation-summary"></div>
-  </section>
-
-  <!-- 4 ------------------------------------------------------------------>
-  <section id="s4" data-title="Network" class="training-only">
-    <h2>4. Describe the network</h2>
-    <p class="hint">Each hidden layer has some neurons and an activation function. Step 5 can choose the activations for you.</p>
-    <h3>Output</h3>
-    <div class="row" id="output-choice">
-      <label><input type="radio" name="output" value="gaussian"> Gaussian (mean + learned width) &middot; default</label>
-      <label><input type="radio" name="output" value="point"> Point (baseline)</label>
-      <label class="gaussian-only">Minimum sigma (scaled units) <input type="number" id="sigma-floor" min="0.000001" max="0.5" step="0.0005"></label>
-    </div>
-    <p class="hint" id="output-help"></p>
-    <div class="row">
-      <label>Hidden layers <input type="number" id="layer-count" value="1" min="1" max="10"></label>
-    </div>
-    <div id="layers"></div>
-    <button id="save-network">Use this network</button>
-    <p id="network-diagram" class="diagram"></p>
-  </section>
-
-  <!-- 5 ------------------------------------------------------------------>
-  <section id="s5" data-title="Optimise" class="training-only">
-    <h2>5. Optimise the activation functions (optional)</h2>
-    <p class="hint">The layer sizes stay fixed. Every combination of the activations and learning rates you tick is trained with Adam in the chosen output mode, and the lowest validation loss wins (NLL for Gaussian, MSE for point).</p>
-    <div class="row">
-      <label>Max epochs per candidate <input type="number" id="search-epochs" value="80" min="1"></label>
-      <label>Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
-    </div>
-    <label><input type="checkbox" id="lr-in-search"> Also use the learning-rate scheduler in the search (step 6 settings; off = constant learning rate)</label>
-    <div id="search-layers"></div>
-    <div><h3>Learning rates</h3><div id="search-rates" class="checklist inline"></div></div>
-    <p id="search-count" class="muted"></p>
-    <button id="optimise">Run optimisation</button>
-    <div id="optimisation" class="table-wrap"></div>
-  </section>
-
-  <!-- 6 ------------------------------------------------------------------>
-  <section id="s6" data-title="Train">
-    <h2>6. Measurement errors and training</h2>
-    <h3>Input measurement-error columns</h3>
-    <p class="hint">For each input, choose the column holding its 1-sigma uncertainty (same units). Errors are never network inputs; they are used for uncertainties and, optionally, as training noise for Gaussian networks.</p>
-    <div id="error-columns" class="grid-form"></div>
-
-    <div class="training-only">
-      <h3>Training (Adam)</h3>
+  <main>
+    <!-- Load a trained model (prediction path) ---------------------------->
+    <section id="step-model" data-title="Load the trained model"
+             data-todo="Choose a .annzmodel file.">
       <div class="row">
-        <label>Members <input type="number" id="members" value="1" min="1" max="20"></label>
-        <label>Epochs <input type="number" id="epochs" value="10" min="1"></label>
-        <label>Learning rate <input type="number" id="learning-rate" value="0.001" step="0.0001" min="0.000001"></label>
-        <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
+        <label class="button secondary">Choose another .annzmodel file<input type="file" id="open-model-2" accept=".annzmodel" hidden></label>
+      </div>
+      <div id="model-summary"></div>
+    </section>
+
+    <!-- Data ------------------------------------------------------------->
+    <section id="step-data" data-title="Data and variables"
+             data-todo="Upload a catalogue, tick the inputs and targets, then click Use these variables.">
+      <div class="row">
+        <input type="file" id="catalogue-file" accept=".csv,.tsv">
+        <button id="upload-catalogue">Upload catalogue</button>
+        <span class="muted" id="catalogue-name"></span>
+      </div>
+      <p class="hint">CSV or TSV with a header row. The file is copied to the workspace folder in pieces, so there is no size limit.</p>
+      <div id="preview" class="table-wrap short"></div>
+      <div class="columns two" id="variable-choice">
+        <div><h3>Inputs <span class="muted">(e.g. magnitudes)</span></h3><div id="inputs" class="checklist"></div></div>
+        <div><h3>Targets <span class="muted">(e.g. log velocity dispersion)</span></h3><div id="targets" class="checklist"></div></div>
+      </div>
+      <button id="save-selection">Use these variables</button>
+      <h3>Measurement-error columns <span class="badge">Optional</span>
+        <span class="term" tabindex="0" data-tip="The 1-sigma uncertainty of each input, in the same units. Errors are never network inputs. They give sigma_input (the part of the prediction's uncertainty that comes from the input errors) and can be used as training noise.">?</span></h3>
+      <p class="hint">For each input, pick the column holding its 1-sigma error, or leave it as "Not provided". Saved as soon as you change it.</p>
+      <div id="error-columns" class="grid-form"></div>
+    </section>
+
+    <!-- Check data ------------------------------------------------------->
+    <section id="step-check" data-title="Check the data" data-optional="true"
+             data-todo="Click Check data to look for bad values and correlations, or skip this step.">
+      <p class="hint">Scans the whole file for missing, non-numeric and infinite values, and shows correlations from a sample of up to 20,000 rows. Rows with bad values are skipped automatically later, so this step only reports.</p>
+      <button id="analyse">Check data</button>
+      <details class="advanced"><summary>Advanced settings</summary>
+        <div class="row">
+          <label>Rows read at a time <input type="number" id="analyse-rows" value="50000" min="1000" step="1000"></label>
+        </div>
+        <p class="hint">Only affects memory use, not the result.</p>
+      </details>
+      <h3>Data quality</h3><div id="quality" class="table-wrap"></div>
+      <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>
+    </section>
+
+    <!-- Split ------------------------------------------------------------>
+    <section id="step-split" data-title="Split the data"
+             data-todo="Choose the split percentages and click Prepare data splits.">
+      <p class="hint">Rows are split once into
+        training <span class="term" tabindex="0" data-tip="Rows the network learns from.">?</span>,
+        validation <span class="term" tabindex="0" data-tip="Rows held back while training. They pick the best epoch, decide when to stop early and drive the learning-rate scheduler.">?</span>
+        and test <span class="term" tabindex="0" data-tip="Rows never used in training. Use them for the final evaluation.">?</span> sets.
+        Each column is then scaled with the training rows' mean and spread.
+        <span class="term" tabindex="0" data-tip="Scaled units: z = (value - training mean) / training spread. So 1 scaled unit of the target is one training standard deviation of it.">?</span></p>
+      <div class="row">
+        <label>Training % <input type="number" id="train-percent" value="70" min="50" max="90" step="5"></label>
+        <label>Validation % <input type="number" id="validation-percent" value="15" min="0" max="40" step="5"></label>
+        <label>Random seed <input type="number" id="seed" value="42" min="0"></label>
+        <button id="prepare">Prepare data splits</button>
+      </div>
+      <p class="hint">The rest is the test set. Keep some validation rows: early stopping and the scheduler need them.</p>
+      <details class="advanced"><summary>Advanced settings</summary>
+        <div class="row">
+          <label>Rows read at a time <input type="number" id="prepare-rows" value="50000" min="1000" step="1000"></label>
+          <label>Mini-batch size <span class="term" tabindex="0" data-tip="How many training rows the network sees before each weight update.">?</span> <input type="number" id="batch-size" value="512" min="1"></label>
+        </div>
+      </details>
+      <div id="preparation-summary"></div>
+    </section>
+
+    <!-- Network ---------------------------------------------------------->
+    <section id="step-network" data-title="Describe the network"
+             data-todo="Choose the output, the hidden layers and their activations, then click Use this network.">
+      <h3>Output</h3>
+      <div class="row" id="output-choice">
+        <label><input type="radio" name="output" value="gaussian"> Gaussian: mean + learned width (recommended)</label>
+        <label><input type="radio" name="output" value="point"> Point (baseline)</label>
+      </div>
+      <p class="hint" id="output-help"></p>
+      <div class="row">
+        <label>Hidden layers <input type="number" id="layer-count" value="1" min="1" max="10"></label>
+      </div>
+      <div id="layers"></div>
+      <p class="hint">The next step (optional) can choose the activations for you.</p>
+      <details class="advanced gaussian-only"><summary>Advanced settings</summary>
+        <div class="row">
+          <label>Minimum sigma (scaled units) <span class="term" tabindex="0" data-tip="The smallest width a Gaussian network may predict, in scaled units (1 = one training standard deviation of the target). Stops the loss from blowing up on perfectly fitted rows.">?</span>
+            <input type="number" id="sigma-floor" min="0.000001" max="0.5" step="0.0005"></label>
+        </div>
+        <p class="hint">Changing it clears any trained model.</p>
+      </details>
+      <button id="save-network">Use this network</button>
+      <p id="network-diagram" class="diagram"></p>
+    </section>
+
+    <!-- Optimise --------------------------------------------------------->
+    <section id="step-optimise" data-title="Optimise the activations" data-optional="true"
+             data-todo="Tick the activations and learning rates to try and click Run optimisation, or skip this step.">
+      <p class="hint">The layer sizes stay fixed. Every combination you tick is trained briefly, and the one with the lowest validation loss wins
+        (NLL <span class="term" tabindex="0" data-tip="Negative log-likelihood: the Gaussian network's loss. It rewards a correct mean and an honest width. Lower is better, and it can be negative.">?</span> for Gaussian, MSE <span class="term" tabindex="0" data-tip="Mean squared error: the point network's loss.">?</span> for point). The winner's activations are copied into the network.</p>
+      <div id="search-layers"></div>
+      <div><h3>Learning rates</h3><div id="search-rates" class="checklist inline"></div></div>
+      <p id="search-count" class="muted"></p>
+      <button id="optimise">Run optimisation</button>
+      <details class="advanced"><summary>Advanced settings</summary>
+        <div class="row">
+          <label>Max epochs per candidate <input type="number" id="search-epochs" value="80" min="1"></label>
+          <label>Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
+        </div>
+        <label><input type="checkbox" id="lr-in-search"> Also use the learning-rate scheduler in the search (Train step settings; off = constant learning rate)</label>
+      </details>
+      <div id="optimisation" class="table-wrap"></div>
+    </section>
+
+    <!-- Train ------------------------------------------------------------>
+    <section id="step-train" data-title="Train"
+             data-todo="Check the settings and click Train.">
+      <div class="row">
+        <label>Members <span class="term" tabindex="0" data-tip="How many networks are trained from different random starts. Their average is the prediction and their spread is sigma_model. 5 is a good start; 1 trains a single network.">?</span>
+          <input type="number" id="members" min="1" max="20"></label>
+        <label>Max epochs <span class="term" tabindex="0" data-tip="An epoch is one pass over all the training rows. This is the upper limit: early stopping usually ends training sooner and keeps the best epoch.">?</span>
+          <input type="number" id="epochs" min="1" max="20000"></label>
+        <label>Learning rate <span class="term" tabindex="0" data-tip="How big each update step is. 0.001 is a safe default for Adam.">?</span>
+          <input type="number" id="learning-rate" step="0.0001" min="0.000001"></label>
+        <button id="train" class="primary">Train</button>
       </div>
       <p class="hint" id="members-help"></p>
-      <div class="gaussian-only">
-        <h3>Gaussian training safeguards</h3>
-        <div class="row" id="safeguards">
-          <label>MSE warm-start epochs <input type="number" id="mse-warmup" min="0" max="1000" step="1"></label>
-          <label>beta-NLL (0 = off, 0.5 typical) <input type="number" id="beta-nll" min="0" max="1" step="0.1"></label>
-          <label>Gradient clipping norm (0 = off) <input type="number" id="clip-norm" min="0" max="1000" step="0.5"></label>
+      <details class="advanced"><summary>Advanced settings</summary>
+        <div class="row">
+          <label>Early-stopping patience (0 = off) <span class="term" tabindex="0" data-tip="Training stops when the validation loss has not improved for this many epochs, and the best epoch is kept. Needs a validation split.">?</span>
+            <input type="number" id="early-stopping" min="0" max="1000"></label>
+          <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
         </div>
-        <p class="hint">Warm-start fits the mean with MSE before learning the width; those epochs are never chosen as the best. beta-NLL stops large learned widths from hiding a poor mean. Clipping limits each update, which keeps early NLL training stable.</p>
+        <div class="gaussian-only">
+          <h3>Gaussian training safeguards</h3>
+          <div class="row" id="safeguards">
+            <label>MSE warm-start epochs <input type="number" id="mse-warmup" min="0" max="1000" step="1"></label>
+            <label>beta-NLL (0 = off, 0.5 typical) <span class="term" tabindex="0" data-tip="A variant of NLL that weights each row by its predicted variance to the power beta, so a large learned width cannot hide a poor mean. 0 = ordinary NLL.">?</span>
+              <input type="number" id="beta-nll" min="0" max="1" step="0.1"></label>
+            <label>Gradient clipping norm (0 = off) <input type="number" id="clip-norm" min="0" max="1000" step="0.5"></label>
+          </div>
+          <p class="hint">Warm-start fits the mean with MSE before learning the width; those epochs are never chosen as the best. Clipping limits each update, which keeps early NLL training stable.</p>
+        </div>
+        <h3>Learning-rate scheduler</h3>
+        <div class="row" id="lr-scheduler">
+          <label><input type="checkbox" id="lr-enabled"> Reduce the learning rate when the validation loss stops improving</label>
+          <label>Factor <input type="number" id="lr-factor" min="0.01" max="0.99" step="0.05"></label>
+          <label>Patience (epochs) <input type="number" id="lr-patience" min="1" max="1000" step="1"></label>
+          <label>Minimum learning rate <input type="number" id="lr-min" min="0" step="0.000001"></label>
+        </div>
+        <p class="hint">Off by default (constant learning rate). When on, the learning rate is multiplied by the factor after the validation loss has not improved for the patience number of epochs, but never goes below the minimum. Keep its patience smaller than the early-stopping patience.</p>
+      </details>
+      <ul id="training-notes" class="warnings"></ul>
+      <div id="training-results">
+        <h3>Training history</h3>
+        <div id="loss-chart" class="chart"></div>
+        <div id="history" class="table-wrap short"></div>
       </div>
-      <h3>Learning-rate scheduler (optional)</h3>
-      <div class="row" id="lr-scheduler">
-        <label><input type="checkbox" id="lr-enabled"> Reduce the learning rate when the validation loss stops improving</label>
-        <label>Factor <input type="number" id="lr-factor" min="0.01" max="0.99" step="0.05"></label>
-        <label>Patience (epochs) <input type="number" id="lr-patience" min="1" max="1000" step="1"></label>
-        <label>Minimum learning rate <input type="number" id="lr-min" min="0" step="0.000001"></label>
-      </div>
-      <p class="hint">Off by default (constant learning rate). When on, the learning rate is multiplied by the factor after the validation loss has not improved for the patience number of epochs, but never goes below the minimum. Warm-start epochs are not counted. It needs a validation split.</p>
-      <button id="train" class="primary">Train</button>
-    </div>
-    <ul id="training-notes" class="warnings"></ul>
-    <h3>Training history</h3>
-    <div id="loss-chart" class="chart"></div>
-    <div id="history" class="table-wrap short"></div>
-  </section>
+    </section>
 
-  <!-- 7 ------------------------------------------------------------------>
-  <section id="s7" data-title="Evaluate">
-    <h2>7. Evaluate the model</h2>
-    <div id="uncertainty-settings" class="modern-model-only">
-      <h3>Uncertainty settings (modern committee)</h3>
+    <!-- Evaluate --------------------------------------------------------->
+    <section id="step-evaluate" data-title="Evaluate"
+             data-todo="Choose a split (normally test) and click Evaluate model.">
+      <div class="uncertainty-slot"></div>
       <div class="row">
-        <label><input type="radio" name="sigma-method" value="jacobian"> Jacobian (fast)</label>
-        <label><input type="radio" name="sigma-method" value="monte_carlo"> Monte Carlo</label>
-        <label>Draws per object (K) <input type="number" id="mc-draws" value="100" min="2" max="10000"></label>
+        <label>Split <select id="split"><option>test</option><option>validation</option><option>train</option></select></label>
+        <button id="evaluate">Evaluate model</button>
+      </div>
+      <div id="evaluation" class="table-wrap"></div>
+      <p class="hint" id="coverage-help" hidden>coverage_68 is the fraction of objects whose true value lies within prediction &plusmn; sigma_total. Honest error bars give about 0.68: lower means they are too small, higher too large.</p>
+
+      <details class="optional-block" id="health-check">
+        <summary>Health check: Gaussian vs point baseline <span class="badge">Optional</span></summary>
+        <p class="hint">Trains one point network and one Gaussian network on the same split, architecture, activations and seed, then compares them. The Gaussian's mean sigma_learned should be close to the point model's RMS residual, and its coverage close to 0.68.</p>
+        <div class="row">
+          <label>Epochs (each) <input type="number" id="compare-epochs" value="50" min="1"></label>
+          <label>Learning rate <input type="number" id="compare-rate" value="0.001" step="0.0001" min="0.000001"></label>
+          <label>Split <select id="compare-split"><option>test</option><option>validation</option></select></label>
+          <button id="compare" class="secondary">Run health check</button>
+        </div>
+        <ul id="comparison-warnings" class="warnings"></ul>
+        <div id="comparison" class="table-wrap"></div>
+      </details>
+    </section>
+
+    <!-- Predict ---------------------------------------------------------->
+    <section id="step-predict" data-title="Predict"
+             data-todo="Choose a catalogue with the model's input columns and click Write prediction file.">
+      <div class="uncertainty-slot"></div>
+      <p class="hint">The catalogue needs the model's input columns (and the mapped error columns, if any). The predictions are saved in the workspace and can be downloaded below.</p>
+      <div class="row">
+        <input type="file" id="predict-file" accept=".csv,.tsv">
+        <button id="predict">Write prediction file</button>
+      </div>
+      <ul id="prediction-files"></ul>
+    </section>
+
+    <!-- Save ------------------------------------------------------------->
+    <section id="step-save" data-title="Save"
+             data-todo="Download the trained model, and the project if you want to carry on later.">
+      <div class="row">
+        <a class="button" id="download-model" href="/api/download/model">Download trained model (.annzmodel)</a>
+        <a class="button secondary" id="download-project" href="/api/download/project?include_data=true">Full project ZIP</a>
+        <label><input type="checkbox" id="include-data" checked> include the catalogue</label>
+      </div>
+      <p class="hint">A .annzmodel file is enough to predict later without retraining. A project ZIP restores every step, including training progress.</p>
+      <details class="advanced"><summary>More downloads</summary>
+        <div class="row">
+          <a class="button secondary" id="download-settings" href="/api/download/project?settings_only=true">Settings ZIP (no data)</a>
+          <a class="button secondary" href="/api/download/architecture">Architecture JSON</a>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <!-- One set of uncertainty settings, shown in both Evaluate and Predict. -->
+  <div id="uncertainty-panel" class="panel modern-model-only">
+    <h3>Uncertainty settings <span class="muted">(shared by Evaluate and Predict)</span></h3>
+    <div class="row">
+      <label><input type="radio" name="sigma-method" value="jacobian"> Jacobian (fast)</label>
+      <label><input type="radio" name="sigma-method" value="monte_carlo"> Monte Carlo</label>
+      <span class="term" tabindex="0" data-tip="Two ways to turn the input errors into sigma_input. Jacobian uses the network's slope at each object (fast). Monte Carlo re-predicts many noisy copies of each object (slower, better when the network bends a lot within the errors).">?</span>
+    </div>
+    <p class="hint">Predictions report sigma_model <span class="term" tabindex="0" data-tip="Spread of the committee members' means: uncertainty from the networks themselves. 0 with one member.">?</span>,
+      sigma_learned <span class="term" tabindex="0" data-tip="The width the Gaussian networks predict: scatter in the target that the inputs cannot explain.">?</span>,
+      sigma_input <span class="term" tabindex="0" data-tip="Uncertainty passed through from the input measurement errors (the error columns).">?</span>
+      and sigma_total <span class="term" tabindex="0" data-tip="All of the above combined in quadrature.">?</span>.</p>
+    <details class="advanced"><summary>Advanced settings</summary>
+      <div class="row">
+        <label>Monte Carlo draws per object <input type="number" id="mc-draws" value="100" min="2" max="10000"></label>
         <label><input type="checkbox" id="include-sigma-input"> Include sigma_input in sigma_total</label>
       </div>
       <p class="hint">If members were trained with input noise, sigma_learned already contains part of the input scatter, so including sigma_input may count it twice. Compare coverage_68 with and without it.</p>
-    </div>
-    <div class="row training-only">
-      <label>Split <select id="split"><option>test</option><option>validation</option><option>train</option></select></label>
-      <button id="evaluate">Evaluate model</button>
-    </div>
-    <div id="evaluation" class="table-wrap"></div>
-    <p class="hint" id="coverage-help" hidden>coverage_68 is the fraction of objects whose true value lies within prediction &plusmn; sigma_total. Well-sized uncertainties give about 0.68.</p>
-
-    <div class="training-only">
-      <h3>Health check: Gaussian vs point baseline</h3>
-      <p class="hint">Trains one point network and one Gaussian network on the same split, architecture, activations and seed, then compares them. The Gaussian's mean sigma_learned should be close to the point model's RMS residual, and its coverage close to 0.68.</p>
-      <div class="row">
-        <label>Epochs (each) <input type="number" id="compare-epochs" value="50" min="1"></label>
-        <label>Learning rate <input type="number" id="compare-rate" value="0.001" step="0.0001" min="0.000001"></label>
-        <label>Split <select id="compare-split"><option>test</option><option>validation</option></select></label>
-        <button id="compare" class="secondary">Run health check</button>
-      </div>
-      <ul id="comparison-warnings" class="warnings"></ul>
-      <div id="comparison" class="table-wrap"></div>
-    </div>
-  </section>
-
-  <!-- 8 ------------------------------------------------------------------>
-  <section id="s8" data-title="Predict">
-    <h2>8. Generate predictions</h2>
-    <p class="hint">Upload a catalogue with the model's input columns (and the mapped error columns, if any). The CSV is saved in the workspace and can be downloaded below.</p>
-    <div class="row">
-      <input type="file" id="predict-file" accept=".csv,.tsv">
-      <button id="predict">Write prediction file</button>
-    </div>
-    <ul id="prediction-files"></ul>
-  </section>
-
-  <!-- 9 ------------------------------------------------------------------>
-  <section id="s9" data-title="Save">
-    <h2>9. Save the trained model and project</h2>
-    <div class="row">
-      <a class="button" id="download-model" href="/api/download/model">Download trained model (.annzmodel)</a>
-      <a class="button secondary" id="download-settings" href="/api/download/project?settings_only=true">Settings ZIP (no data)</a>
-      <a class="button secondary" id="download-project" href="/api/download/project?include_data=true">Full project ZIP</a>
-      <label><input type="checkbox" id="include-data" checked> include the catalogue</label>
-      <a class="button secondary" href="/api/download/architecture">Architecture JSON</a>
-    </div>
-    <p class="hint">A .annzmodel file is enough to predict later without retraining. A project ZIP restores every step, including training progress.</p>
-  </section>
-</main>
+    </details>
+  </div>
+</div>
 
 <footer class="job" id="job" hidden>
   <div class="job-text"><strong id="job-kind"></strong> <span id="job-message"></span></div>

@@ -103,19 +103,30 @@ async function watchJob() {
 
 function describeResult(job) {
   const r = job.result || {};
-  if (job.kind === "train") return ` Completed through epoch ${r.completed_epoch} on ${r.device}.`;
+  if (job.kind === "train") {
+    const best = r.best_epochs || [];
+    return (
+      (r.stopped_early
+        ? " Stopped early because the validation loss stopped improving."
+        : ` Ran through epoch ${r.completed_epoch}.`) +
+      (best.length ? ` Best epoch${best.length > 1 ? "s" : ""} kept: ${best.join(", ")}.` : "") +
+      ` Device: ${r.device}.`
+    );
+  }
   if (job.kind === "optimise") return ` Best activations: ${r.activations.join(" / ")}.`;
   if (job.kind === "predict") return ` ${r.predicted_rows} rows written, ${r.skipped_rows} skipped.`;
   if (job.kind === "analyse") return ` ${r.rows} rows scanned.`;
   if (job.kind === "prepare") return ` ${r.usable_rows} usable rows.`;
-  if (job.kind === "compare") return r.warnings ? ` ${r.warnings} warning(s) - see step 7.` : " No warnings.";
+  if (job.kind === "compare") return r.warnings ? ` ${r.warnings} warning(s) - see the health check below.` : " No warnings.";
   return "";
 }
 
-function setBusy(busy) {
-  document.querySelectorAll("main button, .top-actions button").forEach((b) => {
-    b.disabled = busy;
-  });
+// While a job runs, every button except Stop is disabled.
+let busy = false;
+function setBusy(isBusy) {
+  if (isBusy === busy) return;
+  busy = isBusy;
+  if (current) render();
 }
 
 // ---------------------------------------------------------------------------
@@ -253,15 +264,362 @@ function drawLossChart(history) {
 }
 
 // ---------------------------------------------------------------------------
+// The step-by-step wizard
+// ---------------------------------------------------------------------------
+//
+// The start screen offers three paths. Each path lists only the steps it
+// needs. One step is open at a time; finished steps fold up to a one-line
+// summary with a tick, and later steps stay greyed out until the steps they
+// depend on are done. Optional steps carry a badge and a Skip button.
+// Which path and step the user is on is kept in the browser (localStorage);
+// everything else comes from the server.
+
+const PATHS = {
+  train: ["data", "check", "split", "network", "optimise", "train", "evaluate", "predict", "save"],
+  predict: ["model", "predict"],
+};
+
+const remember = {
+  get: (key) => localStorage.getItem(`annzplus.${key}`),
+  set: (key, value) => {
+    if (value === null || value === undefined) localStorage.removeItem(`annzplus.${key}`);
+    else localStorage.setItem(`annzplus.${key}`, value);
+  },
+};
+
+function currentPath() {
+  const path = remember.get("path");
+  if (!PATHS[path]) return null;
+  // A loaded .annzmodel can only predict.
+  if (current && current.state.model_loaded) return "predict";
+  return path;
+}
+
+function pathSteps() {
+  return PATHS[currentPath()] || [];
+}
+
+function isOptional(step) {
+  return step === "check" || step === "optimise" || (step === "predict" && currentPath() === "train");
+}
+
+function skippedSteps() {
+  try {
+    return JSON.parse(remember.get("skipped") || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function isDone(step) {
+  const s = current.state;
+  switch (step) {
+    case "model":
+      return s.model_loaded && current.has_model;
+    case "data":
+      return current.has_catalogue && s.inputs.length > 0 && s.targets.length > 0;
+    case "check":
+      return !!current.tables.quality;
+    case "split":
+      return !!current.preparation;
+    case "network":
+      // The server always has a default network; it counts once confirmed.
+      return !!current.architecture && !!s.hidden_activations;
+    case "optimise":
+      return !!current.tables.optimisation;
+    case "train":
+      return current.has_model;
+    case "evaluate":
+      return !!current.tables.evaluation;
+    case "predict":
+      return current.predictions.length > 0;
+    case "save":
+      return remember.get("saved") === "yes" && current.has_model;
+    default:
+      return false;
+  }
+}
+
+function section(step) {
+  return $(`step-${step}`);
+}
+
+function title(step) {
+  return section(step).dataset.title;
+}
+
+// The first required step before `index` that is not done yet, or null.
+function blockingStep(index) {
+  const steps = pathSteps();
+  for (let i = 0; i < index; i++) {
+    if (!isOptional(steps[i]) && !isDone(steps[i])) return steps[i];
+  }
+  return null;
+}
+
+function chooseCurrentStep() {
+  const steps = pathSteps();
+  const saved = remember.get("step");
+  const index = steps.indexOf(saved);
+  if (index >= 0 && !blockingStep(index)) return saved;
+  const skipped = skippedSteps();
+  const open = steps.find(
+    (step, i) => !blockingStep(i) && !isDone(step) && !skipped.includes(step),
+  );
+  return open || steps[steps.length - 1];
+}
+
+function goTo(step) {
+  remember.set("step", step);
+  render();
+  section(step).scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function nextStep(step) {
+  const steps = pathSteps();
+  return steps[steps.indexOf(step) + 1] || null;
+}
+
+function previousStep(step) {
+  const steps = pathSteps();
+  return steps[steps.indexOf(step) - 1] || null;
+}
+
+// One-line summaries shown on finished (folded) steps.
+function summary(step) {
+  const s = current.state;
+  const tc = s.training_config || {};
+  switch (step) {
+    case "model": {
+      const arch = current.architecture;
+      if (!arch) return "";
+      const members = tc.committee_size || 1;
+      return `${arch.input_columns.join(", ")} → ${arch.target_columns.join(", ")}; ${members} ${
+        arch.output_mode === "gaussian" ? "Gaussian" : "point"
+      } network${members > 1 ? "s" : ""}`;
+    }
+    case "data": {
+      const errors = Object.keys(s.error_columns || {}).length;
+      return `${s.catalogue_name}: ${s.inputs.join(", ")} → ${s.targets.join(", ")}` +
+        (errors ? `; ${errors} error column${errors > 1 ? "s" : ""}` : "; no error columns");
+    }
+    case "check":
+      return "Data quality and correlations checked";
+    case "split": {
+      const p = current.preparation;
+      return `${p.usable_rows.toLocaleString()} rows: training ${p.rows_by_split.train}, validation ${
+        p.rows_by_split.validation
+      }, test ${p.rows_by_split.test}`;
+    }
+    case "network":
+      return networkText();
+    case "optimise":
+      return `Search done; best activations: ${(s.hidden_activations || []).join(" / ")}`;
+    case "train": {
+      const members = tc.committee_size || 1;
+      return `${members} ${tc.output_mode === "point" ? "point" : "Gaussian"} network${
+        members > 1 ? "s" : ""
+      } trained (learning rate ${tc.learning_rate}${
+        tc.early_stopping_patience ? `, early stopping after ${tc.early_stopping_patience} epochs` : ""
+      })`;
+    }
+    case "evaluate": {
+      const table = current.tables.evaluation;
+      const rmse = table.columns.indexOf("RMSE");
+      const coverage = table.columns.indexOf("coverage_68");
+      const row = table.rows[0] || [];
+      return (
+        "Evaluated" +
+        (rmse >= 0 ? `: RMSE ${formatCell(row[rmse])}` : "") +
+        (coverage >= 0 ? `, coverage_68 ${formatCell(row[coverage])}` : "")
+      );
+    }
+    case "predict":
+      return `${current.predictions.length} prediction file${current.predictions.length > 1 ? "s" : ""} written`;
+    case "save":
+      return "Downloaded";
+    default:
+      return "";
+  }
+}
+
+function networkText() {
+  const arch = current.architecture;
+  if (!arch) return "Choose inputs and targets first.";
+  return (
+    `${arch.input_columns.length} inputs → ${arch.hidden_layers
+      .map((n, i) => `${n} (${arch.hidden_activations[i]})`)
+      .join(" → ")} → ${arch.target_columns.length} output(s)` +
+    (arch.output_mode === "gaussian" ? " × 2 (mean and width)" : "")
+  );
+}
+
+// Add a header and Back / Skip / Next buttons to every step, once.
+function buildSteps() {
+  document.querySelectorAll("main section").forEach((sec) => {
+    const step = sec.id.replace("step-", "");
+    const body = document.createElement("div");
+    body.className = "step-body";
+    while (sec.firstChild) body.appendChild(sec.firstChild);
+    const head = document.createElement("header");
+    head.className = "step-head";
+    head.innerHTML =
+      `<span class="step-num"></span><h2>${sec.dataset.title}</h2>` +
+      `<span class="badge optional-badge">Optional</span><span class="step-status"></span>`;
+    head.onclick = () => {
+      if (!sec.classList.contains("locked") && !sec.classList.contains("current")) goTo(step);
+    };
+    const actions = document.createElement("div");
+    actions.className = "step-actions";
+    actions.innerHTML =
+      `<button class="secondary step-back">&larr; Back</button>` +
+      `<span class="why"></span>` +
+      `<button class="secondary step-skip">Skip this step</button>` +
+      `<button class="step-next">Next &rarr;</button>`;
+    actions.querySelector(".step-back").onclick = () => goTo(previousStep(step));
+    actions.querySelector(".step-skip").onclick = () => {
+      const skipped = skippedSteps();
+      if (!skipped.includes(step)) skipped.push(step);
+      remember.set("skipped", JSON.stringify(skipped));
+      goTo(nextStep(step));
+    };
+    actions.querySelector(".step-next").onclick = () => goTo(nextStep(step));
+    body.appendChild(actions);
+    sec.appendChild(head);
+    sec.appendChild(body);
+  });
+}
+
+function drawWizard() {
+  const path = currentPath();
+  $("start").hidden = !!path;
+  $("wizard").hidden = !path;
+  $("go-home").hidden = !path;
+  if (!path) {
+    drawStartScreen();
+    return;
+  }
+  const steps = pathSteps();
+  const active = chooseCurrentStep();
+  remember.set("step", active);
+  const skipped = skippedSteps();
+
+  document.querySelectorAll("main section").forEach((sec) => {
+    sec.hidden = !steps.includes(sec.id.replace("step-", ""));
+  });
+
+  steps.forEach((step, i) => {
+    const sec = section(step);
+    const done = isDone(step);
+    const blocker = blockingStep(i);
+    const optional = isOptional(step);
+    const state =
+      step === active ? "current" : blocker ? "locked" : done ? "done" : skipped.includes(step) ? "skipped" : "later";
+    sec.className = `step ${state}`;
+    sec.querySelector(".step-num").textContent = done && step !== active ? "✓" : String(i + 1);
+    sec.querySelector(".optional-badge").hidden = !optional;
+    sec.querySelector(".step-status").textContent =
+      state === "done"
+        ? summary(step)
+        : state === "locked"
+          ? `Available after "${title(blocker)}"`
+          : state === "skipped"
+            ? "Skipped"
+            : state === "current" && done
+              ? summary(step)
+              : "";
+    sec.querySelector(".step-body").hidden = step !== active;
+
+    const next = nextStep(step);
+    const back = sec.querySelector(".step-back");
+    const skip = sec.querySelector(".step-skip");
+    const nextButton = sec.querySelector(".step-next");
+    const why = sec.querySelector(".why");
+    back.hidden = !previousStep(step);
+    skip.hidden = !optional || done || !next;
+    nextButton.hidden = !next;
+    if (next) nextButton.innerHTML = `Next: ${title(next)} &rarr;`;
+    const ready = done || optional;
+    if (!busy) nextButton.disabled = !ready;
+    why.textContent = next && !ready ? `Finish this step first: ${sec.dataset.todo}` : "";
+  });
+
+  // Progress pills at the top.
+  $("step-nav").innerHTML = steps
+    .map((step, i) => {
+      const done = isDone(step);
+      const locked = !!blockingStep(i);
+      return `<a href="#" data-step="${step}" class="${step === active ? "active" : ""} ${
+        done ? "done" : ""
+      } ${locked ? "locked" : ""}">${done ? "✓" : i + 1}. ${title(step)}${
+        isOptional(step) ? ' <span class="badge">Optional</span>' : ""
+      }</a>`;
+    })
+    .join("");
+  $("step-nav").querySelectorAll("a").forEach((a) => {
+    a.onclick = (event) => {
+      event.preventDefault();
+      if (!a.classList.contains("locked")) goTo(a.dataset.step);
+    };
+  });
+
+  // "What to do now" banner.
+  const index = steps.indexOf(active);
+  const next = nextStep(active);
+  $("next-banner").innerHTML = isDone(active)
+    ? `<strong>Step ${index + 1} of ${steps.length}: ${title(active)}</strong> is done.` +
+      (next ? ` Click <em>Next</em> to go on to ${title(next)}${isOptional(next) ? " (optional)" : ""}.` : " All steps are finished.")
+    : `<strong>Step ${index + 1} of ${steps.length}: ${title(active)}</strong>${
+        isOptional(active) ? " (optional)" : ""
+      }. ${section(active).dataset.todo}`;
+
+  // The shared uncertainty settings sit inside Evaluate or Predict, whichever is open.
+  const panel = $("uncertainty-panel");
+  const slot = section(active).querySelector(".uncertainty-slot");
+  const showPanel =
+    !!slot && (current.trained_mode === "modern" || current.state.output_mode === "gaussian");
+  if (slot && panel.parentElement !== slot) slot.appendChild(panel);
+  panel.hidden = !showPanel;
+
+  if (busy) {
+    document.querySelectorAll("#wizard button, .top-actions button").forEach((b) => {
+      b.disabled = true;
+    });
+  }
+}
+
+function hasWork() {
+  return current.has_catalogue || current.has_model || current.state.model_loaded;
+}
+
+function drawStartScreen() {
+  const s = current.state;
+  $("card-continue").hidden = !hasWork();
+  if (hasWork()) {
+    $("continue-text").textContent = s.model_loaded
+      ? "A trained model is loaded for prediction."
+      : `Catalogue ${s.catalogue_name || "(none)"}` +
+        (current.has_model ? ", with a trained model." : ", not trained yet.");
+  }
+}
+
+function startPath(path) {
+  remember.set("path", path);
+  remember.set("step", null);
+  remember.set("skipped", null);
+  remember.set("saved", null);
+}
+
+// ---------------------------------------------------------------------------
 // Redraw everything from the server's state
 // ---------------------------------------------------------------------------
 
 const OUTPUT_HELP = {
   gaussian:
     "Each network predicts a mean and a learned width (sigma_learned), trained with the Gaussian " +
-    "negative log-likelihood. Predictions report sigma_model, sigma_learned, sigma_input and sigma_total.",
+    "negative log-likelihood (NLL). Predictions report sigma_model, sigma_learned, sigma_input and sigma_total.",
   point:
-    "Baseline: each network predicts one value, trained with mean squared error. Use it for " +
+    "Baseline: each network predicts one value, trained with mean squared error (MSE). Use it for " +
     "comparison and health checks.",
 };
 
@@ -278,45 +636,60 @@ function membersHelp(output, members) {
 
 async function refresh() {
   current = await api("GET", "/api/state");
+  render();
+  if (current.job && current.job.status === "running" && !busy) watchJob();
+}
+
+function render() {
   const s = current.state;
-  const loaded = s.model_loaded;
   $("version").textContent = current.version;
   $("workspace").textContent = current.workspace;
-  $("loaded-model-note").hidden = !loaded;
-  showWhen(".training-only", !loaded);
+  if (!filledForms) {
+    fillPreparationForm(s.preparation);
+    fillTrainingForm(s.training_config || {});
+  }
 
-  // Step 1
+  // Model (prediction path)
+  $("model-summary").innerHTML = s.model_loaded
+    ? `<p>${summary("model")}.</p>` +
+      `<p class="muted">Error columns used for sigma_input: ${
+        Object.entries(s.error_columns || {})
+          .map(([k, v]) => `${k} → ${v}`)
+          .join(", ") || "none"
+      }. The prediction catalogue needs these column names.</p>`
+    : '<p class="muted">No model loaded yet.</p>';
+
+  // Data
   $("catalogue-name").textContent = s.catalogue_name ? `Current: ${s.catalogue_name}` : "";
   drawTable("preview", current.preview);
-  checklist("inputs", s.columns, s.inputs, "input");
-  checklist("targets", s.columns, s.targets, "target");
+  $("variable-choice").hidden = !s.columns.length;
+  $("save-selection").hidden = !s.columns.length;
+  if (!$("variable-choice").contains(document.activeElement)) {
+    checklist("inputs", s.columns, s.inputs, "input");
+    checklist("targets", s.columns, s.targets, "target");
+  }
+  drawErrorColumns(s);
 
-  // Step 2
+  // Check data
   drawTable("quality", current.tables.quality);
   drawTable("correlations", current.tables.correlations);
 
-  // Step 3
+  // Split
   const prep = current.preparation;
   $("preparation-summary").innerHTML = prep
     ? `<p>${prep.usable_rows.toLocaleString()} usable rows, ${prep.dropped_rows.toLocaleString()} skipped.
        Training ${prep.rows_by_split.train}, validation ${prep.rows_by_split.validation},
-       test ${prep.rows_by_split.test}.</p><div id="scaling" class="table-wrap"></div>`
+       test ${prep.rows_by_split.test}.</p>
+       <details><summary>Scaling learned from the training rows</summary><div id="scaling" class="table-wrap"></div></details>`
     : '<p class="muted">Not prepared yet.</p>';
   if (prep) drawTable("scaling", prep.scaling);
 
-  // Step 4
-  if (!filledForms) fillPreparationForm(s.preparation);
-  $("layer-count").value = s.hidden_layers.length;
-  drawLayerInputs(s.hidden_layers, current.architecture ? current.architecture.hidden_activations : null, false);
-  const arch = current.architecture;
-  $("network-diagram").textContent = arch
-    ? `${arch.input_columns.length} inputs → ${arch.hidden_layers
-        .map((n, i) => `${n} (${arch.hidden_activations[i]})`)
-        .join(" → ")} → ${arch.target_columns.length} output(s)` +
-      (arch.output_mode === "gaussian" ? " × 2 (mean and width)" : "")
-    : "Choose inputs and targets first.";
-
-  // Output mode (step 4) and safeguards (steps 4 and 6)
+  // Network
+  if (!$("layers").contains(document.activeElement) && document.activeElement !== $("layer-count")) {
+    $("layer-count").value = s.hidden_layers.length;
+    drawLayerInputs(s.hidden_layers, current.architecture ? current.architecture.hidden_activations : null, false);
+  }
+  $("network-diagram").textContent = networkText();
   document.querySelectorAll('input[name="output"]').forEach((r) => {
     r.checked = r.value === s.output_mode;
   });
@@ -333,34 +706,33 @@ async function refresh() {
   $("lr-patience").value = lr.patience;
   $("lr-min").value = lr.min_lr;
   $("lr-in-search").checked = lr.use_in_search;
-  for (const id of ["lr-factor", "lr-patience", "lr-min"]) $(id).disabled = !lr.enabled;
 
-  // Step 5
+  // Optimise
   drawSearchChoices(s.hidden_layers.length);
   const optimisation = current.tables.optimisation;
   drawTable("optimisation", optimisation, optimisation ? 0 : -1);
 
-  // Step 6
-  drawErrorColumns(s);
+  // Train
   updateMembersHelp();
   const notes = s.training_notes || [];
   $("training-notes").innerHTML = notes.map((n) => `<li>${n}</li>`).join("");
+  $("training-results").hidden = !current.tables.history;
   drawLossChart(current.tables.history);
   drawTable("history", current.tables.history);
 
-  // Step 7
+  // Uncertainty (shared by Evaluate and Predict)
   const u = s.uncertainty;
   document.querySelectorAll('input[name="sigma-method"]').forEach((r) => {
     r.checked = r.value === u.sigma_input_method;
   });
   $("mc-draws").value = u.mc_draws;
   $("include-sigma-input").checked = u.include_sigma_input;
-  showWhen(".modern-model-only", current.trained_mode === "modern" || s.output_mode === "gaussian");
+
+  // Evaluate
   drawTable("evaluation", current.tables.evaluation);
   $("coverage-help").hidden = !(
     current.tables.evaluation && current.tables.evaluation.columns.includes("coverage_68")
   );
-
   drawTable("comparison", current.tables.comparison);
   const warnings = s.comparison_warnings || [];
   $("comparison-warnings").className = warnings.length ? "warnings" : "warnings ok";
@@ -369,18 +741,24 @@ async function refresh() {
         .map((w) => `<li>${w}</li>`)
         .join("")
     : "";
+  if (current.tables.comparison) $("health-check").open = true;
 
-  // Step 8
+  // Predict
   $("prediction-files").innerHTML = current.predictions
     .map((name) => `<li><a href="/api/download/predictions/${name}">${name}</a></li>`)
     .join("");
 
-  // Step 9
-  for (const id of ["download-model"]) $(id).hidden = !current.has_model;
+  // Save
+  $("download-model").hidden = !current.has_model;
 
-  drawStepNav();
+  // Re-enable buttons, then let the wizard disable what is not ready.
+  document.querySelectorAll("#wizard button, .top-actions button").forEach((b) => {
+    b.disabled = false;
+  });
+  for (const id of ["lr-factor", "lr-patience", "lr-min"]) $(id).disabled = !lr.enabled;
+  updateSearchCount();
+  drawWizard();
   filledForms = true;
-  if (current.job && current.job.status === "running") watchJob();
 }
 
 function fillPreparationForm(config) {
@@ -390,6 +768,18 @@ function fillPreparationForm(config) {
   $("seed").value = config.random_seed;
   $("prepare-rows").value = config.rows_per_batch;
   $("batch-size").value = config.batch_size;
+}
+
+// The Train form starts from the last training run, or the server's defaults.
+function fillTrainingForm(config) {
+  const d = current.training_defaults;
+  $("members").value = config.committee_size || d.members;
+  $("epochs").value = config.additional_epochs || d.epochs;
+  $("learning-rate").value = config.learning_rate || d.learning_rate;
+  $("early-stopping").value =
+    config.early_stopping_patience === undefined || config.early_stopping_patience === null
+      ? d.early_stopping_patience
+      : config.early_stopping_patience;
 }
 
 // keepEdits=true keeps what the user typed (used while changing the layer count).
@@ -423,18 +813,18 @@ function drawSearchChoices(layerCount) {
   box.innerHTML = "";
   for (let i = 0; i < layerCount; i++) {
     const div = document.createElement("div");
-    div.innerHTML = `<h3>Layer ${i + 1}: allowed activations</h3><div id="search-layer-${i}" class="checklist inline"></div>`;
+    div.innerHTML = `<h3>Layer ${i + 1}: activations to try</h3><div id="search-layer-${i}" class="checklist inline"></div>`;
     box.appendChild(div);
     checklist(`search-layer-${i}`, current.activations, ["tanh", "leaky_relu"], `search-${i}`);
   }
   if (!$("search-rates").innerHTML) {
     checklist("search-rates", ["0.0001", "0.0003", "0.001", "0.003", "0.01"], ["0.0003", "0.001"], "rate");
   }
-  updateSearchCount();
 }
 
 function drawErrorColumns(s) {
-  const options = s.columns.filter((c) => !s.inputs.includes(c));
+  if ($("error-columns").contains(document.activeElement)) return;
+  const options = s.columns.filter((c) => !s.inputs.includes(c) && !s.targets.includes(c));
   $("error-columns").innerHTML = s.inputs.length
     ? s.inputs
         .map((input) => {
@@ -445,7 +835,7 @@ function drawErrorColumns(s) {
           return `<label>Error for ${input}<select data-input="${input}">${choices}</select></label>`;
         })
         .join("")
-    : '<p class="muted">Choose inputs in step 1 first.</p>';
+    : '<p class="muted">Choose the inputs above first.</p>';
 }
 
 function updateMembersHelp() {
@@ -465,51 +855,46 @@ function updateSearchCount() {
   $("search-count").textContent =
     `${total} candidates planned` +
     (total > current.max_search_candidates ? ` - too many (maximum ${current.max_search_candidates}).` : ".");
-  $("optimise").disabled = total === 0 || total > current.max_search_candidates;
-}
-
-function drawStepNav() {
-  const s = current.state;
-  const done = {
-    s1: s.inputs.length && s.targets.length,
-    s2: !!current.tables.quality,
-    s3: !!current.preparation,
-    s4: !!current.architecture,
-    s5: !!current.tables.optimisation,
-    s6: current.has_model,
-    s7: !!current.tables.evaluation,
-    s8: current.predictions.length > 0,
-  };
-  $("step-nav").innerHTML = [...document.querySelectorAll("main section")]
-    .filter((section) => !section.hidden)
-    .map(
-      (section, i) =>
-        `<a href="#${section.id}" class="${done[section.id] ? "done" : ""}">${section.id.slice(1)}. ${
-          section.dataset.title
-        }${done[section.id] ? " ✓" : ""}</a>`,
-    )
-    .join("");
+  $("optimise").disabled = busy || total === 0 || total > current.max_search_candidates;
 }
 
 // ---------------------------------------------------------------------------
 // Button actions: each one sends the form values to one /api/ URL
 // ---------------------------------------------------------------------------
 
-$("upload-catalogue").onclick = () => act(() => api("POST", "/api/catalogue", uploadForm("catalogue-file")));
+function confirmFreshStart() {
+  return !hasWork() || confirm("Start a new analysis? This forgets the current catalogue, settings and trained model.");
+}
+
+$("start-train").onclick = () => {
+  if (!confirmFreshStart()) return;
+  filledForms = false;
+  startPath("train");
+  act(() => (hasWork() ? api("POST", "/api/reset") : null));
+};
+$("start-continue").onclick = () => {
+  remember.set("path", current.state.model_loaded ? "predict" : "train");
+  render();
+};
+$("go-home").onclick = () => {
+  remember.set("path", null);
+  render();
+};
+
+function openModel(inputId) {
+  filledForms = false;
+  startPath("predict");
+  act(() => api("POST", "/api/open/model", uploadForm(inputId)));
+}
+$("open-model").onchange = () => openModel("open-model");
+$("open-model-2").onchange = () => openModel("open-model-2");
 $("open-project").onchange = () => {
   filledForms = false;
+  startPath("train");
   act(() => api("POST", "/api/open/project", uploadForm("open-project")));
 };
-$("open-model").onchange = () => {
-  filledForms = false;
-  act(() => api("POST", "/api/open/model", uploadForm("open-model")));
-};
-$("reset").onclick = () => {
-  if (confirm("Forget the current catalogue, settings and trained model?")) {
-    filledForms = false;
-    act(() => api("POST", "/api/reset"));
-  }
-};
+
+$("upload-catalogue").onclick = () => act(() => api("POST", "/api/catalogue", uploadForm("catalogue-file")));
 
 $("save-selection").onclick = () =>
   act(() => api("POST", "/api/selection", { inputs: checkedValues("input"), targets: checkedValues("target") }));
@@ -561,6 +946,7 @@ $("error-columns").onchange = () => {
     .forEach((select) => {
       if (select.value) mapping[select.dataset.input] = select.value;
     });
+  document.activeElement.blur();
   act(() => api("POST", "/api/settings", { error_columns: mapping }));
 };
 
@@ -603,6 +989,7 @@ $("train").onclick = () =>
       epochs: Number($("epochs").value),
       learning_rate: Number($("learning-rate").value),
       members: Number($("members").value),
+      early_stopping_patience: Number($("early-stopping").value),
       input_noise: current.state.output_mode === "gaussian" && $("input-noise").checked,
     }),
   );
@@ -637,9 +1024,17 @@ $("predict").onclick = () =>
     return api("POST", "/api/predict", form);
   });
 
+// Downloading the model or project marks the Save step as done.
+for (const id of ["download-model", "download-project", "download-settings"]) {
+  $(id).addEventListener("click", () => {
+    remember.set("saved", "yes");
+    setTimeout(render, 0);
+  });
+}
 $("include-data").onchange = () => {
   $("download-project").href = `/api/download/project?include_data=${$("include-data").checked}`;
 };
 $("job-cancel").onclick = () => api("POST", "/api/job/cancel");
 
+buildSteps();
 refresh().catch((error) => notify(error.message, true));
