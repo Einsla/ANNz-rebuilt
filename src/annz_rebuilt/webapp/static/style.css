@@ -152,7 +152,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .candidate-layers { width: 8rem; }
 /* Candidate diagram: rounded nodes joined by block arrows that carry the activation.
    Input and output are read-only grey; hidden layers use the accent colour. */
-.net-diagram { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.9rem 0.45rem; padding: 0.9rem 0.2rem 0.4rem; }
+.net-diagram {
+  display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 0.45rem;
+  overflow-x: auto; padding: 0.9rem 0.8rem 0.6rem 0.2rem;
+  scrollbar-width: thin; scrollbar-color: var(--accent) var(--accent-soft);
+}
+.net-diagram:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .net-cell { flex: none; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
 .net-caption { font-weight: 600; font-size: 0.8rem; color: var(--muted); min-height: 1.1rem; }
 .net-pill {
@@ -177,7 +182,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .net-target { display: block; white-space: nowrap; }
 .net-target math { font-size: 1.1em; }
 .net-out:has(.net-target + .net-target) { height: auto; min-height: 3.6rem; }
-/* An arrow and the box it points to wrap onto a new line together. */
+/* An arrow and the box it points to, kept together. */
 .net-link { flex: none; display: flex; align-items: flex-start; gap: 0.45rem; }
 .net-add {
   min-width: 2.6rem; width: 2.6rem; height: 2.6rem; margin-top: 0.5rem; padding: 0;

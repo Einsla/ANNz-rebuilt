@@ -108,6 +108,8 @@ to right:
   by name with μ, σ for Gaussian (σ is kept positive by softplus plus the
   minimum sigma), or ŷ for point.
 
+A long network stays on one line; scroll the diagram sideways to see the rest.
+
 The text box above each diagram holds the same layer sizes separated by
 commas (`10` is one layer of 10, `10,10` is two layers); typing there
 redraws the diagram, and editing the diagram updates the text.

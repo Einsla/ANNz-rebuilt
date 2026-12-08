@@ -25,7 +25,6 @@ The release checklist is in
   block arrows carrying each hidden layer's activation; a grey "linear"
   arrow into the outputs; and one dashed **+** box after the last hidden
   layer that adds a layer (it replaces the small + buttons on every arrow).
-  Long networks wrap onto a second line instead of scrolling sideways.
   × still removes a layer, and the sizes text box stays in sync.
 - Diagram accessibility: the "linear" arrow uses dark text on light grey
   (readable contrast); neuron counts have a dashed underline so they look
@@ -35,8 +34,9 @@ The release checklist is in
 - The output box lists each target by name followed by its symbols in maths
   notation (MathML, drawn by the browser with no download): μ, σ for
   Gaussian output and ŷ for point output.
-- When a long network wraps onto a new line, each arrow moves with the box
-  it points to, so no arrow is left dangling at the end of a line.
+- Long networks stay on one line and the diagram scrolls sideways (with a
+  visible scrollbar; it can also be scrolled with the arrow keys once
+  focused).
 
 ## [5.7.1] - 2026-12-08
 

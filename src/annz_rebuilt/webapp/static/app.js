@@ -1010,7 +1010,7 @@ function drawCandidates() {
         `<label>Hidden layers <input type="text" class="candidate-layers" data-row="${r}" value="${attribute(row.layers)}" placeholder="10,10"></label>` +
         (several ? `<button type="button" class="remove-candidate secondary" data-row="${r}">Remove candidate</button>` : "") +
         `</div>` +
-        `<div class="net-diagram" id="candidate-diagram-${r}">${candidateDiagram(r)}</div>` +
+        `<div class="net-diagram" id="candidate-diagram-${r}" tabindex="0" role="group" aria-label="Candidate ${r + 1} network diagram (scrolls sideways)">${candidateDiagram(r)}</div>` +
         `</div>`,
     )
     .join("");
