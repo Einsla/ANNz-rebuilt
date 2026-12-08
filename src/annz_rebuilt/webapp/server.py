@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 # pydantic needs typing.Optional/List on Python 3.9 (no `X | None` there).
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -137,9 +137,6 @@ class SettingsBody(BaseModel):
     error_columns: Optional[Dict[str, str]] = None
     sigma_input_method: Optional[str] = None
     mc_draws: Optional[int] = Field(None, ge=2, le=10_000)
-    # "auto" = leave sigma_input out of sigma_total only when the model was
-    # trained with input noise; True/False = always include / leave out.
-    include_sigma_input: Optional[Union[bool, Literal["auto"]]] = None
     lr_scheduler: Optional[LrSchedulerBody] = None
 
 
@@ -236,31 +233,23 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     def sigma_input_in_total() -> dict:
         """Whether sigma_total includes sigma_input, and why.
 
-        On "auto" it is left out only when the model was trained with
-        training-input noise: sigma_learned then already holds that scatter,
-        so adding sigma_input would count it twice.
+        Decided automatically (there is no setting): it is left out only
+        when the model was trained with training-input noise, because
+        sigma_learned then already holds that scatter and adding sigma_input
+        would count it twice.
         """
-        choice = ws.state["uncertainty"]["include_sigma_input"]
         noise = (ws.state["training_config"] or {}).get("input_noise_columns")
-        if choice == "auto":
-            if noise:
-                return {
-                    "choice": "auto",
-                    "include": False,
-                    "reason": "left out: the model was trained with input noise, "
-                    "so sigma_learned already contains the input scatter",
-                }
+        if noise:
             return {
-                "choice": "auto",
-                "include": True,
-                "reason": "included: the model was trained without input noise",
+                "include": False,
+                "reason": "sigma_input is left out of sigma_total: the model was "
+                "trained with input noise, so sigma_learned already contains "
+                "the input scatter",
             }
         return {
-            "choice": bool(choice),
-            "include": bool(choice),
-            "reason": "always included (your choice)"
-            if choice
-            else "always left out (your choice)",
+            "include": True,
+            "reason": "sigma_input is included in sigma_total: the model was "
+            "trained without input noise",
         }
 
     def uncertainty_options() -> dict:
@@ -584,8 +573,6 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 settings["sigma_input_method"] = body.sigma_input_method
             if body.mc_draws is not None:
                 settings["mc_draws"] = body.mc_draws
-            if body.include_sigma_input is not None:
-                settings["include_sigma_input"] = body.include_sigma_input
             ws.save()
         return {"ok": True}
 
@@ -1012,11 +999,6 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             "sigma_input_method": settings["sigma_input_method"],
             "mc_draws": settings["mc_draws"],
             "include_sigma_input_in_total": settings["include_sigma_input"],
-            # The page's choice ("auto", true or false); the line above is
-            # what it resolved to for this model.
-            "include_sigma_input_choice": ws.state["uncertainty"][
-                "include_sigma_input"
-            ],
             "chunk_rows": preparation.rows_per_batch,
             "training_batch_size": preparation.batch_size,
             "random_seed": preparation.random_seed,
@@ -1132,14 +1114,6 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         ws.state["uncertainty"] = {
             "sigma_input_method": training_config.get("sigma_input_method", "jacobian"),
             "mc_draws": int(training_config.get("mc_draws", 100)),
-            # Files from before 5.6.0 only hold the resolved value: on (the
-            # old default) becomes "auto", off stays off.
-            "include_sigma_input": training_config.get(
-                "include_sigma_input_choice",
-                "auto"
-                if training_config.get("include_sigma_input_in_total", True)
-                else False,
-            ),
         }
 
     @app.post("/api/open/project")

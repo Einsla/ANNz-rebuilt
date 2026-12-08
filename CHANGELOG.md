@@ -21,7 +21,12 @@ The release checklist is in
 ### Changed
 - In the uncertainty settings, **Monte Carlo draws per object** is shown
   only when the Monte Carlo method is selected (it has no effect with
-  Jacobian).
+  Jacobian), and no longer sits under Advanced settings.
+- Whether σ_input is included in σ_total is no longer a choice: the app
+  decides from the model (left out when it was trained with input noise,
+  included otherwise) and the panel says which. The 5.6.0 Auto / Always
+  include / Always leave out control is gone, and `/api/settings` ignores
+  `include_sigma_input`. Saved results still record the decision.
 - The Evaluate table first shows only Target, N, RMSE, R², ⟨σ_total⟩ and
   coverage₆₈ (plus the photo-z metrics for redshift targets). **Show
   details** adds MAE, ⟨σ_input⟩, ⟨σ_model⟩, ⟨σ_learned⟩, the σ_input method

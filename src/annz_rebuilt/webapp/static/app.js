@@ -840,8 +840,7 @@ function render() {
   });
   $("mc-draws").value = u.mc_draws;
   showMcDraws();
-  $("include-sigma-input").value = String(u.include_sigma_input);
-  $("sigma-input-decision").textContent = (current.sigma_input_in_total || {}).reason || "";
+  $("sigma-input-decision").textContent = ((current.sigma_input_in_total || {}).reason || "") + ".";
 
   // Evaluate
   const evaluation = current.tables.evaluation;
@@ -1197,7 +1196,6 @@ function saveUncertainty() {
   return api("POST", "/api/settings", {
     sigma_input_method: (document.querySelector('input[name="sigma-method"]:checked') || {}).value,
     mc_draws: Number($("mc-draws").value),
-    include_sigma_input: { auto: "auto", true: true, false: false }[$("include-sigma-input").value],
   });
 }
 

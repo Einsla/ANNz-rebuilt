@@ -93,8 +93,8 @@ if the difference is small.
 | Setting | Default | Notes |
 |---|---|---|
 | sigma_input method | Jacobian | Monte Carlo is slower but handles curved responses |
-| Monte Carlo draws per object *(Advanced)* | 100 | 2 to 10,000; shown only when Monte Carlo is selected |
-| sigma_input in sigma_total *(Advanced)* | Auto | Auto leaves it out only when the model was trained with input noise (to avoid counting that scatter twice) and includes it otherwise; the hint shows the current decision. "Always include" and "Always leave out" override it |
+| Monte Carlo draws per object | 100 | 2 to 10,000; shown only when Monte Carlo is selected |
+| sigma_input in sigma_total | automatic (not a setting) | left out only when the model was trained with input noise (to avoid counting that scatter twice), included otherwise; the panel says which |
 
 ## Library defaults that differ from the web app
 

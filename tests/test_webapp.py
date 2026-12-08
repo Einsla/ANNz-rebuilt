@@ -145,8 +145,8 @@ def test_modern_committee_flow_through_the_api(client, tmp_path):
         "g": "g_err",
         "r": "r_err",
     }
-    # Trained with input noise: Auto leaves sigma_input out of sigma_total.
-    assert state["state"]["uncertainty"]["include_sigma_input"] == "auto"
+    # Trained with input noise: sigma_input is left out of sigma_total.
+    assert "include_sigma_input" not in state["state"]["uncertainty"]
     assert state["sigma_input_in_total"]["include"] is False
 
     _run(client, "/api/evaluate", {"split": "test"})
@@ -169,10 +169,9 @@ def test_modern_committee_flow_through_the_api(client, tmp_path):
     )
     assert np.allclose(predictions["logsigma_sigma_total"], without_input)
 
-    # "Always include" overrides Auto.
+    # It is not a setting: an old request field is ignored.
     _run(client, "/api/settings", {"include_sigma_input": True})
-    assert client.get("/api/state").json()["sigma_input_in_total"]["include"] is True
-    _run(client, "/api/settings", {"include_sigma_input": "auto"})
+    assert client.get("/api/state").json()["sigma_input_in_total"]["include"] is False
 
     model = client.get("/api/download/model")
     assert model.status_code == 200
@@ -191,7 +190,6 @@ def test_modern_committee_flow_through_the_api(client, tmp_path):
         assert loaded["state"]["model_loaded"] is True
         assert loaded["state"]["error_columns"] == {"g": "g_err", "r": "r_err"}
         assert loaded["state"]["uncertainty"]["sigma_input_method"] == "monte_carlo"
-        assert loaded["state"]["uncertainty"]["include_sigma_input"] == "auto"
         assert loaded["sigma_input_in_total"]["include"] is False
         assert other.post("/api/train", json={}).status_code == 400
         job = _run(other, "/api/predict", files={"file": ("p.csv", data, "text/csv")})
@@ -372,15 +370,20 @@ def test_older_workspaces_get_the_scheduler_switched_on(tmp_path):
     folder.mkdir()
     # A workspace saved before 5.5.0: no state_version, scheduler off.
     (folder / "state.json").write_text(
-        json.dumps({"lr_scheduler": {"enabled": False, "patience": 7}}),
+        json.dumps(
+            {
+                "lr_scheduler": {"enabled": False, "patience": 7},
+                "uncertainty": {"include_sigma_input": False},
+            }
+        ),
         encoding="utf-8",
     )
     workspace = Workspace(folder)
     assert workspace.state["lr_scheduler"]["enabled"] is True
     assert workspace.state["lr_scheduler"]["patience"] == 7
     assert workspace.state["state_version"] == 3
-    # The old default (sigma_input included) becomes Auto.
-    assert workspace.state["uncertainty"]["include_sigma_input"] == "auto"
+    # sigma_input in sigma_total is no longer a saved choice.
+    assert "include_sigma_input" not in workspace.state["uncertainty"]
 
     # Once saved by 5.5.0, switching it off is remembered.
     workspace.state["lr_scheduler"]["enabled"] = False

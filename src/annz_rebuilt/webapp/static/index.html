@@ -285,17 +285,10 @@
       sigma_learned <span class="term" tabindex="0" data-tip="The width the Gaussian networks predict: scatter in the target that the inputs cannot explain.">?</span>,
       sigma_input <span class="term" tabindex="0" data-tip="Uncertainty passed through from the input measurement errors (the error columns).">?</span>
       and sigma_total <span class="term" tabindex="0" data-tip="All of the above combined in quadrature.">?</span>.</p>
-    <details class="advanced"><summary>Advanced settings</summary>
-      <div class="row">
-        <label id="mc-draws-field">Monte Carlo draws per object <input type="number" id="mc-draws" value="100" min="2" max="10000"></label>
-        <label>sigma_input in sigma_total <select id="include-sigma-input">
-          <option value="auto">Auto (recommended)</option>
-          <option value="true">Always include</option>
-          <option value="false">Always leave out</option>
-        </select></label>
-      </div>
-      <p class="hint">Auto leaves sigma_input out of sigma_total only when the model was trained with input noise, because sigma_learned then already contains that scatter and it would be counted twice. sigma_input is always reported in its own column. Now: <span id="sigma-input-decision"></span>.</p>
-    </details>
+    <div class="row" id="mc-draws-field">
+      <label>Monte Carlo draws per object <input type="number" id="mc-draws" value="100" min="2" max="10000"></label>
+    </div>
+    <p class="hint"><span id="sigma-input-decision"></span> <span class="term" tabindex="0" data-tip="Decided automatically. When the model was trained with input noise, sigma_learned already contains the scatter caused by the input errors, so sigma_input is left out of sigma_total to avoid counting it twice. sigma_input is always reported in its own column.">?</span></p>
   </div>
 </div>
 

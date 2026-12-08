@@ -46,7 +46,8 @@ DEFAULT_STATE: dict[str, Any] = {
     # None = no layer is Auto.
     "auto_activations": None,
     # Version of the saved settings: 2 = scheduler on by default (5.5.0),
-    # 3 = "auto" for including sigma_input in sigma_total (5.6.0).
+    # 3 = (5.6.0 only) a choice for sigma_input in sigma_total, since 5.6.1
+    # decided automatically from the model, so the key is dropped on loading.
     "state_version": 3,
     # "gaussian" (default) or "point" (baseline). With Gaussian output every
     # model is a modern committee (1 member = a single Gaussian network); with
@@ -75,8 +76,6 @@ DEFAULT_STATE: dict[str, Any] = {
     "uncertainty": {
         "sigma_input_method": "jacobian",
         "mc_draws": 100,
-        # "auto" (default), True or False; see sigma_input_in_total in server.py.
-        "include_sigma_input": "auto",
     },
     "model_loaded": False,
 }
@@ -130,13 +129,8 @@ class Workspace:
                 if old_version < 2:
                     # Before 5.5.0 the scheduler was off by default.
                     self.state["lr_scheduler"]["enabled"] = True
-                if (
-                    old_version < 3
-                    and self.state["uncertainty"].get("include_sigma_input", True)
-                    is True
-                ):
-                    # Before 5.6.0 "on" was the default; it becomes "auto".
-                    self.state["uncertainty"]["include_sigma_input"] = "auto"
+                # sigma_input in sigma_total is no longer a setting (5.6.1).
+                self.state["uncertainty"].pop("include_sigma_input", None)
             except (OSError, json.JSONDecodeError, TypeError, ValueError):
                 pass  # A damaged state file just means starting fresh.
 

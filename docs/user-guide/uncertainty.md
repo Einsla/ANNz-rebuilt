@@ -116,12 +116,12 @@ noise (or the training inputs were already noisy at the level of their
 errors), the extra target scatter caused by input errors is already part of
 what `sigma_learned` learned. Adding `sigma_input` on top can count the same
 scatter twice and make `sigma_total` too large. The web app therefore
-decides automatically (setting **Auto**, the default): it leaves `sigma_input`
-out of `sigma_total` when the model was trained with training-input noise and
-includes it otherwise. `sigma_input` is still reported in its own column. You
-can override this with "Always include" or "Always leave out", for example if
-your training inputs were already noisy at the level of their errors; use the
-coverage check below to see which choice is better sized for your data.
+decides automatically, with no setting to choose: it leaves `sigma_input` out
+of `sigma_total` when the model was trained with training-input noise and
+includes it otherwise, and the uncertainty panel says which. `sigma_input` is
+still reported in its own column, and the evaluation records the decision in
+`sigma_input_in_total`. The library function keeps an `include_sigma_input`
+argument for scripts.
 
 ## Coverage check
 
