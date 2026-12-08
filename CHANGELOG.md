@@ -25,8 +25,13 @@ The release checklist is in
   block arrows carrying each hidden layer's activation; a grey "linear"
   arrow into the outputs; and one dashed **+** box after the last hidden
   layer that adds a layer (it replaces the small + buttons on every arrow).
-  Long networks wrap onto a second line instead of scrolling sideways. × still removes a layer, and the sizes text box
-  stays in sync.
+  Long networks wrap onto a second line instead of scrolling sideways.
+  × still removes a layer, and the sizes text box stays in sync.
+- Diagram accessibility: the "linear" arrow uses dark text on light grey
+  (readable contrast); neuron counts have a dashed underline so they look
+  editable; input and output are labelled "read only"; the × button is
+  bigger (24 px) and sits above the arrow; every diagram control has a
+  screen-reader label and a visible keyboard focus ring.
 
 ## [5.7.1] - 2026-12-08
 

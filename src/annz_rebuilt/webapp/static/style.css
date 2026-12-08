@@ -162,25 +162,29 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .net-io { background: var(--page); border: 2px solid var(--line); color: var(--muted); }
 .net-io strong { color: var(--ink); }
-.net-pill small { font-size: 0.72rem; }
+.net-pill small { font-size: 0.75rem; }
 .net-pill strong { font-size: 1.1rem; }
 .net-pill .node-size {
   width: 3.6rem; text-align: center; font-weight: 700; font-size: 1.2rem; color: var(--accent);
-  border: none; background: transparent; padding: 0; -moz-appearance: textfield;
+  border: none; border-bottom: 2px dashed var(--accent); border-radius: 0;
+  background: transparent; padding: 0; cursor: text; -moz-appearance: textfield;
 }
 .net-pill .node-size::-webkit-inner-spin-button, .net-pill .node-size::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.net-pill .node-size:focus { outline: 2px solid var(--accent); background: var(--paper); border-radius: 4px; }
-.net-out { font-size: 0.8rem; min-width: 7.5rem; color: var(--ink); }
+.net-pill .node-size:hover { background: var(--paper); }
+.net-pill .node-size:focus { outline: 2px solid var(--accent); outline-offset: 2px; background: var(--paper); border-radius: 4px; }
+.net-fixed-tag { font-weight: 400; font-style: italic; font-size: 0.75rem; }
+.net-out { font-size: 0.82rem; min-width: 7.5rem; color: var(--ink); }
 .net-add {
   min-width: 2.6rem; width: 2.6rem; height: 2.6rem; margin-top: 0.5rem; padding: 0;
   border: 2px dashed var(--accent); background: var(--paper); color: var(--accent);
   font-size: 1.3rem; font-weight: 700; cursor: pointer;
 }
 .net-add:hover { background: var(--accent-soft); }
+.net-add:focus-visible, .node-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .node-remove {
-  position: absolute; top: -0.45rem; right: -0.45rem; width: 1.3rem; height: 1.3rem; padding: 0;
-  border-radius: 50%; font-size: 0.8rem; line-height: 1; background: var(--paper);
-  border: 1px solid var(--line); color: var(--bad); cursor: pointer;
+  position: absolute; top: -0.7rem; right: -0.7rem; width: 1.5rem; height: 1.5rem; padding: 0;
+  border-radius: 50%; font-size: 0.95rem; line-height: 1; background: var(--paper);
+  border: 1px solid var(--line); color: var(--bad); cursor: pointer; z-index: 1;
 }
 /* A block arrow: a shaft with a triangular head, cut with clip-path. */
 .net-arrow {
@@ -192,9 +196,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   max-width: 5.2rem; font-weight: 700; font-size: 0.82rem; color: #fff;
   background: transparent; border: none; padding: 0; cursor: pointer;
 }
+.net-arrow select:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 3px; }
 .net-arrow select option { color: var(--ink); background: var(--paper); font-weight: 400; }
-.net-fixed { background: #aab2bf; width: 5.8rem; }
-.net-fixed span { font-weight: 600; font-size: 0.8rem; font-style: italic; color: #fff; }
+.net-fixed { background: var(--line); width: 5.8rem; }
+.net-fixed span { font-weight: 600; font-size: 0.82rem; font-style: italic; color: var(--ink); }
 
 .table-wrap { overflow: auto; max-height: 22rem; margin: 0.5rem 0; }
 .table-wrap.short { max-height: 12rem; }

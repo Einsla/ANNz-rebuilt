@@ -962,7 +962,7 @@ function candidateDiagram(r) {
   const gaussian = s.output_mode === "gaussian";
   let html =
     `<div class="net-cell"><div class="net-pill net-io" title="Inputs: ${attribute(inputs.join(", ") || "none chosen yet")}">` +
-    `<small>input</small><strong>${inputs.length}</strong></div><span class="net-caption"></span></div>`;
+    `<small>input</small><strong>${inputs.length}</strong></div><span class="net-caption net-fixed-tag">read only</span></div>`;
   sizes.forEach((n, i) => {
     const chosen = row.acts[i] || DEFAULT_ACTIVATION;
     const options = current.activations
@@ -970,11 +970,11 @@ function candidateDiagram(r) {
       .join("");
     html +=
       `<div class="net-arrow" title="Activation of hidden layer ${i + 1}">` +
-      `<select data-row="${r}" data-layer="${i}">${options}</select></div>` +
+      `<select data-row="${r}" data-layer="${i}" aria-label="Candidate ${r + 1}, hidden layer ${i + 1} activation">${options}</select></div>` +
       `<div class="net-cell"><div class="net-pill" title="Hidden layer ${i + 1}: number of neurons">` +
-      `<input type="number" class="node-size" data-row="${r}" data-layer="${i}" min="1" max="4096" value="${n}">` +
+      `<input type="number" class="node-size" data-row="${r}" data-layer="${i}" min="1" max="4096" value="${n}" aria-label="Candidate ${r + 1}, hidden layer ${i + 1} neurons">` +
       (sizes.length > 1
-        ? `<button type="button" class="node-remove" data-row="${r}" data-layer="${i}" title="Remove this layer">×</button>`
+        ? `<button type="button" class="node-remove" data-row="${r}" data-layer="${i}" title="Remove this layer" aria-label="Remove hidden layer ${i + 1} from candidate ${r + 1}">×</button>`
         : "") +
       `</div><span class="net-caption">hidden ${i + 1}</span></div>`;
   });
@@ -983,14 +983,14 @@ function candidateDiagram(r) {
     : "choose targets first";
   html +=
     (sizes.length < 10
-      ? `<div class="net-cell"><button type="button" class="net-pill net-add node-insert" data-row="${r}" data-pos="${sizes.length}" title="Add a hidden layer">+</button><span class="net-caption"></span></div>`
+      ? `<div class="net-cell"><button type="button" class="net-pill net-add node-insert" data-row="${r}" data-pos="${sizes.length}" title="Add a hidden layer" aria-label="Add a hidden layer to candidate ${r + 1}">+</button><span class="net-caption"></span></div>`
       : "") +
     `<div class="net-arrow net-fixed" title="The output layer is linear: no activation"><span>linear</span></div>` +
     `<div class="net-cell"><div class="net-pill net-io net-out" title="${
       gaussian
         ? "Gaussian output: a mean (μ) and a width (σ) per target; σ is kept positive by softplus plus the minimum sigma"
         : "Point output: one value per target"
-    }"><small>output (${gaussian ? "Gaussian" : "point"})</small><span>${outputs}</span></div><span class="net-caption"></span></div>`;
+    }"><small>output (${gaussian ? "Gaussian" : "point"})</small><span>${outputs}</span></div><span class="net-caption net-fixed-tag">read only</span></div>`;
   return html;
 }
 

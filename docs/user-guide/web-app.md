@@ -96,7 +96,7 @@ to right:
 - the **inputs** node (read only) shows how many input columns you chose
   (hover for their names);
 - one blue box per **hidden layer** (labelled hidden 1, hidden 2, ...) holds
-  its number of neurons; click the number to change it, and **×** removes
+  its number of neurons; click the underlined number to change it, and **×** removes
   that layer;
 - the **blue arrow into each hidden layer** carries that layer's
   activation: `tanh` (the default), `sigmoid`, `relu`, `leaky_relu`, `mish`,
