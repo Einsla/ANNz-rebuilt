@@ -26,8 +26,19 @@ the file is compressed. The older Python 3.9 builds are at the top of each
 range. The app itself is about 1 MB.
 
 When the GPU build is installed and an NVIDIA GPU is available, the app uses
-the GPU automatically; otherwise it runs on the CPU. The Train step's message
+the GPU by default; otherwise it runs on the CPU. You can choose Auto, CPU or
+GPU under Train → Advanced settings → **Compute on**. The Train step's message
 says which one was used ("Device: cuda" or "Device: cpu").
+
+### PyTorch version
+
+The installer keeps PyTorch within the range the app is tested with
+(currently 2.8 to 2.15; the GPU builds stop at 2.9.1). A PyTorch that is
+already installed in that range is reused, so running the installer or the
+updater again does not download it again. New PyTorch versions are let in by
+raising the range in a new ANNzPlus release, after testing. To move to the
+newest PyTorch in the range yourself, run
+`.venv\Scripts\python.exe installation\windows\install.py --keep --upgrade-torch`.
 
 ## One-click installation
 
@@ -92,11 +103,29 @@ recreated.
 
 ## Updating
 
-Download or pull the new version into the same folder and run
-`Install_ANNzPlus.bat` again so new dependencies are installed. Your workspace
-folder is outside the repository and is kept. Back up saved models and project
-ZIPs you care about, and check the [changelog](../../CHANGELOG.md): a new
-major version (for example 5 → 6) may not open files saved by an older one.
+**Do not delete the folder and start again.** Close the app, then double-click
+`Update_ANNzPlus.bat` (also in the Start Menu as **Update ANNzPlus Python**).
+It:
+
+- looks up the newest released version on GitHub and stops if you already
+  have it;
+- downloads it and copies the new files over the old ones, leaving `.venv`
+  (the installed Python packages) alone;
+- installs only packages that are missing or too old, and keeps the PyTorch
+  build you chose (CPU or GPU) without downloading it again.
+
+In a folder cloned with git, the updater runs `git pull` instead.
+
+Your workspace folder is outside the repository and is kept. Back up saved
+models and project ZIPs you care about, and check the
+[changelog](../../CHANGELOG.md): a new major version (for example 5 → 6) may
+not open files saved by an older one.
+
+If you download a new ZIP by hand instead, extract it **over the existing
+folder** (same folder, replace files) so `.venv` is kept, then run
+`Update_ANNzPlus.bat` or `Install_ANNzPlus.bat`. Extracting it to a new folder
+creates a second full installation (1 to 7.5 GB) and the desktop shortcut still
+opens the old one.
 
 ## What gets installed where
 
@@ -104,7 +133,8 @@ major version (for example 5 → 6) may not open files saved by an older one.
 |---|---|
 | Python environment | `.venv\` in the repository folder |
 | Your work (catalogue, model, reports, predictions) | `Documents\Galaxy Neural Network Analysis\workspace\` |
-| Shortcuts | Desktop and Start Menu, created by `installation\windows\Create_ANNzPlus_Shortcut.ps1` |
+| Shortcuts | Desktop and Start Menu (plus **Update ANNzPlus Python** in the Start Menu), created by `installation\windows\Create_ANNzPlus_Shortcut.ps1` |
+| Compute-device choice | `preferences.json` in the workspace folder |
 
 Dependencies are declared in `pyproject.toml`; see
 [installation/dependencies/README.md](../../installation/dependencies/README.md).

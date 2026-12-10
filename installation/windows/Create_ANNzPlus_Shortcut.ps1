@@ -30,4 +30,15 @@ function New-ANNzShortcut([string]$shortcutPath) {
 New-ANNzShortcut (Join-Path $desktop "ANNzPlus Python.lnk")
 New-ANNzShortcut (Join-Path $menuFolder "ANNzPlus Python.lnk")
 
+# Start Menu entry for the updater.
+$updater = Join-Path $repositoryRoot "Update_ANNzPlus.bat"
+if (Test-Path -LiteralPath $updater) {
+    $shortcut = $wsh.CreateShortcut((Join-Path $menuFolder "Update ANNzPlus Python.lnk"))
+    $shortcut.TargetPath = Join-Path $env:SystemRoot "System32\cmd.exe"
+    $shortcut.Arguments = '/c "' + $updater + '"'
+    $shortcut.WorkingDirectory = $repositoryRoot
+    $shortcut.Description = "Update ANNzPlus Python to the newest release"
+    $shortcut.Save()
+}
+
 Write-Host "Created desktop and Start Menu shortcuts."

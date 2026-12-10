@@ -6,10 +6,17 @@ the default) or the NVIDIA GPU (CUDA 12.8) build (several gigabytes), shows
 the download and disk sizes of each, and warns when the drive is short of
 free space.
 
+PyTorch is kept within the tested version range below. An installed PyTorch
+inside that range is reused rather than upgraded, so running the installer
+again (or Update_ANNzPlus.bat) does not download PyTorch again.
+
 Options for unattended use:
-  --cpu    install the CPU-only build without asking
-  --gpu    install the NVIDIA GPU (CUDA 12.8) build without asking
-  --yes    continue without asking even if free disk space looks too low
+  --cpu            install the CPU-only build without asking
+  --gpu            install the NVIDIA GPU (CUDA 12.8) build without asking
+  --keep           keep the build that is already installed (used by the
+                   updater); asks only when PyTorch is not installed yet
+  --yes            continue without asking even if free disk space looks low
+  --upgrade-torch  move PyTorch to the newest version in the tested range
 """
 
 from __future__ import annotations
@@ -22,6 +29,9 @@ from pathlib import Path
 
 PYTORCH_CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
 PYTORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
+
+# Tested PyTorch versions; keep in step with pyproject.toml.
+TORCH_REQUIREMENT = "torch>=2.8,<2.16"
 
 GB = 1024**3
 
@@ -85,6 +95,18 @@ def _installed_build(python: str) -> str | None:
     return answer if result.returncode == 0 and answer in BUILDS else None
 
 
+def torch_command(python: str, key: str, upgrade: bool = False) -> list[str]:
+    """The pip command that installs PyTorch in the tested range.
+
+    Without ``upgrade`` pip keeps a PyTorch that already fits the range, so a
+    repeated install or an update does not download it again.
+    """
+    command = [python, "-m", "pip", "install"]
+    if upgrade:
+        command.append("--upgrade")
+    return command + [TORCH_REQUIREMENT, "--index-url", BUILDS[key]["index"]]
+
+
 def _describe(key: str) -> str:
     build = BUILDS[key]
     return (
@@ -101,11 +123,21 @@ def _ask(prompt: str) -> str:
 
 
 def choose_build(
-    requested: str | None, has_nvidia: bool, interactive: bool
+    requested: str | None,
+    has_nvidia: bool,
+    interactive: bool,
+    existing: str | None = None,
 ) -> str:
-    """Pick "cpu" or "gpu" from the command line, the user or the default."""
+    """Pick "cpu" or "gpu" from the command line, the user or the default.
+
+    ``requested`` is "cpu", "gpu", "keep" or None (ask). With "keep", the
+    build already installed (``existing``) is used without asking.
+    """
     if requested in BUILDS:
         return requested
+    if requested == "keep" and existing in BUILDS:
+        print(f"Keeping the installed {BUILDS[existing]['name']} PyTorch build.")
+        return existing
     if not has_nvidia:
         print("No NVIDIA GPU was found, so the CPU-only PyTorch build is used.")
         print(f"  {_describe('cpu')}")
@@ -159,7 +191,9 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--cpu", action="store_const", const="cpu", dest="build")
     group.add_argument("--gpu", action="store_const", const="gpu", dest="build")
+    group.add_argument("--keep", action="store_const", const="keep", dest="build")
     parser.add_argument("--yes", action="store_true")
+    parser.add_argument("--upgrade-torch", action="store_true")
     args = parser.parse_args(argv)
 
     repository_root = Path(__file__).resolve().parents[2]
@@ -169,32 +203,26 @@ def main(argv: list[str] | None = None) -> int:
 
     python = sys.executable
     interactive = sys.stdin is not None and sys.stdin.isatty()
-    key = choose_build(args.build, _has_nvidia_gpu(), interactive)
-    if not enough_space(key, Path(sys.prefix), interactive, args.yes):
+    existing = _installed_build(python)
+    key = choose_build(args.build, _has_nvidia_gpu(), interactive, existing)
+    if existing != key and not enough_space(
+        key, Path(sys.prefix), interactive, args.yes
+    ):
         print("Installation stopped. Free some disk space and run it again.")
         return 1
 
     try:
-        existing = _installed_build(python)
         if existing is not None and existing != key:
             print(
                 f"Removing the installed {BUILDS[existing]['name']} PyTorch"
                 f" build before installing the {BUILDS[key]['name']} build..."
             )
             _run([python, "-m", "pip", "uninstall", "-y", "torch"])
-        print(f"Installing PyTorch ({BUILDS[key]['name']})...")
-        _run(
-            [
-                python,
-                "-m",
-                "pip",
-                "install",
-                "--upgrade",
-                "torch",
-                "--index-url",
-                BUILDS[key]["index"],
-            ]
+        print(
+            f"Installing PyTorch ({BUILDS[key]['name']}, {TORCH_REQUIREMENT});"
+            " a version already installed in this range is kept..."
         )
+        _run(torch_command(python, key, args.upgrade_torch))
         print("Installing ANNz-rebuilt and its declared runtime dependencies...")
         _run([python, "-m", "pip", "install", "--upgrade", str(repository_root)])
     except subprocess.CalledProcessError as exc:

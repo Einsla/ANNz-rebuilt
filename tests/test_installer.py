@@ -78,3 +78,25 @@ def test_installer_space_check_asks_when_low(tmp_path):
             assert INSTALLER.enough_space("gpu", tmp_path, True, False) is True
         assert INSTALLER.enough_space("cpu", tmp_path, False, False) is True
         assert INSTALLER.enough_space("gpu", tmp_path, False, True) is True
+
+
+def test_installer_keeps_installed_build_when_asked():
+    with patch.object(INSTALLER, "_ask", side_effect=AssertionError("asked")):
+        assert INSTALLER.choose_build("keep", True, True, "gpu") == "gpu"
+        assert INSTALLER.choose_build("keep", True, True, "cpu") == "cpu"
+    with patch.object(INSTALLER, "_ask", return_value=""):
+        assert INSTALLER.choose_build("keep", True, True, None) == "cpu"
+
+
+def test_installer_does_not_upgrade_torch_unless_asked():
+    command = INSTALLER.torch_command("python", "cpu")
+    assert "--upgrade" not in command
+    assert INSTALLER.TORCH_REQUIREMENT in command
+    assert "--upgrade" in INSTALLER.torch_command("python", "gpu", upgrade=True)
+
+
+def test_installer_torch_range_matches_pyproject():
+    pyproject = (INSTALLER_PATH.parents[2] / "pyproject.toml").read_text()
+    lower, upper = INSTALLER.TORCH_REQUIREMENT.removeprefix("torch").split(",")
+    assert f'"torch{lower},{upper}; python_version < ' in pyproject
+    assert f",{upper}; python_version >= '3.14'" in pyproject

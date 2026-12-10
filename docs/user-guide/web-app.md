@@ -166,8 +166,8 @@ shows training and validation loss per epoch, and the learning rate on a
 log axis when the scheduler is on.
 
 Under **Advanced settings**: early-stopping patience, the starting learning
-rate, training-input noise from the error columns, the Gaussian safeguards
-and the learning-rate scheduler. See the [settings reference](settings-reference.md).
+rate, training-input noise from the error columns, the Gaussian safeguards,
+the compute device (Auto, CPU or GPU) and the learning-rate scheduler. See the [settings reference](settings-reference.md).
 
 ### 6. Evaluate
 

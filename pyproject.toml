@@ -23,9 +23,13 @@ dependencies = [
     "numpy>=2.3.2,<3; python_version >= '3.14'",
     "pandas>=2.2,<3; python_version < '3.14'",
     "pandas>=2.3.3,<3; python_version >= '3.14'",
-    # PyTorch publishes Python 3.14 wheels from version 2.9 onwards.
-    "torch>=2.4,<3; python_version < '3.14'",
-    "torch>=2.9,<3; python_version >= '3.14'",
+    # Tested PyTorch range (keep TORCH_REQUIREMENT in
+    # installation/windows/install.py the same). 2.8 is the last version for
+    # Python 3.9, 2.9 the first for Python 3.14, and the NVIDIA GPU (CUDA 12.8)
+    # builds currently stop at 2.9.1. Raise the upper limit after testing a
+    # newer PyTorch.
+    "torch>=2.8,<2.16; python_version < '3.14'",
+    "torch>=2.9,<2.16; python_version >= '3.14'",
     "fastapi>=0.115,<1",
     "uvicorn>=0.30,<1",
     "python-multipart>=0.0.9",

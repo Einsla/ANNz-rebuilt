@@ -27,7 +27,7 @@
 | Many rows skipped | Those rows have missing, non-numeric or infinite values in a selected column. Run **Check the data** to see which |
 | Training is slow | Lower max epochs or members while experimenting; a GPU helps for large catalogues |
 | GPU out of memory | Lower the mini-batch size (Split step, Advanced) |
-| The GPU is not used | Only NVIDIA GPUs with the GPU (CUDA) build of PyTorch are used. Install the NVIDIA driver, then run `Install_ANNzPlus.bat` again and choose option 2 |
+| The GPU is not used | Check Train → Advanced settings → Compute on: the hint says what the app found. Only NVIDIA GPUs with the GPU (CUDA) build of PyTorch are used. Install the NVIDIA driver, then run `Install_ANNzPlus.bat` again and choose option 2 |
 
 ## Saved files
 

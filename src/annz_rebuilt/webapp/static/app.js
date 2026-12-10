@@ -746,6 +746,7 @@ async function refresh() {
 function render() {
   const s = current.state;
   $("version").textContent = current.version;
+  renderDevice(current.device);
   $("workspace").textContent = current.workspace;
   if (!filledForms) {
     fillPreparationForm(s.preparation);
@@ -1323,6 +1324,38 @@ $("safeguards").onchange = () =>
     }),
   );
 // Scheduler settings only affect future training, so the model is kept.
+// The compute device (Train > Advanced). Without a usable GPU only CPU is
+// offered, and the hint says why.
+function renderDevice(device) {
+  if (!device) return;
+  const select = $("device");
+  const gpu = device.gpu_available;
+  for (const option of select.options) {
+    option.hidden = !gpu && option.value !== "cpu";
+    option.disabled = option.hidden;
+  }
+  select.value = gpu ? device.setting : "cpu";
+  select.disabled = !gpu;
+  let help;
+  if (gpu) {
+    help = `GPU found: ${device.gpu_name}. Now computing on the ${
+      device.uses === "cuda" ? "GPU" : "CPU"
+    }. Used for training, comparing, evaluating and predicting.`;
+  } else if (device.gpu_build) {
+    help =
+      "The GPU build of PyTorch is installed, but no working NVIDIA GPU was found, so everything runs on the CPU.";
+  } else {
+    help =
+      "This installation has the CPU-only build of PyTorch, so everything runs on the CPU. To use an NVIDIA GPU, run Install_ANNzPlus.bat again and choose the GPU build.";
+  }
+  if (device.saved_setting === "cuda" && !gpu) {
+    help += " (GPU was chosen earlier, but it is not available now.)";
+  }
+  $("device-help").textContent = help;
+}
+$("device").onchange = () =>
+  act(() => api("POST", "/api/device", { device: $("device").value }));
+
 function saveScheduler() {
   return act(() =>
     api("POST", "/api/settings", {

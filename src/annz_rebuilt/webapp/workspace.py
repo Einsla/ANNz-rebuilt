@@ -17,6 +17,9 @@ Folder layout (all files are optional until the step that creates them)::
     predictions/        prediction CSV files written by the predict step
     candidates/         one JSON result per compared candidate network, reused
                         when the same comparison is run again (kept on reset)
+    preferences.json    settings of this computer rather than of the analysis,
+                        such as the compute device (kept on reset, not put in
+                        project ZIPs)
 """
 
 from __future__ import annotations
@@ -86,6 +89,9 @@ DEFAULT_STATE: dict[str, Any] = {
     },
     "model_loaded": False,
 }
+
+# Per-computer settings (compute device), kept apart from the analysis state.
+PREFERENCES_FILE = "preferences.json"
 
 # Table files kept next to state.json, by their name in the API.
 TABLE_FILES = {
@@ -181,7 +187,7 @@ class Workspace:
             for item in self.folder.iterdir():
                 # Saved candidate results are keyed by the catalogue's
                 # fingerprint, so they stay valid for a later analysis.
-                if item.name in ("predictions", "candidates"):
+                if item.name in ("predictions", "candidates", PREFERENCES_FILE):
                     continue
                 if item.is_dir():
                     shutil.rmtree(item)
@@ -189,6 +195,30 @@ class Workspace:
                     item.unlink()
             self.state = json.loads(json.dumps(DEFAULT_STATE))
             self.save()
+
+    @property
+    def device(self) -> str:
+        """Where to compute: "auto" (GPU when available), "cpu" or "cuda"."""
+        try:
+            value = json.loads(
+                (self.folder / PREFERENCES_FILE).read_text(encoding="utf-8")
+            ).get("device", "auto")
+        except (OSError, ValueError, AttributeError):
+            value = "auto"
+        return value if value in ("auto", "cpu", "cuda") else "auto"
+
+    @device.setter
+    def device(self, value: str) -> None:
+        with self.lock:
+            path = self.folder / PREFERENCES_FILE
+            try:
+                preferences = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(preferences, dict):
+                    preferences = {}
+            except (OSError, ValueError):
+                preferences = {}
+            preferences["device"] = value
+            path.write_text(json.dumps(preferences, indent=2), encoding="utf-8")
 
     @property
     def candidates_folder(self) -> Path:

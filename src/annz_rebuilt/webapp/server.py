@@ -41,6 +41,8 @@ from ..data_analysis import analyze_catalogue_csv
 from ..data_preparation import fit_data_preparation
 from ..model_bundle import create_model_bundle, open_model_bundle
 from ..neural_network import (
+    DEVICE_CHOICES,
+    device_info,
     evaluate_model,
     normalise_lr_scheduler,
     train_model,
@@ -56,7 +58,6 @@ from .jobs import JobRunner
 from .workspace import TABLE_FILES, Workspace, training_mode_from_config
 
 STATIC_FOLDER = Path(__file__).parent / "static"
-DEVICE = "auto"  # CUDA when available, otherwise CPU.
 # FastAPI marker meaning "this argument is an uploaded file".
 UPLOADED_FILE = File(...)
 
@@ -132,6 +133,10 @@ class LrSchedulerBody(BaseModel):
     patience: Optional[int] = Field(None, ge=1, le=1000)
     min_lr: Optional[float] = Field(None, ge=0, lt=1)
     use_in_search: Optional[bool] = None
+
+
+class DeviceBody(BaseModel):
+    device: str
 
 
 class SettingsBody(BaseModel):
@@ -212,6 +217,26 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     jobs = JobRunner()
     app.state.workspace = ws
     app.state.jobs = jobs
+
+    def run_device() -> str:
+        """The device setting to use now. "auto" means the GPU when one is
+        available, otherwise the CPU. A GPU choice saved on a computer that
+        has no usable GPU falls back to "auto" (so the CPU)."""
+        chosen = ws.device
+        if chosen == "cuda" and not device_info()["gpu_available"]:
+            return "auto"
+        return chosen
+
+    def device_state() -> dict:
+        info = device_info()
+        chosen = run_device()
+        uses_gpu = info["gpu_available"] and chosen in ("auto", "cuda")
+        return {
+            "setting": chosen,
+            "saved_setting": ws.device,
+            "uses": "cuda" if uses_gpu else "cpu",
+            **info,
+        }
 
     def require_idle():
         if jobs.busy:
@@ -358,6 +383,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                         reverse=True,
                     ),
                     "job": jobs.snapshot(),
+                    "device": device_state(),
                 }
             )
         )
@@ -544,6 +570,21 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         return {"ok": True}
 
     # -- settings: output, safeguards, error columns, uncertainty -----------------
+
+    @app.post("/api/device")
+    def set_device(body: DeviceBody):
+        """Choose where to compute: auto, cpu or cuda (GPU)."""
+        require_idle()
+        if body.device not in DEVICE_CHOICES:
+            fail("The device must be auto, cpu or cuda.")
+        if body.device == "cuda" and not device_info()["gpu_available"]:
+            fail(
+                "No usable NVIDIA GPU was found. The GPU needs the GPU build of"
+                " PyTorch (choose it when running Install_ANNzPlus.bat) and an"
+                " NVIDIA driver."
+            )
+        ws.device = body.device
+        return {"ok": True}
 
     @app.post("/api/settings")
     def set_settings(body: SettingsBody):
@@ -768,7 +809,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 max_epochs=body.max_epochs,
                 patience=body.patience,
                 separator=ws.separator,
-                device=DEVICE,
+                device=run_device(),
                 on_candidate=on_candidate,
                 on_epoch=on_epoch,
                 lr_scheduler=search_scheduler,
@@ -788,7 +829,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.write_table("optimisation", search["results"])
                 ws.state["training_config"] = {
                     "learning_rate": search["learning_rate"],
-                    "device": DEVICE,
+                    "device": run_device(),
                     "optimisation": search["config"],
                     "lr_scheduler": search["config"]["lr_scheduler"],
                 }
@@ -849,7 +890,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     == "single"
                     else None,
                     separator=ws.separator,
-                    device=DEVICE,
+                    device=run_device(),
                     on_epoch=on_epoch,
                     lr_scheduler=scheduler,
                     early_stopping_patience=patience,
@@ -863,7 +904,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     epochs=body.epochs,
                     learning_rate=body.learning_rate,
                     separator=ws.separator,
-                    device=DEVICE,
+                    device=run_device(),
                     on_epoch=on_epoch,
                     committee_type=mode,
                     input_noise_columns=noise or None,
@@ -878,7 +919,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.state["training_config"] = {
                     **ws.state["training_config"],
                     "learning_rate": body.learning_rate,
-                    "device": DEVICE,
+                    "device": run_device(),
                     "additional_epochs": body.epochs,
                     "early_stopping_patience": patience,
                     "committee_size": body.members,
@@ -950,7 +991,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 beta_nll=float(safeguards["beta_nll"]),
                 gradient_clip_norm=float(safeguards["gradient_clip_norm"]),
                 separator=ws.separator,
-                device=DEVICE,
+                device=run_device(),
                 on_epoch=report_epoch(runner, body.epochs * 2),
             )
             with ws.lock:
@@ -982,7 +1023,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
         def work(runner):
             runner.report(f"Evaluating on the {body.split} split...", 0.1)
-            common = dict(split=body.split, separator=ws.separator, device=DEVICE)
+            common = dict(
+                split=body.split, separator=ws.separator, device=run_device()
+            )
             source = (path, architecture, preparation, checkpoint)
             if mode == "modern":
                 report = evaluate_modern_committee(
@@ -1030,7 +1073,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
         def work(runner):
             runner.report("Writing predictions...", 0.1)
-            common = dict(error_columns=errors, separator=separator, device=DEVICE)
+            common = dict(
+                error_columns=errors, separator=separator, device=run_device()
+            )
             target = (upload, output, architecture, preparation, checkpoint)
             try:
                 if mode == "modern":

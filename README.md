@@ -30,6 +30,9 @@ usually just as fast without it.
 3. Start **ANNzPlus Python** from the Desktop shortcut, or double-click
    `Run_ANNzPlus.bat`. Your browser opens the app at `http://127.0.0.1:8765/`.
 
+To update later, close the app and double-click `Update_ANNzPlus.bat`; it
+keeps the installed packages, so there is no need to delete the folder.
+
 Manual installation, GPU notes and other options are in the
 [installation guide](docs/getting-started/installation.md).
 
@@ -78,7 +81,7 @@ Streamlit is no longer installed by default; the launcher offers to install it
 | `docs/` | Documentation, starting at [docs/README.md](docs/README.md) |
 | `examples/` | Small synthetic catalogues for trying the app |
 | `installation/` | Installer scripts used by `Install_ANNzPlus.bat` |
-| `Install_ANNzPlus.bat`, `Run_ANNzPlus.bat` | Windows install and launch (`Run_ANNzPlus_Streamlit.bat` is deprecated) |
+| `Install_ANNzPlus.bat`, `Run_ANNzPlus.bat`, `Update_ANNzPlus.bat` | Windows install, launch and update (`Run_ANNzPlus_Streamlit.bat` is deprecated) |
 
 ## For developers
 

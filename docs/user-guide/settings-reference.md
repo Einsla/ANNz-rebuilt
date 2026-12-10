@@ -79,6 +79,19 @@ learning rate and epochs the same. Compare the best validation loss, the epoch
 it was reached, and the test RMSE and `coverage_68`. Repeat with another seed
 if the difference is small.
 
+### Compute on (Advanced)
+
+| Setting | Default | What it does |
+|---|---|---|
+| Device | Auto | **Auto** uses the NVIDIA GPU when one is available and the CPU otherwise; **CPU** always uses the CPU; **GPU (NVIDIA)** always uses the GPU |
+
+The choice applies to every step that runs a network (comparing candidates,
+training, evaluating, predicting). It belongs to this computer, not to the
+analysis: it is kept when you start a new analysis and is not stored in
+project ZIPs. Without a usable GPU (the CPU-only build of PyTorch, or no
+NVIDIA driver) only CPU is offered, and the hint below says why. A GPU choice
+made earlier falls back to Auto when the GPU is no longer available.
+
 ## Health check (Evaluate step, Advanced)
 
 | Setting | Default |

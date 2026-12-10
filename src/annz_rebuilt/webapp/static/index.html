@@ -198,6 +198,16 @@
           </div>
           <p class="hint">Warm-start fits the mean with MSE before learning the width; those epochs are never chosen as the best. Clipping limits each update, which keeps early NLL training stable.</p>
         </div>
+        <h3>Compute on</h3>
+        <div class="row" id="device-row">
+          <label>Device <span class="term" tabindex="0" data-tip="Where the networks are trained and run. Auto uses the NVIDIA GPU when one is available and the CPU otherwise. The networks here are small, so the CPU is often just as fast.">?</span>
+            <select id="device">
+              <option value="auto">Auto (GPU if available)</option>
+              <option value="cpu">CPU</option>
+              <option value="cuda">GPU (NVIDIA)</option>
+            </select></label>
+        </div>
+        <p class="hint" id="device-help"></p>
         <h3>Learning-rate scheduler</h3>
         <div class="row" id="lr-scheduler">
           <label><input type="checkbox" id="lr-enabled"> Reduce the learning rate when the validation loss stops improving</label>

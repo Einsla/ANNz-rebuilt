@@ -58,6 +58,34 @@ def _torch():
     return torch, nn
 
 
+DEVICE_CHOICES = ("auto", "cpu", "cuda")
+
+
+def device_info() -> dict:
+    """What this computer's PyTorch can compute on.
+
+    ``gpu_build`` is True for the CUDA (GPU) build of PyTorch, and
+    ``gpu_available`` is True when that build also finds a working NVIDIA GPU.
+    The answer does not change while the app runs, so it is worked out once.
+    """
+    global _DEVICE_INFO
+    if _DEVICE_INFO is None:
+        info = {"gpu_build": False, "gpu_available": False, "gpu_name": None}
+        try:
+            torch, _ = _torch()
+            info["gpu_build"] = bool(torch.version.cuda)
+            if torch.cuda.is_available():
+                info["gpu_available"] = True
+                info["gpu_name"] = torch.cuda.get_device_name(0)
+        except Exception:  # no PyTorch or a broken driver: CPU only
+            pass
+        _DEVICE_INFO = info
+    return dict(_DEVICE_INFO)
+
+
+_DEVICE_INFO: dict | None = None
+
+
 def _device(torch, requested: str):
     if requested == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")

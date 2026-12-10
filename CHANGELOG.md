@@ -33,10 +33,28 @@ The release checklist is in
   (streamlit, pyarrow, pydeck, altair, pillow). It is an optional extra
   (`pip install -e ".[streamlit]"`), and `Run_ANNzPlus_Streamlit.bat` offers
   to install it when it is missing. Existing installations keep it.
+- PyTorch is kept within a tested range (2.8 to 2.15; `pyproject.toml` and
+  the installer). An installed PyTorch in that range is reused instead of
+  being upgraded on every install, so running the installer again no longer
+  downloads PyTorch again. `install.py --upgrade-torch` moves to the newest
+  version in the range on purpose.
+
+### Added
+- `Update_ANNzPlus.bat` (and an **Update ANNzPlus Python** Start Menu entry):
+  downloads the newest release from GitHub (or runs `git pull` in a git
+  checkout), copies it over the folder while keeping `.venv`, then installs
+  only missing or too-old packages and keeps the chosen PyTorch build.
+  `install.py --keep` keeps the installed build without asking.
+- Compute device setting under Train → Advanced settings → **Compute on**:
+  Auto (default, GPU when available), CPU or GPU (NVIDIA). Used by every step
+  that runs a network. Without a usable GPU only CPU is offered and a hint
+  explains why. The choice is stored per computer in the workspace's
+  `preferences.json` (kept on reset, not put in project ZIPs).
 
 ### Documentation
 - README and installation guide list the size of each build and explain
-  why the GPU build is so large.
+  why the GPU build is so large, and describe how to update without
+  deleting the folder.
 
 ## [5.7.3] - 2026-12-08
 
