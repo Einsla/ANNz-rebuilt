@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -38,7 +38,13 @@ from ..committee import (
     write_modern_predictions_csv,
 )
 from ..data_analysis import analyze_catalogue_csv
-from ..data_preparation import fit_data_preparation
+from ..data_preparation import (
+    _read_chunks,
+    filter_values_mask,
+    fit_data_preparation,
+    normalise_row_filters,
+    row_filter_mask,
+)
 from ..model_bundle import create_model_bundle, open_model_bundle
 from ..neural_network import (
     DEVICE_CHOICES,
@@ -105,15 +111,32 @@ class SelectionBody(BaseModel):
 
 
 class PrepareBody(BaseModel):
-    train_percent: int = Field(70, ge=50, le=90)
-    validation_percent: int = Field(15, ge=0, le=40)
+    # Since 5.9.0 any proportions work (for example 33/33/34), as long as
+    # training and validation add to at most 100%.
+    train_percent: int = Field(70, ge=1, le=99)
+    validation_percent: int = Field(15, ge=0, le=98)
     random_seed: int = Field(42, ge=0)
     rows_per_batch: int = Field(50_000, ge=1_000, le=1_000_000)
     batch_size: int = Field(512, ge=1, le=65_536)
+    # None or "" = random split; a column name = stratified (sorted dealing).
+    stratify_column: Optional[str] = None
 
 
 class AnalyseBody(BaseModel):
     rows_per_batch: int = Field(50_000, ge=1_000, le=1_000_000)
+    # Count values such as -9999 as bad ("no measurement" codes).
+    flag_sentinels: bool = False
+    sentinels: List[float] = [-9999.0, -999.0, 99.0]
+
+
+class RowFilterBody(BaseModel):
+    column: str
+    min: Optional[float] = None
+    max: Optional[float] = None
+
+
+class FiltersBody(BaseModel):
+    filters: List[RowFilterBody] = []
 
 
 class NetworkBody(BaseModel):
@@ -248,6 +271,61 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             fail("Upload a galaxy catalogue first.")
         return path
 
+    # Numeric values of single columns, kept in memory for the live filter
+    # counts: (catalogue fingerprint, column) -> float array.
+    column_cache: dict = {}
+
+    def column_values(path: Path, name: str) -> np.ndarray:
+        key = (ws.state["catalogue_sha256"], name)
+        if key not in column_cache:
+            if name not in ws.state["columns"]:
+                fail(f"Unknown column: {name}")
+            parts = []
+            for chunk in pd.read_csv(
+                path, sep=ws.separator, chunksize=200_000, dtype=str,
+                keep_default_na=True,
+                usecols=lambda c: str(c).lstrip("#").strip() == name,
+            ):
+                parts.append(
+                    pd.to_numeric(chunk.iloc[:, 0], errors="coerce").to_numpy(
+                        dtype="float64", na_value=np.nan
+                    )
+                )
+            if len(column_cache) >= 24:
+                column_cache.clear()
+            column_cache[key] = (
+                np.concatenate(parts) if parts else np.empty(0, dtype="float64")
+            )
+        return column_cache[key]
+
+    def tidy_filters(filters) -> list:
+        try:
+            tidy = normalise_row_filters(
+                [{"column": f.column, "min": f.min, "max": f.max} for f in filters]
+            )
+        except ValueError as exc:
+            fail(str(exc))
+        unknown = {f["column"] for f in tidy}.difference(ws.state["columns"])
+        if unknown:
+            fail("Unknown filter columns: " + ", ".join(sorted(unknown)))
+        return [dict(f) for f in tidy]
+
+    def filter_counts(path: Path, filters: list) -> dict:
+        """Rows outside each filter's range, and rows every filter keeps."""
+        total = None
+        keep = None
+        removed = []
+        for row_filter in filters:
+            values = column_values(path, row_filter["column"])
+            inside = filter_values_mask(values, row_filter)
+            removed.append(int((~inside).sum()))
+            keep = inside if keep is None else keep & inside
+            total = len(values)
+        if total is None:
+            total = len(column_values(path, ws.state["columns"][0]))
+        kept = total if keep is None else int(keep.sum())
+        return {"total_rows": total, "kept_rows": kept, "removed": removed}
+
     def require_preparation():
         preparation = ws.preparation
         if preparation is None:
@@ -335,7 +413,13 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     else {
                         "usable_rows": preparation.usable_rows,
                         "dropped_rows": preparation.dropped_rows,
+                        "total_rows": preparation.total_rows,
+                        "kept_rows": preparation.kept_rows,
+                        "row_filters": list(preparation.row_filters),
                         "rows_by_split": preparation.rows_by_split,
+                        "split_method": preparation.split_method,
+                        "stratify_column": preparation.stratify_column,
+                        "split_check": list(preparation.split_check),
                         "scaling": table_json(
                             pd.DataFrame(
                                 [
@@ -428,6 +512,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 # A new training catalogue invalidates splits and trained models.
                 ws.state["inputs"] = [c for c in ws.state["inputs"] if c in columns]
                 ws.state["targets"] = [c for c in ws.state["targets"] if c in columns]
+                ws.state["row_filters"] = [
+                    f for f in ws.state["row_filters"] if f["column"] in columns
+                ]
                 ws.state["preparation"] = None
                 ws.clear_model()
                 for name_ in ("quality", "correlations"):
@@ -464,6 +551,13 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         require_idle()
         path = require_catalogue()
         selected = list(dict.fromkeys(ws.state["inputs"] + ws.state["targets"]))
+        with ws.lock:
+            ws.state["sentinels"] = {
+                "enabled": body.flag_sentinels,
+                "values": list(body.sentinels),
+            }
+            ws.save()
+        sentinels = body.sentinels if body.flag_sentinels else []
 
         def work(runner):
             runner.report("Scanning the catalogue in batches...", 0.1)
@@ -472,7 +566,13 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 separator=ws.separator,
                 rows_per_batch=body.rows_per_batch,
                 sample_columns=selected,
+                sentinels=sentinels,
             )
+            if sentinels:
+                # Sentinel values must not enter the correlations either.
+                sample = sample.apply(pd.to_numeric, errors="coerce").mask(
+                    lambda frame: frame.isin(sentinels)
+                )
             columns = [name for name in selected if name in sample.columns]
             numbers = (
                 sample.loc[:, columns]
@@ -490,6 +590,66 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
         return jobs.start("analyse", work)
 
+    # -- step 2: row filters ------------------------------------------------------
+
+    @app.post("/api/filters/preview")
+    def preview_filters(body: FiltersBody):
+        """Live counts for the filters as typed (nothing is saved)."""
+        path = require_catalogue()
+        filters = tidy_filters(body.filters)
+        counts = filter_counts(path, filters)
+        # Removed counts line up with the typed rows (empty rows remove 0).
+        typed = []
+        tidy_iter = iter(counts["removed"])
+        for item in body.filters:
+            empty = item.min is None and item.max is None
+            typed.append(0 if empty or not item.column else next(tidy_iter))
+        counts["removed"] = typed
+        counts["applied"] = filters == ws.state["row_filters"]
+        return counts
+
+    @app.post("/api/filters")
+    def save_filters(body: FiltersBody):
+        """Apply the filters: later steps only see the rows they keep."""
+        require_idle()
+        require_training_allowed()
+        path = require_catalogue()
+        filters = tidy_filters(body.filters)
+        counts = filter_counts(path, filters)
+        if filters and counts["kept_rows"] == 0:
+            fail("These filters remove every row. Widen or remove a filter.")
+        with ws.lock:
+            if filters != ws.state["row_filters"]:
+                ws.state["row_filters"] = filters
+                # The splits were made from other rows.
+                ws.state["preparation"] = None
+                ws.clear_model()
+            ws.save()
+        return {"ok": True, **counts}
+
+    @app.get("/api/download/catalogue")
+    def download_filtered_catalogue():
+        """The catalogue with only the rows the applied filters keep."""
+        path = require_catalogue()
+        filters = [dict(f) for f in ws.state["row_filters"]]
+        separator = ws.separator
+
+        def rows():
+            first = True
+            for chunk in _read_chunks(path, separator=separator, rows_per_batch=50_000):
+                kept = chunk[row_filter_mask(chunk, filters)]
+                yield kept.to_csv(index=False, header=first, sep=separator)
+                first = False
+
+        stem = Path(ws.state["catalogue_name"] or "catalogue.csv").stem
+        suffix = ".tsv" if separator == "\t" else ".csv"
+        name = f"{stem}_filtered{suffix}" if filters else f"{stem}{suffix}"
+        return StreamingResponse(
+            rows(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
+
     # -- step 3: splits and scaling ------------------------------------------------
 
     @app.post("/api/prepare")
@@ -502,6 +662,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             fail("Choose at least one input and one target first.")
         if body.train_percent + body.validation_percent > 100:
             fail("Training and validation shares cannot add to more than 100%.")
+        stratify = (body.stratify_column or "").strip() or None
+        if stratify is not None and stratify not in ws.state["columns"]:
+            fail(f"Unknown stratify column: {stratify}")
+        row_filters = [dict(f) for f in ws.state["row_filters"]]
 
         def work(runner):
             runner.report("Scanning rows and fitting training-only scaling...", 0.1)
@@ -515,6 +679,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 train_fraction=body.train_percent / 100,
                 validation_fraction=body.validation_percent / 100,
                 random_seed=body.random_seed,
+                row_filters=row_filters,
+                stratify_column=stratify,
             )
             with ws.lock:
                 ws.state["preparation"] = preparation.to_config_dict()
@@ -712,9 +878,12 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         """What saved candidate results depend on, besides the search settings
         that run_candidate_search adds itself: the exact catalogue and the
         split and scaling made from it."""
+        config = preparation.to_config_dict()
+        # The split check is a report, not a setting.
+        config.pop("split_check", None)
         return {
             "catalogue_sha256": ws.state["catalogue_sha256"],
-            "preparation": preparation.to_config_dict(),
+            "preparation": config,
         }
 
     @app.post("/api/optimise")
@@ -1119,6 +1288,14 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             # The scheduler choices in the form (lr_scheduler above is the
             # setting actually used for the saved model, or None).
             "lr_scheduler_settings": dict(ws.state["lr_scheduler"]),
+            **data_settings(),
+        }
+
+    def data_settings() -> dict:
+        """Data-step choices kept in project ZIPs (5.9.0)."""
+        return {
+            "row_filters": [dict(f) for f in ws.state["row_filters"]],
+            "sentinels": dict(ws.state["sentinels"]),
         }
 
     @app.get("/api/download/model")
@@ -1194,7 +1371,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             checkpoint_bytes=ws.checkpoint,
             training_history=ws.read_table("history"),
             training_config=clean_json(
-                saved_training_config() if preparation else ws.state["training_config"]
+                saved_training_config()
+                if preparation
+                else {**ws.state["training_config"], **data_settings()}
             ),
             optimisation_results=ws.read_table("optimisation"),
             candidate_results=None if settings_only else matching_candidate_files(),
@@ -1243,6 +1422,16 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             "sigma_input_method": training_config.get("sigma_input_method", "jacobian"),
             "mc_draws": int(training_config.get("mc_draws", 100)),
         }
+        try:
+            ws.state["row_filters"] = [
+                dict(f)
+                for f in normalise_row_filters(training_config.get("row_filters") or [])
+            ]
+        except (ValueError, TypeError, AttributeError):
+            ws.state["row_filters"] = []
+        sentinels = training_config.get("sentinels")
+        if isinstance(sentinels, dict):
+            ws.state["sentinels"].update(sentinels)
 
     @app.post("/api/open/project")
     def open_project(file: UploadFile = UPLOADED_FILE):

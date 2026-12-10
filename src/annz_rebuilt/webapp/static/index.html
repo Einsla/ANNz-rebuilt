@@ -71,21 +71,29 @@
       <p class="hint">CSV or TSV with a header row. The file is copied to the workspace folder in pieces, so there is no size limit.</p>
       <div id="preview" class="table-wrap short"></div>
       <div class="columns two" id="variable-choice">
-        <div><h3>Inputs <span class="muted">(e.g. magnitudes)</span></h3><div id="inputs" class="checklist"></div></div>
-        <div><h3>Targets <span class="muted">(e.g. log velocity dispersion)</span></h3><div id="targets" class="checklist"></div></div>
+        <div><h3>Inputs <span class="muted">(e.g. magnitudes)</span></h3><div id="inputs" class="picker"></div></div>
+        <div><h3>Targets <span class="muted">(e.g. log velocity dispersion)</span></h3><div id="targets" class="picker"></div></div>
       </div>
+      <p class="hint" id="picker-help">Tick a box to choose one column. To choose many: click a name to highlight it, <kbd>Shift</kbd>+click another to highlight everything between, <kbd>Ctrl</kbd>+click to add or remove one,
+        then press <kbd>Space</kbd> or <strong>Tick highlighted</strong> (if they are all ticked already, this unticks them). The search box narrows the list; <strong>Select all</strong> and <strong>Clear</strong> act on the columns it shows.</p>
       <button id="save-selection">Use these variables</button>
       <h3>Measurement-error columns <span class="badge">Optional</span>
         <span class="term" tabindex="0" data-tip="The 1-sigma uncertainty of each input, in the same units. Errors are never network inputs. They give sigma_input (the part of the prediction's uncertainty that comes from the input errors) and can be used as training noise.">?</span></h3>
       <p class="hint">For each input, pick the column holding its 1-sigma error, or leave it as "Not provided". Saved as soon as you change it.</p>
+      <div class="row"><input type="search" id="error-search" class="search" placeholder="Search error columns (e.g. err)"></div>
       <div id="error-columns" class="grid-form"></div>
     </section>
 
     <!-- Check data ------------------------------------------------------->
     <section id="step-check" data-title="Check the data" data-optional="true"
              data-todo="Click Check data to look for bad values and correlations, or skip this step.">
-      <p class="hint">Scans the whole file for missing, non-numeric and infinite values, and shows correlations from a sample of up to 20,000 rows. Rows with bad values are skipped automatically later, so this step only reports.</p>
-      <button id="analyse">Check data</button>
+      <p class="hint">Scans the whole file for missing, non-numeric and infinite values, and shows correlations from a sample of up to 20,000 rows. Rows with bad values in an input or target are skipped automatically later. To remove more rows, add a row filter below.</p>
+      <div class="row">
+        <button id="analyse">Check data</button>
+        <label><input type="checkbox" id="flag-sentinels"> Also count "no measurement" codes as bad</label>
+        <label>Codes <span class="term" tabindex="0" data-tip="Numbers some catalogues write instead of a missing value, for example -9999 or 99 for an unmeasured magnitude. With the box ticked they count as bad in the report and are left out of the statistics and correlations. The report does not remove rows: add a row filter for that.">?</span>
+          <input type="text" id="sentinel-values" value="-9999, -999, 99" size="16"></label>
+      </div>
       <details class="advanced"><summary>Advanced settings</summary>
         <div class="row">
           <label>Rows read at a time <input type="number" id="analyse-rows" value="50000" min="1000" step="1000"></label>
@@ -93,9 +101,25 @@
         <p class="hint">Only affects memory use, not the result.</p>
       </details>
       <div id="check-results">
-        <h3>Data quality</h3><div id="quality" class="table-wrap"></div>
+        <h3>Data quality <span class="muted">(whole catalogue)</span></h3>
+        <p class="hint">n<sub>missing</sub>: blank or NaN. n<sub>bad</sub>: every unusable value (missing, non-numeric, infinite<span class="sentinel-note">, "no measurement" codes</span>). n<sub>good</sub> = rows &minus; n<sub>bad</sub>.</p>
+        <div id="quality" class="table-wrap"></div>
+        <p id="sentinel-warning" class="bad-text" hidden></p>
+        <label id="quality-details-toggle"><input type="checkbox" id="quality-details"> Show details (each cause of bad values, and the range, mean and spread of the good values)</label>
         <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>
       </div>
+
+      <h3>Row filters <span class="badge">Optional</span>
+        <span class="term" tabindex="0" data-tip="Keep only rows whose value of a column lies inside a range, for example 0.01 &le; z &le; 0.3. The catalogue file is never changed: the app keeps a list of hidden rows, so widening or removing a filter brings the rows back.">?</span></h3>
+      <p class="hint">Pick any column and a minimum and/or maximum (both included; leave one empty for no limit). A row whose value in that column is missing or bad is removed too.
+        The counts update as you type. <strong>Apply filters</strong> makes the later steps use only the kept rows (any data split or trained model made before is cleared).</p>
+      <div id="filters"></div>
+      <div class="row">
+        <button type="button" class="secondary" id="add-filter">+ Add filter</button>
+        <button type="button" id="apply-filters">Apply filters</button>
+        <a class="button secondary" id="export-catalogue" href="/api/download/catalogue">Export catalogue</a>
+      </div>
+      <p id="filter-summary"></p>
     </section>
 
     <!-- Split ------------------------------------------------------------>
@@ -108,12 +132,19 @@
         Each column is then scaled with the training rows' mean and spread.
         <span class="term" tabindex="0" data-tip="Scaled units: z = (value - training mean) / training spread. So 1 scaled unit of the target is one training standard deviation of it.">?</span></p>
       <div class="row">
-        <label>Training % <input type="number" id="train-percent" value="70" min="50" max="90" step="5"></label>
-        <label>Validation % <input type="number" id="validation-percent" value="15" min="0" max="40" step="5"></label>
+        <label>Training % <input type="number" id="train-percent" value="70" min="1" max="99" step="1"></label>
+        <label>Validation % <input type="number" id="validation-percent" value="15" min="0" max="98" step="1"></label>
+        <label>Test % <span class="term" tabindex="0" data-tip="Worked out for you: 100 - training - validation.">?</span>
+          <output id="test-percent" class="readout">15</output></label>
         <label>Random seed <input type="number" id="seed" value="42" min="0"></label>
         <button id="prepare">Prepare data splits</button>
       </div>
-      <p class="hint">The rest is the test set. Keep some validation rows: early stopping and the scheduler need them.</p>
+      <p class="hint" id="split-percent-hint">Keep some validation rows: early stopping and the scheduler need them.</p>
+      <div class="row">
+        <label>Stratify by <span class="term" tabindex="0" data-tip="Sorted dealing: the rows are sorted by this column and cut into small blocks sized by the percentages (70/15/15 gives blocks of 20 rows: 14 training, 3 validation, 3 test; 33/33/34 gives blocks of 3). Inside each block the rows are dealt out in a random order fixed by the seed. Every split then covers the whole range of this column, which matters for a skewed target or a small catalogue.">?</span>
+          <select id="stratify-column"><option value="">None: random split</option></select></label>
+      </div>
+      <p class="hint" id="stratify-hint"></p>
       <details class="advanced"><summary>Advanced settings</summary>
         <div class="row">
           <label>Rows read at a time <input type="number" id="prepare-rows" value="50000" min="1000" step="1000"></label>
@@ -121,6 +152,12 @@
         </div>
       </details>
       <div id="preparation-summary"></div>
+      <div id="split-check-box" hidden>
+        <h3>Split check and scaling</h3>
+        <p class="hint">&#9733; = the values used for scaling: each column becomes z = (value &minus; training mean) / training spread. Max gap = (largest &minus; smallest of the three means) / training spread:
+          &#10003; below 0.05&sigma;, <em>look</em> from 0.05 to 0.1&sigma;, &#9888; above 0.1&sigma;.</p>
+        <div id="split-check" class="table-wrap"></div>
+      </div>
     </section>
 
     <!-- Network ---------------------------------------------------------->

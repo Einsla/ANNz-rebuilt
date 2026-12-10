@@ -9,13 +9,29 @@ the [ML guide](../learn/ml-guide.md#scaling)).
 
 | Setting | Default | Allowed | Change it when |
 |---|---|---|---|
-| Training % | 70 | 50 to 90 | you have very few rows (raise it a little) |
-| Validation % | 15 | 0 to 40 | rarely; 0 turns off early stopping and the scheduler |
+| Training % | 70 | 1 to 99 | you have very few rows (raise it a little) |
+| Validation % | 15 | 0 to 98 | rarely; 0 turns off early stopping and the scheduler |
+| Test % | 15 | worked out: 100 - training - validation | (read only; red when training + validation is over 100%) |
 | Random seed | 42 | 0 or more | you want to check results do not depend on one particular split |
+| Stratify by | none (random split) | any one column | the target is skewed or the catalogue small, so a random split could leave a range of it out of one split |
 | Rows read at a time *(Advanced)* | 50,000 | 1,000 to 1,000,000 | the computer runs short of memory (lower it) |
 | Mini-batch size *(Advanced)* | 512 | 1 to 65,536 | the GPU runs out of memory (lower it) |
 
 The test set is whatever is left (default 15%).
+
+With **Stratify by**, the rows are sorted by that column and dealt out in
+blocks sized by the percentages: 70/15/15 gives blocks of 20 rows (14
+training, 3 validation, 3 test), 80/10/10 blocks of 10, 33/33/34 blocks of 3.
+The order inside each block is random but fixed by the seed.
+
+## Check the data
+
+| Setting | Default | Change it when |
+|---|---|---|
+| Also count "no measurement" codes as bad | off | the catalogue writes numbers such as -9999 or 99 for a missing value |
+| Codes | -9999, -999, 99 | your catalogue uses other codes |
+| Row filters | none | you want to keep only a range of a column (for example 0.01 ≤ z ≤ 0.3); each filter has a column, a minimum and a maximum (either may be empty) |
+| Rows read at a time *(Advanced)* | 50,000 | the computer runs short of memory (lower it) |
 
 ## Describe the network
 

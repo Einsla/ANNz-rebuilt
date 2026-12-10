@@ -243,6 +243,194 @@ function checkedValues(name) {
   return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((i) => i.value);
 }
 
+// Text placed inside HTML (column names come from the user's file).
+function esc(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// ---------------------------------------------------------------------------
+// Column picker (Data step): a searchable list of columns with a tick box
+// each, and Explorer-style highlighting for ticking many at once.
+//   click = highlight one; Shift+click = highlight a range; Ctrl+click = add
+//   or remove one; Space or "Tick highlighted" = tick them (untick when all
+//   are ticked); arrow keys move (Shift extends); Ctrl+A highlights all shown.
+// The ticks live here until "Use these variables" sends them to the server.
+// ---------------------------------------------------------------------------
+
+class ColumnPicker {
+  constructor(elementId) {
+    this.el = $(elementId);
+    this.columns = [];
+    this.ticked = new Set();
+    this.highlighted = new Set();
+    this.anchor = null;
+    this.cursor = null;
+    this.query = "";
+    this.savedKey = null;
+    this.el.innerHTML =
+      '<div class="picker-tools">' +
+      '<input type="search" class="search" placeholder="Search columns">' +
+      '<button type="button" class="secondary small" data-act="all">Select all</button>' +
+      '<button type="button" class="secondary small" data-act="clear">Clear</button>' +
+      '<button type="button" class="secondary small" data-act="tick" title="Tick the highlighted columns (Space)">Tick highlighted</button>' +
+      "</div>" +
+      '<div class="picker-list" tabindex="0" role="listbox" aria-multiselectable="true"></div>' +
+      '<div class="picker-count muted"></div>';
+    this.search = this.el.querySelector(".search");
+    this.list = this.el.querySelector(".picker-list");
+    this.count = this.el.querySelector(".picker-count");
+    this.search.oninput = () => {
+      this.query = this.search.value.trim().toLowerCase();
+      this.draw();
+    };
+    this.search.onkeydown = (event) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        this.list.focus();
+        this.move(1, false);
+      }
+    };
+    this.el.querySelector(".picker-tools").onclick = (event) => {
+      const action = event.target.dataset && event.target.dataset.act;
+      if (action === "all") this.visible().forEach((c) => this.ticked.add(c));
+      if (action === "clear") this.visible().forEach((c) => this.ticked.delete(c));
+      if (action === "tick") this.tickHighlighted();
+      if (action) this.draw();
+    };
+    this.list.addEventListener("mousedown", (event) => {
+      // Shift+click would otherwise select the text of the names.
+      if (event.shiftKey) event.preventDefault();
+    });
+    this.list.addEventListener("click", (event) => this.onClick(event));
+    this.list.addEventListener("keydown", (event) => this.onKey(event));
+  }
+
+  // Take the saved choice from the server, unless it is the one already shown
+  // (so ticks not yet sent survive a refresh).
+  sync(columns, chosen) {
+    const key = JSON.stringify([columns, chosen]);
+    if (key === this.savedKey) return;
+    this.savedKey = key;
+    this.columns = columns.slice();
+    this.ticked = new Set(chosen);
+    this.highlighted = new Set([...this.highlighted].filter((c) => columns.includes(c)));
+    this.draw();
+  }
+
+  visible() {
+    return this.columns.filter((c) => !this.query || c.toLowerCase().includes(this.query));
+  }
+
+  values() {
+    return this.columns.filter((c) => this.ticked.has(c));
+  }
+
+  draw() {
+    const shown = this.visible();
+    this.list.innerHTML = shown.length
+      ? shown
+          .map((c) => {
+            const lit = this.highlighted.has(c);
+            return (
+              `<div class="picker-item${lit ? " highlighted" : ""}${c === this.cursor ? " cursor" : ""}" role="option" ` +
+              `aria-selected="${lit}" data-name="${esc(c)}"><input type="checkbox" tabindex="-1"${
+                this.ticked.has(c) ? " checked" : ""
+              }><span>${esc(c)}</span></div>`
+            );
+          })
+          .join("")
+      : '<p class="muted">No column matches the search.</p>';
+    const lit = this.highlighted.size;
+    this.count.textContent =
+      `${this.ticked.size} of ${this.columns.length} ticked` +
+      (lit ? `, ${lit} highlighted` : "") +
+      (this.query ? ` (showing ${shown.length})` : "");
+  }
+
+  onClick(event) {
+    const item = event.target.closest(".picker-item");
+    if (!item) return;
+    const name = item.dataset.name;
+    if (event.target.matches('input[type="checkbox"]')) {
+      if (event.target.checked) this.ticked.add(name);
+      else this.ticked.delete(name);
+      this.anchor = this.cursor = name;
+      this.draw();
+      return;
+    }
+    const additive = event.ctrlKey || event.metaKey;
+    if (event.shiftKey && this.anchor) {
+      this.highlightRange(this.anchor, name, additive);
+    } else if (additive) {
+      if (this.highlighted.has(name)) this.highlighted.delete(name);
+      else this.highlighted.add(name);
+      this.anchor = name;
+    } else {
+      this.highlighted = new Set([name]);
+      this.anchor = name;
+    }
+    this.cursor = name;
+    this.list.focus();
+    this.draw();
+  }
+
+  highlightRange(from, to, keep) {
+    const shown = this.visible();
+    let i = shown.indexOf(from);
+    const j = shown.indexOf(to);
+    if (i < 0) i = j;
+    if (!keep) this.highlighted = new Set();
+    shown.slice(Math.min(i, j), Math.max(i, j) + 1).forEach((c) => this.highlighted.add(c));
+  }
+
+  move(step, extend) {
+    const shown = this.visible();
+    if (!shown.length) return;
+    const at = shown.indexOf(this.cursor);
+    const next = shown[Math.min(shown.length - 1, Math.max(0, at < 0 ? 0 : at + step))];
+    if (extend && this.anchor) this.highlightRange(this.anchor, next, false);
+    else {
+      this.highlighted = new Set([next]);
+      this.anchor = next;
+    }
+    this.cursor = next;
+    this.draw();
+    const item = this.list.querySelector(".picker-item.cursor");
+    if (item) item.scrollIntoView({ block: "nearest" });
+  }
+
+  onKey(event) {
+    if (event.key === " " || event.key === "Spacebar") {
+      event.preventDefault();
+      this.tickHighlighted();
+      this.draw();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      this.move(event.key === "ArrowDown" ? 1 : -1, event.shiftKey);
+    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      this.highlighted = new Set(this.visible());
+      this.draw();
+    }
+  }
+
+  tickHighlighted() {
+    const names = [...this.highlighted].filter((c) => this.columns.includes(c));
+    if (!names.length) {
+      notify("Highlight some columns first: click a name, then Shift+click or Ctrl+click others.");
+      return;
+    }
+    const allTicked = names.every((c) => this.ticked.has(c));
+    names.forEach((c) => (allTicked ? this.ticked.delete(c) : this.ticked.add(c)));
+  }
+}
+
+const pickers = {};
+
 function showWhen(selector, visible) {
   document.querySelectorAll(selector).forEach((e) => {
     e.hidden = !visible;
@@ -484,13 +672,16 @@ function summary(step) {
       return `${s.catalogue_name}: ${s.inputs.join(", ")} → ${s.targets.join(", ")}` +
         (errors ? `; ${errors} error column${errors > 1 ? "s" : ""}` : "; no error columns");
     }
-    case "check":
-      return "Data quality and correlations checked";
+    case "check": {
+      const filters = (s.row_filters || []).length;
+      return "Data quality and correlations checked" +
+        (filters ? `; ${filters} row filter${filters > 1 ? "s" : ""} applied` : "");
+    }
     case "split": {
       const p = current.preparation;
       return `${p.usable_rows.toLocaleString()} rows: training ${p.rows_by_split.train}, validation ${
         p.rows_by_split.validation
-      }, test ${p.rows_by_split.test}`;
+      }, test ${p.rows_by_split.test}` + (p.split_method === "stratified" ? ` (stratified by ${p.stratify_column})` : "");
     }
     case "network": {
       const config = tc.optimisation || {};
@@ -768,26 +959,27 @@ function render() {
   drawTable("preview", current.preview);
   $("variable-choice").hidden = !s.columns.length;
   $("save-selection").hidden = !s.columns.length;
-  if (!$("variable-choice").contains(document.activeElement)) {
-    checklist("inputs", s.columns, s.inputs, "input");
-    checklist("targets", s.columns, s.targets, "target");
+  if (!pickers.inputs) {
+    pickers.inputs = new ColumnPicker("inputs");
+    pickers.targets = new ColumnPicker("targets");
   }
+  pickers.inputs.sync(s.columns, s.inputs);
+  pickers.targets.sync(s.columns, s.targets);
+  $("picker-help").hidden = !s.columns.length;
   drawErrorColumns(s);
 
   // Check data
   $("check-results").hidden = !current.tables.quality;
-  drawTable("quality", current.tables.quality);
+  drawQuality();
   drawTable("correlations", current.tables.correlations);
+  syncFilters();
 
   // Split
   const prep = current.preparation;
-  $("preparation-summary").innerHTML = prep
-    ? `<p>${prep.usable_rows.toLocaleString()} usable rows, ${prep.dropped_rows.toLocaleString()} skipped.
-       Training ${prep.rows_by_split.train}, validation ${prep.rows_by_split.validation},
-       test ${prep.rows_by_split.test}.</p>
-       <details><summary>Scaling learned from the training rows</summary><div id="scaling" class="table-wrap"></div></details>`
-    : '<p class="muted">Not prepared yet.</p>';
-  if (prep) drawTable("scaling", prep.scaling);
+  $("preparation-summary").innerHTML = prep ? preparationText(prep) : '<p class="muted">Not prepared yet.</p>';
+  $("split-check-box").hidden = !prep;
+  if (prep) drawSplitCheck(prep);
+  drawStratifyChoices(s);
 
   // Network
   if (!filledForms) candidatesDirty = false;
@@ -879,18 +1071,304 @@ function render() {
     b.disabled = false;
   });
   for (const id of ["lr-factor", "lr-patience", "lr-min"]) $(id).disabled = !lr.enabled;
+  updateSplitPercent();
   updateSearchCount();
   drawWizard();
   filledForms = true;
 }
 
 function fillPreparationForm(config) {
+  const sentinels = current.state.sentinels || {};
+  $("flag-sentinels").checked = !!sentinels.enabled;
+  if (sentinels.values) $("sentinel-values").value = sentinels.values.join(", ");
   if (!config) return;
   $("train-percent").value = Math.round(config.train_fraction * 100);
   $("validation-percent").value = Math.round(config.validation_fraction * 100);
   $("seed").value = config.random_seed;
   $("prepare-rows").value = config.rows_per_batch;
   $("batch-size").value = config.batch_size;
+  stratifyChoice = config.stratify_column || "";
+}
+
+// ---------------------------------------------------------------------------
+// Check data step: data report and row filters
+// ---------------------------------------------------------------------------
+
+// The quality table: n_missing | n_bad | n_good | % good, plus each cause and
+// the statistics of the good values with "Show details". Reports saved before
+// 5.9.0 have no bad/good columns; they are worked out from finite then.
+function drawQuality() {
+  const table = current.tables.quality;
+  if (!table) {
+    $("quality").innerHTML = "";
+    return;
+  }
+  const details = $("quality-details").checked;
+  const at = (row, name) => {
+    const i = table.columns.indexOf(name);
+    return i >= 0 ? row[i] : undefined;
+  };
+  const columns = ["variable", "n<sub>missing</sub>", "n<sub>bad</sub>", "n<sub>good</sub>", "% good"];
+  if (details) {
+    columns.push("non-numeric", "infinite", '"no measurement" code', "minimum", "maximum", "mean", "spread");
+  }
+  const rows = table.rows.map((row) => {
+    const total = at(row, "rows");
+    const good = at(row, "good") ?? at(row, "finite");
+    const bad = at(row, "bad") ?? total - good;
+    const percent = at(row, "percent_good") ?? (total ? (100 * good) / total : null);
+    const out = [at(row, "variable"), at(row, "missing"), bad, good, percent === null ? null : Number(percent.toFixed(2))];
+    if (details) {
+      out.push(
+        at(row, "non_numeric"),
+        at(row, "non_finite"),
+        at(row, "sentinel") ?? 0,
+        at(row, "minimum"),
+        at(row, "maximum"),
+        at(row, "mean"),
+        at(row, "std"),
+      );
+    }
+    return out.map((v, i) => (i === 0 ? esc(v) : v));
+  });
+  drawTable("quality", { columns, rows });
+  showWhen(".sentinel-note", !!(current.state.sentinels || {}).enabled);
+  // Codes are only reported: training would still use them as numbers.
+  const used = [...current.state.inputs, ...current.state.targets];
+  const coded = table.rows
+    .filter((row) => used.includes(at(row, "variable")) && (at(row, "sentinel") || 0) > 0)
+    .map((row) => `${esc(at(row, "variable"))} (${at(row, "sentinel").toLocaleString()})`);
+  $("sentinel-warning").innerHTML = coded.length
+    ? `&#9888; "No measurement" codes in inputs or targets: ${coded.join(", ")}. The report only counts them; ` +
+      "training would still use them as numbers. Add a row filter (for example a maximum below 99 or a minimum above -999) to remove those rows."
+    : "";
+  $("sentinel-warning").hidden = !coded.length;
+}
+
+// Filter rows as typed: {column, min, max} with the bounds as typed text.
+let filterRows = [];
+let filtersEdited = false;
+let filterCounts = null;
+let filterError = "";
+let filterStateKey = null;
+let previewTimer = null;
+let previewNumber = 0;
+
+function boundText(value) {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function typedFilters() {
+  const number = (text) => (String(text).trim() === "" || !Number.isFinite(Number(text)) ? null : Number(text));
+  return filterRows.filter((f) => f.column).map((f) => ({ column: f.column, min: number(f.min), max: number(f.max) }));
+}
+
+function filterKey(filters) {
+  return JSON.stringify(
+    filters.filter((f) => f.column && (f.min !== null || f.max !== null)).map((f) => [f.column, f.min, f.max]),
+  );
+}
+
+function filtersPending() {
+  return filterKey(typedFilters()) !== filterKey(current.state.row_filters || []);
+}
+
+function syncFilters() {
+  const saved = current.state.row_filters || [];
+  const key = JSON.stringify([saved, current.state.catalogue_sha256]);
+  if (filtersEdited || key === filterStateKey) {
+    showFilterCounts();
+    return;
+  }
+  filterStateKey = key;
+  filterRows = saved.map((f) => ({ column: f.column, min: boundText(f.min), max: boundText(f.max) }));
+  drawFilters();
+  if (current.has_catalogue) previewFilters();
+}
+
+function drawFilters() {
+  const columns = current.state.columns;
+  $("filters").innerHTML = filterRows.length
+    ? filterRows
+        .map(
+          (f, i) =>
+            `<div class="filter-row" data-row="${i}">` +
+            `<label>Column <select data-field="column">${["", ...columns]
+              .map((c) => `<option value="${esc(c)}"${c === f.column ? " selected" : ""}>${c ? esc(c) : "Choose a column"}</option>`)
+              .join("")}</select></label>` +
+            `<label>Minimum <input type="number" step="any" data-field="min" value="${esc(f.min)}" placeholder="no limit"></label>` +
+            `<label>Maximum <input type="number" step="any" data-field="max" value="${esc(f.max)}" placeholder="no limit"></label>` +
+            `<span class="filter-removed" data-removed="${i}"></span>` +
+            `<button type="button" class="danger small" data-remove="${i}" title="Remove this filter">&times;</button></div>`,
+        )
+        .join("")
+    : '<p class="muted">No filters: every row is used.</p>';
+  showFilterCounts();
+}
+
+function showFilterCounts() {
+  const counts = filterCounts;
+  let next = 0;
+  filterRows.forEach((f, i) => {
+    const box = $("filters").querySelector(`[data-removed="${i}"]`);
+    if (!box) return;
+    if (!f.column) {
+      box.textContent = "";
+      return;
+    }
+    const removed = counts ? counts.removed[next] : null;
+    next += 1;
+    box.textContent =
+      removed === null || removed === undefined ? "" : `removes ${removed.toLocaleString()} row${removed === 1 ? "" : "s"}`;
+  });
+  const pending = current && filtersPending();
+  const applied = (current.state.row_filters || []).length;
+  let text = "";
+  if (filterError) text = `<span class="bad-text">${esc(filterError)}</span>`;
+  else if (counts) {
+    const removed = counts.total_rows - counts.kept_rows;
+    text =
+      `<strong>${counts.kept_rows.toLocaleString()} of ${counts.total_rows.toLocaleString()} rows kept</strong>` +
+      ` (${removed.toLocaleString()} removed).`;
+  }
+  if (pending) text += ' <span class="pending">Not applied yet: click Apply filters.</span>';
+  else if (applied && counts) text += " Applied: the later steps use only the kept rows.";
+  $("filter-summary").innerHTML = text;
+  $("apply-filters").classList.toggle("attention", !!pending);
+  $("export-catalogue").classList.toggle("disabled", !!pending);
+  $("export-catalogue").title = pending
+    ? "Apply the filters first, so the export matches the counts shown"
+    : applied
+      ? "Download the catalogue with only the kept rows"
+      : "No filters applied: this downloads the whole catalogue";
+}
+
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(previewFilters, 250);
+}
+
+async function previewFilters() {
+  const number = ++previewNumber;
+  try {
+    const counts = await api("POST", "/api/filters/preview", { filters: typedFilters() });
+    if (number !== previewNumber) return; // a newer request is on its way
+    filterCounts = counts;
+    filterError = "";
+  } catch (error) {
+    if (number !== previewNumber) return;
+    filterError = error.message;
+  }
+  showFilterCounts();
+}
+
+// ---------------------------------------------------------------------------
+// Split step: test share, stratified split and the split check table
+// ---------------------------------------------------------------------------
+
+let stratifyChoice = "";
+
+// The rows of one dealing block, as the server works it out
+// (data_preparation.dealing_pattern): e.g. 70/15/15 -> 14/3/3 of 20.
+function dealingBlock(shares) {
+  for (let n = 1; n <= 100; n++) {
+    const exact = shares.map((p) => p * n);
+    const counts = exact.map(Math.round);
+    if (
+      counts.reduce((a, b) => a + b, 0) === n &&
+      exact.every((e, i) => Math.abs(e - counts[i]) <= 0.05) &&
+      shares.every((p, i) => p <= 0 || counts[i] > 0)
+    ) {
+      return counts;
+    }
+  }
+  return shares.map((p) => Math.round(p * 100));
+}
+
+function updateSplitPercent() {
+  const train = Number($("train-percent").value) || 0;
+  const validation = Number($("validation-percent").value) || 0;
+  const test = 100 - train - validation;
+  const over = test < 0;
+  $("test-percent").textContent = String(test);
+  $("test-percent").classList.toggle("over", over);
+  $("split-percent-hint").innerHTML = over
+    ? `<span class="bad-text">&#9888; Training and validation add up to ${train + validation}%, more than 100%. Lower one of them.</span>`
+    : test === 0
+      ? "There are no test rows: Evaluate needs some. Keep some validation rows too: early stopping and the scheduler need them."
+      : "Keep some validation rows: early stopping and the scheduler need them.";
+  if (!busy) $("prepare").disabled = over;
+  const column = $("stratify-column").value;
+  if (column && !over) {
+    const counts = dealingBlock([train / 100, validation / 100, test / 100]);
+    const size = counts.reduce((a, b) => a + b, 0);
+    $("stratify-hint").textContent =
+      `Sorted by ${column}, then dealt in blocks of ${size} rows: ${counts[0]} training, ${counts[1]} validation, ${counts[2]} test. ` +
+      `Rows where ${column} is missing or bad are skipped.`;
+  } else {
+    $("stratify-hint").textContent = column ? "" : "Each row goes to a split at random (with the seed above).";
+  }
+}
+
+function drawStratifyChoices(s) {
+  const select = $("stratify-column");
+  if (select === document.activeElement) return;
+  const wanted = stratifyChoice;
+  select.innerHTML =
+    '<option value="">None: random split</option>' +
+    s.columns.map((c) => `<option value="${esc(c)}"${c === wanted ? " selected" : ""}>${esc(c)}</option>`).join("");
+  select.value = s.columns.includes(wanted) ? wanted : "";
+}
+
+function preparationText(prep) {
+  const filtered =
+    prep.kept_rows !== null && prep.kept_rows !== undefined
+      ? ` The row filters kept ${prep.kept_rows.toLocaleString()} of ${prep.total_rows.toLocaleString()} rows.`
+      : "";
+  const method =
+    prep.split_method === "stratified"
+      ? ` Stratified by <strong>${esc(prep.stratify_column)}</strong> (sorted dealing).`
+      : " Random split.";
+  return (
+    `<p>${prep.usable_rows.toLocaleString()} usable rows, ${prep.dropped_rows.toLocaleString()} skipped.${filtered}` +
+    ` Training ${prep.rows_by_split.train.toLocaleString()}, validation ${prep.rows_by_split.validation.toLocaleString()},` +
+    ` test ${prep.rows_by_split.test.toLocaleString()}.${method}</p>`
+  );
+}
+
+// One table: mean per split, training spread and the largest gap between the
+// split means in training standard deviations. The stratify column is pinned
+// to the top and highlighted. Splits made before 5.9.0 only have the scaling.
+function drawSplitCheck(prep) {
+  const rows = (prep.split_check || []).slice();
+  if (!rows.length) {
+    drawTable("split-check", prep.scaling);
+    return;
+  }
+  const isStrat = (r) => /stratify/.test(r.role);
+  rows.sort((a, b) => Number(isStrat(b)) - Number(isStrat(a)));
+  const mark = (gap) => {
+    if (gap === null || gap === undefined) return '<td class="muted">&ndash;</td>';
+    const text = Number(gap.toPrecision(3));
+    if (gap < 0.05) return `<td class="good-text">${text} &#10003;</td>`;
+    if (gap <= 0.1) return `<td class="warn-text">${text} look</td>`;
+    return `<td class="bad-text">${text} &#9888;</td>`;
+  };
+  const cell = (v) => `<td>${v === null || v === undefined ? "&ndash;" : formatCell(v)}</td>`;
+  const body = rows
+    .map(
+      (r) =>
+        `<tr class="${isStrat(r) ? "highlight" : ""}"><td>${esc(r.variable)}</td><td class="left">${esc(r.role)}</td>` +
+        cell(r.mean_train) + cell(r.mean_validation) + cell(r.mean_test) + cell(r.training_scale) +
+        mark(r.max_gap_sigma) + "</tr>",
+    )
+    .join("");
+  $("split-check").innerHTML =
+    '<table class="split-check"><thead>' +
+    '<tr><th rowspan="2">variable</th><th rowspan="2" class="left">role</th><th colspan="3" class="group">Mean</th>' +
+    '<th class="group">Spread</th><th class="group">Split check</th></tr>' +
+    "<tr><th>Training &#9733;</th><th>Validation</th><th>Test</th><th>Training &#9733;</th><th>max gap (&sigma;)</th></tr>" +
+    `</thead><tbody>${body}</tbody></table>`;
 }
 
 // The Train form starts from the last training run, or the server's defaults.
@@ -1069,7 +1547,11 @@ function plannedCount(plan) {
 
 function drawErrorColumns(s) {
   if ($("error-columns").contains(document.activeElement)) return;
-  const options = s.columns.filter((c) => !s.inputs.includes(c) && !s.targets.includes(c));
+  const query = $("error-search").value.trim().toLowerCase();
+  $("error-search").hidden = !s.inputs.length;
+  const options = s.columns.filter(
+    (c) => !s.inputs.includes(c) && !s.targets.includes(c) && (!query || c.toLowerCase().includes(query) || Object.values(s.error_columns).includes(c)),
+  );
   $("error-columns").innerHTML = s.inputs.length
     ? s.inputs
         .map((input) => {
@@ -1178,10 +1660,90 @@ $("open-project").onchange = () => {
 $("upload-catalogue").onclick = () => act(() => api("POST", "/api/catalogue", uploadForm("catalogue-file")));
 
 $("save-selection").onclick = () =>
-  act(() => api("POST", "/api/selection", { inputs: checkedValues("input"), targets: checkedValues("target") }));
+  act(() => api("POST", "/api/selection", { inputs: pickers.inputs.values(), targets: pickers.targets.values() }));
+
+$("error-search").oninput = () => drawErrorColumns(current.state);
 
 $("analyse").onclick = () =>
-  act(() => api("POST", "/api/analyse", { rows_per_batch: Number($("analyse-rows").value) }));
+  act(() => {
+    const sentinels = $("sentinel-values")
+      .value.split(/[\s,;]+/)
+      .filter((t) => t !== "")
+      .map(Number);
+    if (sentinels.some((v) => !Number.isFinite(v))) {
+      throw new Error('The "no measurement" codes must be numbers separated by commas, e.g. -9999, 99.');
+    }
+    return api("POST", "/api/analyse", {
+      rows_per_batch: Number($("analyse-rows").value),
+      flag_sentinels: $("flag-sentinels").checked,
+      sentinels,
+    });
+  });
+
+$("quality-details").onchange = drawQuality;
+
+$("add-filter").onclick = () => {
+  filterRows.push({ column: "", min: "", max: "" });
+  filtersEdited = true;
+  drawFilters();
+  const selects = $("filters").querySelectorAll("select");
+  if (selects.length) selects[selects.length - 1].focus();
+};
+
+$("filters").oninput = $("filters").onchange = (event) => {
+  const row = event.target.closest(".filter-row");
+  const field = event.target.dataset.field;
+  if (!row || !field) return;
+  filterRows[Number(row.dataset.row)][field] = event.target.value;
+  filtersEdited = true;
+  showFilterCounts();
+  schedulePreview();
+};
+
+$("filters").onclick = (event) => {
+  const index = event.target.dataset.remove;
+  if (index === undefined) return;
+  filterRows.splice(Number(index), 1);
+  filtersEdited = true;
+  drawFilters();
+  schedulePreview();
+};
+
+$("apply-filters").onclick = () => {
+  const changes = filtersPending();
+  if (changes && (current.preparation || current.has_model)) {
+    const ok = confirm(
+      "Applying these filters changes which rows are used, so the data split" +
+        (current.has_model ? " and the trained model are" : " is") +
+        " cleared and must be made again. Continue?",
+    );
+    if (!ok) return;
+  }
+  act(async () => {
+    const result = await api("POST", "/api/filters", { filters: typedFilters() });
+    filtersEdited = false;
+    filterStateKey = null;
+    const removed = result.total_rows - result.kept_rows;
+    return {
+      message: result.removed.length
+        ? `Filters applied: ${result.kept_rows.toLocaleString()} of ${result.total_rows.toLocaleString()} rows kept (${removed.toLocaleString()} removed).`
+        : "No filters: every row is used.",
+    };
+  });
+};
+
+$("export-catalogue").onclick = (event) => {
+  if (filtersPending()) {
+    event.preventDefault();
+    notify("Apply the filters first, so the exported catalogue matches the counts shown.", true);
+  }
+};
+
+for (const id of ["train-percent", "validation-percent"]) $(id).addEventListener("input", updateSplitPercent);
+$("stratify-column").onchange = () => {
+  stratifyChoice = $("stratify-column").value;
+  updateSplitPercent();
+};
 
 $("prepare").onclick = () =>
   act(() =>
@@ -1191,6 +1753,7 @@ $("prepare").onclick = () =>
       random_seed: Number($("seed").value),
       rows_per_batch: Number($("prepare-rows").value),
       batch_size: Number($("batch-size").value),
+      stratify_column: $("stratify-column").value || null,
     }),
   );
 

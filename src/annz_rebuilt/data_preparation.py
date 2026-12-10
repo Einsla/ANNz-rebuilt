@@ -1,11 +1,24 @@
-"""Training-only scaling and deterministic train/validation/test splitting."""
+"""Training-only scaling and deterministic train/validation/test splitting.
+
+Two extras (5.9.0):
+
+* Row filters: keep only rows whose value of a column lies in a range. The
+  catalogue file is never changed; the filters are re-applied whenever the
+  rows are read, so widening or removing a range brings rows back.
+* Stratified split ("sorted dealing"): the usable rows are sorted by one
+  chosen column, cut into small blocks sized by the split proportions (70/15/15
+  gives blocks of 20 holding 14/3/3 rows), and each block's rows are dealt to
+  training, validation and test in a seeded random order. Every split then
+  covers the whole range of that column.
+"""
 
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+import threading
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import BinaryIO, Iterator, Mapping, Sequence
+from typing import Any, BinaryIO, Iterator, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -33,10 +46,35 @@ class DataPreparation:
     input_scale: tuple[float, ...]
     target_mean: tuple[float, ...]
     target_scale: tuple[float, ...]
+    # 5.9.0 (optional, so preparations saved by older versions still load).
+    # Each filter: {"column": name, "min": number or None, "max": ...}.
+    row_filters: tuple[dict, ...] = ()
+    # "random" (independent draw per row) or "stratified" (sorted dealing).
+    split_method: str = "random"
+    stratify_column: str | None = None
+    # Rows left after the row filters (None = no filters were used).
+    kept_rows: int | None = None
+    # Per variable: mean in each split and the training spread, for the
+    # split check table (see split_check_rows).
+    split_check: tuple[dict, ...] = field(default=())
 
     def to_config_dict(self) -> dict[str, object]:
-        """Convert the settings and fitted scaling values to JSON-compatible data."""
-        return asdict(self)
+        """Convert the settings and fitted scaling values to JSON-compatible data.
+
+        The 5.9.0 settings are left out while they have their default value,
+        so a plain random split without filters is saved exactly as before.
+        """
+        config = asdict(self)
+        if not config["row_filters"]:
+            del config["row_filters"]
+            del config["kept_rows"]
+        else:
+            config["row_filters"] = [dict(f) for f in config["row_filters"]]
+        if config["split_method"] == "random":
+            del config["split_method"]
+            del config["stratify_column"]
+        config["split_check"] = [dict(row) for row in config["split_check"]]
+        return config
 
     @classmethod
     def from_config_dict(cls, config: dict[str, object]) -> "DataPreparation":
@@ -60,7 +98,130 @@ class DataPreparation:
             values[key] = int(values[key])
         for key in ("train_fraction", "validation_fraction", "test_fraction"):
             values[key] = float(values[key])
-        return cls(**values)
+        values["row_filters"] = normalise_row_filters(values.get("row_filters") or ())
+        values["split_check"] = tuple(dict(r) for r in values.get("split_check") or ())
+        values["split_method"] = str(values.get("split_method") or "random")
+        if values.get("kept_rows") is not None:
+            values["kept_rows"] = int(values["kept_rows"])
+        known = set(cls.__dataclass_fields__)
+        return cls(**{k: v for k, v in values.items() if k in known})
+
+
+# ---------------------------------------------------------------------------
+# Row filters
+# ---------------------------------------------------------------------------
+
+
+def _bound(value: Any) -> float | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    number = float(value)
+    if math.isnan(number):
+        return None
+    return number
+
+
+def normalise_row_filters(filters: Sequence[Mapping[str, Any]]) -> tuple[dict, ...]:
+    """Check and tidy row filters: {"column", "min", "max"}; empty bounds are None.
+
+    A filter without any bound does nothing and is dropped.
+    """
+    tidy = []
+    for item in filters or ():
+        column = str(item.get("column") or "").strip()
+        if not column:
+            continue
+        low, high = _bound(item.get("min")), _bound(item.get("max"))
+        if low is None and high is None:
+            continue
+        if low is not None and high is not None and low > high:
+            raise ValueError(
+                f"Filter on {column}: the minimum ({low:g}) is larger than the "
+                f"maximum ({high:g})."
+            )
+        tidy.append({"column": column, "min": low, "max": high})
+    return tuple(tidy)
+
+
+def filter_values_mask(values: np.ndarray, row_filter: Mapping[str, Any]) -> np.ndarray:
+    """True where a value lies inside one filter's range (bounds included).
+
+    Missing, non-numeric and infinite values are never inside a range.
+    """
+    keep = np.isfinite(values)
+    if row_filter.get("min") is not None:
+        keep &= values >= row_filter["min"]
+    if row_filter.get("max") is not None:
+        keep &= values <= row_filter["max"]
+    return keep
+
+
+def row_filter_mask(chunk: pd.DataFrame, filters: Sequence[Mapping[str, Any]]) -> np.ndarray:
+    """True for the rows of a chunk that every filter keeps."""
+    keep = np.ones(len(chunk), dtype=bool)
+    for row_filter in filters:
+        name = row_filter["column"]
+        if name not in chunk.columns:
+            raise ValueError(f"The filter column {name} is not in the catalogue.")
+        values = pd.to_numeric(chunk[name], errors="coerce").to_numpy(
+            dtype="float64", na_value=np.nan
+        )
+        keep &= filter_values_mask(values, row_filter)
+    return keep
+
+
+# ---------------------------------------------------------------------------
+# Stratified split: sorted dealing
+# ---------------------------------------------------------------------------
+
+
+def dealing_pattern(fractions: Sequence[float], *, tolerance: float = 0.05) -> np.ndarray:
+    """The split labels (0 train, 1 validation, 2 test) of one dealing block.
+
+    The block is the smallest number of rows n (up to 100) for which every
+    share times n is a whole number to within ``tolerance`` rows: 70/15/15
+    gives 20 rows (14/3/3), 33/33/34 gives 3 rows (1/1/1), 80/10/10 gives 10.
+    """
+    shares = np.asarray(fractions, dtype="float64")
+    best = None
+    for n in range(1, 101):
+        exact = shares * n
+        counts = np.rint(exact).astype(int)
+        if counts.sum() == n and np.all(np.abs(exact - counts) <= tolerance) and (
+            np.all(counts[shares > 0] > 0)
+        ):
+            best = counts
+            break
+    if best is None:
+        # Largest remainder on a block of 100 rows.
+        exact = shares * 100
+        best = np.floor(exact).astype(int)
+        for index in np.argsort(-(exact - best))[: 100 - best.sum()]:
+            best[index] += 1
+    return np.repeat(np.arange(3, dtype=np.int8), best)
+
+
+def stratified_labels(
+    values: np.ndarray, fractions: Sequence[float], seed: int
+) -> np.ndarray:
+    """Split labels for rows with these stratify values (sorted dealing).
+
+    Rows are sorted by value (ties keep file order), cut into blocks of the
+    dealing pattern, and each block's labels are shuffled with the seed. The
+    last, shorter block gets the first labels of its shuffled pattern.
+    """
+    count = len(values)
+    labels = np.empty(count, dtype=np.int8)
+    if count == 0:
+        return labels
+    pattern = dealing_pattern(fractions)
+    size = len(pattern)
+    blocks = -(-count // size)
+    rng = np.random.default_rng(seed)
+    order = np.argsort(rng.random((blocks, size)), axis=1)
+    dealt = pattern[order].ravel()[:count]
+    labels[np.argsort(values, kind="stable")] = dealt
+    return labels
 
 
 def _read_chunks(
@@ -84,6 +245,10 @@ def _read_chunks(
             yield chunk
     finally:
         reader.close()
+
+
+def _masks_from_labels(labels: np.ndarray) -> dict[str, np.ndarray]:
+    return {split: labels == index for index, split in enumerate(SPLITS)}
 
 
 def _split_masks(
@@ -156,6 +321,129 @@ def _mean_and_scale(
     return tuple(mean.tolist()), tuple(scale.tolist())
 
 
+def _stratified_assignment(
+    source: str | Path | BinaryIO,
+    *,
+    inputs: Sequence[str],
+    targets: Sequence[str],
+    row_filters: Sequence[Mapping[str, Any]],
+    stratify_column: str,
+    fractions: Sequence[float],
+    seed: int,
+    separator: str | None,
+    rows_per_batch: int,
+) -> np.ndarray:
+    """Split label of every row of the file: -1 unused, 0/1/2 train/val/test."""
+    validity = []
+    values = []
+    for chunk in _read_chunks(source, separator=separator, rows_per_batch=rows_per_batch):
+        _, valid_inputs = _numeric_matrix(chunk, inputs)
+        _, valid_targets = _numeric_matrix(chunk, targets)
+        strat, valid_strat = _numeric_matrix(chunk, (stratify_column,))
+        valid = valid_inputs & valid_targets & valid_strat & row_filter_mask(
+            chunk, row_filters
+        )
+        validity.append(valid)
+        values.append(strat[:, 0])
+    if not validity:
+        return np.empty(0, dtype=np.int8)
+    valid = np.concatenate(validity)
+    column = np.concatenate(values)
+    labels = np.full(len(valid), -1, dtype=np.int8)
+    labels[valid] = stratified_labels(column[valid], fractions, seed)
+    return labels
+
+
+# Stratified labels are reused between epochs: key -> labels. A key holds the
+# file's path, size and modification time, so a changed file is re-read.
+_ASSIGNMENT_CACHE: dict[tuple, np.ndarray] = {}
+_ASSIGNMENT_LOCK = threading.Lock()
+
+
+def _cached_assignment(source, preparation: "DataPreparation", separator) -> np.ndarray:
+    def compute() -> np.ndarray:
+        return _stratified_assignment(
+            source,
+            inputs=preparation.input_columns,
+            targets=preparation.target_columns,
+            row_filters=preparation.row_filters,
+            stratify_column=str(preparation.stratify_column),
+            fractions=(
+                preparation.train_fraction,
+                preparation.validation_fraction,
+                preparation.test_fraction,
+            ),
+            seed=preparation.random_seed,
+            separator=separator,
+            rows_per_batch=preparation.rows_per_batch,
+        )
+
+    if not isinstance(source, (str, Path)):
+        return compute()
+    path = Path(source)
+    stat = path.stat()
+    key = (
+        str(path.resolve()),
+        stat.st_size,
+        stat.st_mtime_ns,
+        separator,
+        preparation.input_columns,
+        preparation.target_columns,
+        repr(preparation.row_filters),
+        preparation.stratify_column,
+        preparation.train_fraction,
+        preparation.validation_fraction,
+        preparation.random_seed,
+    )
+    with _ASSIGNMENT_LOCK:
+        labels = _ASSIGNMENT_CACHE.get(key)
+        if labels is None:
+            labels = compute()
+            _ASSIGNMENT_CACHE.clear()  # keep only the latest catalogue
+            _ASSIGNMENT_CACHE[key] = labels
+        return labels
+
+
+def split_check_rows(
+    names: Sequence[str],
+    roles: Sequence[str],
+    means: np.ndarray,
+    counts: Sequence[int],
+    training_scale: Sequence[float],
+) -> tuple[dict, ...]:
+    """One row per variable: its mean in each split, the training spread and
+    the largest gap between split means in training standard deviations."""
+    rows = []
+    for index, (name, role) in enumerate(zip(names, roles)):
+        per_split = {}
+        present = []
+        for split_index, split in enumerate(SPLITS):
+            if counts[split_index]:
+                value = float(means[split_index, index])
+                per_split[split] = value
+                present.append(value)
+            else:
+                per_split[split] = None
+        scale = float(training_scale[index])
+        gap = (
+            (max(present) - min(present)) / scale
+            if len(present) >= 2 and scale > 0
+            else None
+        )
+        rows.append(
+            {
+                "variable": name,
+                "role": role,
+                "mean_train": per_split["train"],
+                "mean_validation": per_split["validation"],
+                "mean_test": per_split["test"],
+                "training_scale": scale,
+                "max_gap_sigma": gap,
+            }
+        )
+    return tuple(rows)
+
+
 def fit_data_preparation(
     source: str | Path | BinaryIO,
     input_columns: Sequence[str],
@@ -167,11 +455,16 @@ def fit_data_preparation(
     train_fraction: float = 0.70,
     validation_fraction: float = 0.15,
     random_seed: int = 42,
+    row_filters: Sequence[Mapping[str, Any]] = (),
+    stratify_column: str | None = None,
 ) -> DataPreparation:
     """Fit scaling on training rows and record reproducible data splits.
 
     A row is dropped if a selected input or target is missing, non-numeric, or
-    infinite. Validation and test rows are never used to calculate scaling.
+    infinite, or if a row filter removes it. Validation and test rows are
+    never used to calculate scaling. With ``stratify_column`` the rows are
+    dealt to the splits in order of that column (see the module docstring);
+    rows where it is missing or not a finite number are then dropped too.
     """
     inputs = tuple(input_columns)
     targets = tuple(target_columns)
@@ -186,13 +479,43 @@ def fit_data_preparation(
     if not 0.0 <= validation_fraction < 1.0:
         raise ValueError("The validation share must be between 0 and 1.")
     test_fraction = 1.0 - train_fraction - validation_fraction
-    if test_fraction < 0.0:
+    if test_fraction < -1e-9:
         raise ValueError("Training and validation shares cannot add to more than 1.")
+    test_fraction = max(test_fraction, 0.0)
     if not math.isclose(train_fraction + validation_fraction + test_fraction, 1.0):
         raise ValueError("Train, validation, and test shares must add to 1.")
+    filters = normalise_row_filters(row_filters)
+    stratify = (stratify_column or "").strip() or None
+
+    labels = None
+    if stratify is not None:
+        labels = _stratified_assignment(
+            source,
+            inputs=inputs,
+            targets=targets,
+            row_filters=filters,
+            stratify_column=stratify,
+            fractions=(train_fraction, validation_fraction, test_fraction),
+            seed=random_seed,
+            separator=separator,
+            rows_per_batch=rows_per_batch,
+        )
+
+    # Split-check variables: inputs, targets, then the stratify column.
+    check_names = list(inputs) + list(targets)
+    check_roles = ["input"] * len(inputs) + ["target"] * len(targets)
+    if stratify is not None:
+        if stratify in check_names:
+            check_roles[check_names.index(stratify)] += ", stratify"
+        else:
+            check_names.append(stratify)
+            check_roles.append("stratify")
+    split_sums = np.zeros((len(SPLITS), len(check_names)), dtype="float64")
+    strat_squares = 0.0
 
     rng = np.random.default_rng(random_seed)
     total_rows = 0
+    kept_rows = 0
     usable_rows = 0
     rows_by_split = {split: 0 for split in SPLITS}
     input_count = 0
@@ -207,21 +530,37 @@ def fit_data_preparation(
         separator=separator,
         rows_per_batch=rows_per_batch,
     ):
+        start = total_rows
         total_rows += len(chunk)
-        masks = _split_masks(
-            len(chunk),
-            rng=rng,
-            train_fraction=train_fraction,
-            validation_fraction=validation_fraction,
-        )
+        if labels is None:
+            masks = _split_masks(
+                len(chunk),
+                rng=rng,
+                train_fraction=train_fraction,
+                validation_fraction=validation_fraction,
+            )
+        else:
+            masks = _masks_from_labels(labels[start:total_rows])
         input_values, valid_inputs = _numeric_matrix(chunk, inputs)
         target_values, valid_targets = _numeric_matrix(chunk, targets)
-        valid_rows = valid_inputs & valid_targets
+        kept = row_filter_mask(chunk, filters)
+        kept_rows += int(kept.sum())
+        valid_rows = valid_inputs & valid_targets & kept
+        if labels is not None:
+            valid_rows &= labels[start:total_rows] >= 0
         usable_rows += int(valid_rows.sum())
-        for split in SPLITS:
-            rows_by_split[split] += int((masks[split] & valid_rows).sum())
-
+        check_values = np.concatenate([input_values, target_values], axis=1)
+        if len(check_names) > check_values.shape[1]:
+            extra, _ = _numeric_matrix(chunk, (stratify,))
+            check_values = np.concatenate([check_values, extra], axis=1)
+        for index, split in enumerate(SPLITS):
+            chosen = masks[split] & valid_rows
+            rows_by_split[split] += int(chosen.sum())
+            if chosen.any():
+                split_sums[index] += check_values[chosen].sum(axis=0)
         train_rows = masks["train"] & valid_rows
+        if len(check_names) > len(inputs) + len(targets) and train_rows.any():
+            strat_squares += float(np.square(check_values[train_rows, -1]).sum())
         input_count = _update_moments(
             input_values[train_rows],
             count=input_count,
@@ -237,12 +576,25 @@ def fit_data_preparation(
 
     if total_rows == 0:
         raise ValueError("The catalogue has no data rows.")
+    if filters and kept_rows == 0:
+        raise ValueError("The row filters remove every row. Widen or remove a filter.")
     input_mean, input_scale = _mean_and_scale(
         input_count, input_total, input_squares, label="inputs"
     )
     target_mean, target_scale = _mean_and_scale(
         target_count, target_total, target_squares, label="targets"
     )
+    counts = [rows_by_split[split] for split in SPLITS]
+    means = split_sums / np.maximum(np.asarray(counts, dtype="float64"), 1.0)[:, None]
+    scales = list(input_scale) + list(target_scale)
+    if len(check_names) > len(scales):
+        _, extra_scale = _mean_and_scale(
+            counts[0],
+            split_sums[0, -1:].copy(),
+            np.asarray([strat_squares]),
+            label="the stratify column",
+        )
+        scales.append(extra_scale[0])
     return DataPreparation(
         input_columns=inputs,
         target_columns=targets,
@@ -260,6 +612,11 @@ def fit_data_preparation(
         input_scale=input_scale,
         target_mean=target_mean,
         target_scale=target_scale,
+        row_filters=filters,
+        split_method="random" if stratify is None else "stratified",
+        stratify_column=stratify,
+        kept_rows=kept_rows if filters else None,
+        split_check=split_check_rows(check_names, check_roles, means, counts, scales),
     )
 
 
@@ -308,22 +665,34 @@ def iter_prepared_batches(
             "Error mappings refer to non-input columns: " + ", ".join(sorted(unknown))
         )
 
+    labels = (
+        _cached_assignment(source, preparation, separator)
+        if preparation.split_method == "stratified"
+        else None
+    )
+    row = 0
     for chunk in _read_chunks(
         source,
         separator=separator,
         rows_per_batch=preparation.rows_per_batch,
     ):
-        masks = _split_masks(
-            len(chunk),
-            rng=split_rng,
-            train_fraction=preparation.train_fraction,
-            validation_fraction=preparation.validation_fraction,
-        )
+        start, row = row, row + len(chunk)
+        if labels is None:
+            masks = _split_masks(
+                len(chunk),
+                rng=split_rng,
+                train_fraction=preparation.train_fraction,
+                validation_fraction=preparation.validation_fraction,
+            )
+        else:
+            masks = _masks_from_labels(labels[start:row])
         input_values, valid_inputs = _numeric_matrix(chunk, preparation.input_columns)
         target_values, valid_targets = _numeric_matrix(
             chunk, preparation.target_columns
         )
         chosen = masks[split] & valid_inputs & valid_targets
+        if preparation.row_filters:
+            chosen &= row_filter_mask(chunk, preparation.row_filters)
         inputs = (input_values[chosen] - input_mean) / input_scale
         targets = (target_values[chosen] - target_mean) / target_scale
         errors = None

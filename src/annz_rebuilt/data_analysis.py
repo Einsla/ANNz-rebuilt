@@ -16,10 +16,21 @@ def analyze_catalogue_csv(
     rows_per_batch: int = 50_000,
     sample_columns: Sequence[str] = (),
     max_sample_rows: int = 20_000,
+    sentinels: Sequence[float] = (),
 ) -> tuple[pd.DataFrame, pd.DataFrame, int]:
-    """Profile the CSV in chunks; return summary, exploratory sample, and row count."""
+    """Profile the CSV in chunks; return summary, exploratory sample, and row count.
+
+    Per column: ``missing`` (blank or NaN), ``non_numeric``, ``non_finite``
+    (+/-inf), ``sentinel`` (a finite value equal to one of ``sentinels``, such
+    as -9999 for "no measurement"), ``bad`` (all of those: unusable),
+    ``good`` (the rest) and ``percent_good``. The minimum, maximum, mean and
+    spread use the good values only.
+    """
     if rows_per_batch < 1 or max_sample_rows < 1:
         raise ValueError("Batch and sample sizes must be positive.")
+    sentinel_values = np.asarray(
+        [float(v) for v in sentinels if np.isfinite(float(v))], dtype="float64"
+    )
 
     if hasattr(source, "seek"):
         source.seek(0)
@@ -42,7 +53,12 @@ def analyze_catalogue_csv(
                 numeric = pd.to_numeric(values, errors="coerce")
                 numeric_array = numeric.to_numpy(dtype="float64", na_value=np.nan)
                 finite_mask = np.isfinite(numeric_array)
-                finite_values = numeric_array[finite_mask]
+                sentinel_mask = (
+                    finite_mask & np.isin(numeric_array, sentinel_values)
+                    if len(sentinel_values)
+                    else np.zeros(len(numeric_array), dtype=bool)
+                )
+                finite_values = numeric_array[finite_mask & ~sentinel_mask]
                 summary = accumulators.setdefault(
                     name,
                     {
@@ -51,6 +67,7 @@ def analyze_catalogue_csv(
                         "non_numeric": 0,
                         "non_finite": 0,
                         "finite": 0,
+                        "sentinel": 0,
                         "sum": 0.0,
                         "sum_squares": 0.0,
                         "min": float("inf"),
@@ -63,6 +80,7 @@ def analyze_catalogue_csv(
                 summary["non_finite"] += int(
                     (numeric.notna().to_numpy() & ~finite_mask).sum()
                 )
+                summary["sentinel"] += int(sentinel_mask.sum())
                 summary["finite"] += len(finite_values)
                 if len(finite_values):
                     summary["sum"] += float(finite_values.sum(dtype="float64"))
@@ -106,13 +124,18 @@ def analyze_catalogue_csv(
             if count > 1
             else np.nan
         )
+        rows = int(stats["rows"])
         output.append(
             {
                 "variable": name,
-                "rows": int(stats["rows"]),
+                "rows": rows,
                 "missing": int(stats["missing"]),
+                "bad": rows - count,
+                "good": count,
+                "percent_good": 100.0 * count / rows if rows else np.nan,
                 "non_numeric": int(stats["non_numeric"]),
                 "non_finite": int(stats["non_finite"]),
+                "sentinel": int(stats["sentinel"]),
                 "finite": count,
                 "minimum": float(stats["min"]) if count else np.nan,
                 "maximum": float(stats["max"]) if count else np.nan,

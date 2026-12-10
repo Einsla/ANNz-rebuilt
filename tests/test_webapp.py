@@ -656,3 +656,56 @@ def test_auto_layers_from_older_versions_are_migrated(tmp_path):
     state = load("searched", old, files=["optimisation.csv"])
     assert state["auto_activations"] is None
     assert state["hidden_activations"] == ["tanh", "relu"]
+
+
+def test_row_filters_preview_apply_export_and_project(client):
+    data = _catalogue(rows=400, seed=4)
+    _run(client, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    _run(client, "/api/selection", {"inputs": ["g", "r"], "targets": ["logsigma"]})
+    frame = pd.read_csv(io.BytesIO(data))
+    filters = [{"column": "g", "min": -0.5, "max": 0.5}, {"column": "r", "min": 0}]
+    preview = client.post("/api/filters/preview", json={"filters": filters}).json()
+    inside_g = frame["g"].between(-0.5, 0.5)
+    inside_r = frame["r"] >= 0
+    assert preview["removed"] == [int((~inside_g).sum()), int((~inside_r).sum())]
+    assert preview["kept_rows"] == int((inside_g & inside_r).sum())
+    assert preview["applied"] is False
+    _run(client, "/api/filters", {"filters": filters})
+    assert client.post("/api/filters/preview", json={"filters": filters}).json()["applied"]
+
+    exported = client.get("/api/download/catalogue")
+    assert "galaxies_filtered.csv" in exported.headers["content-disposition"]
+    assert len(pd.read_csv(io.BytesIO(exported.content))) == preview["kept_rows"]
+
+    _run(
+        client,
+        "/api/prepare",
+        {"train_percent": 33, "validation_percent": 33, "stratify_column": "logsigma"},
+    )
+    prep = client.get("/api/state").json()["preparation"]
+    assert prep["kept_rows"] == preview["kept_rows"]
+    assert prep["split_method"] == "stratified"
+    counts = prep["rows_by_split"]
+    assert max(counts.values()) - min(counts.values()) <= 1
+    assert prep["split_check"][-1]["role"] == "target, stratify"
+
+    # Changing the filters clears the split; the project ZIP keeps them.
+    _run(client, "/api/filters", {"filters": filters[:1]})
+    assert client.get("/api/state").json()["preparation"] is None
+    _run(client, "/api/network", {"hidden_layers": [4], "hidden_activations": ["tanh"]})
+    blob = client.get("/api/download/project?include_data=true").content
+    _run(client, "/api/reset")
+    _run(client, "/api/open/project", files={"file": ("p.zip", blob, "application/zip")})
+    restored = client.get("/api/state").json()["state"]["row_filters"]
+    assert restored == [{"column": "g", "min": -0.5, "max": 0.5}]
+
+
+def test_split_percentages_below_fifty_are_allowed(client):
+    data = _catalogue()
+    _run(client, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    _run(client, "/api/selection", {"inputs": ["g", "r"], "targets": ["logsigma"]})
+    response = client.post("/api/prepare", json={"train_percent": 60, "validation_percent": 50})
+    assert response.status_code == 400
+    _run(client, "/api/prepare", {"train_percent": 34, "validation_percent": 33})
+    prep = client.get("/api/state").json()["preparation"]
+    assert prep["split_method"] == "random" and prep["usable_rows"] == 300

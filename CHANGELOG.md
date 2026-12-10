@@ -16,6 +16,59 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.9.0] - 2026-12-11
+
+### Added
+- **Choosing columns (Data and variables).** The Inputs and Targets lists
+  have a search box, **Select all** and **Clear** (both act on the columns
+  the search shows), and Explorer-style highlighting: click a name,
+  Shift+click a range, Ctrl+click to add or remove one, then press Space or
+  **Tick highlighted** to tick them (or untick them when all are ticked).
+  Arrow keys move the highlight (Shift extends it). The measurement-error
+  columns have a search box too.
+- **Data report (Check the data).** The quality table now reads
+  variable | n<sub>missing</sub> | n<sub>bad</sub> | n<sub>good</sub> | % good.
+  n<sub>bad</sub> counts every unusable value (missing, non-numeric,
+  infinite and, when ticked, "no measurement" codes). **Show details** adds
+  each cause and the range, mean and spread of the good values.
+- **"No measurement" codes.** Optionally count values such as -9999, -999
+  or 99 as bad. They are left out of the statistics and correlations, and
+  a warning names any input or target that holds them (the report never
+  removes rows).
+- **Row filters (Check the data).** Keep only rows whose value of any
+  column lies between a minimum and a maximum; add as many filters as you
+  like. The counts (rows outside each range, rows kept) update as you type.
+  **Apply filters** makes every later step use only the kept rows. The
+  catalogue file is never changed, so widening or removing a filter brings
+  rows back. Filters are saved in project ZIPs. **Export catalogue**
+  downloads the catalogue with only the kept rows.
+- **Test % (Split the data)** is shown beside Validation %, worked out as
+  100 - training - validation as you type, in red with a warning when the
+  two add up to more than 100%.
+- **Stratified split.** Optional **Stratify by** one column: the rows are
+  sorted by it, cut into blocks sized by the percentages (70/15/15 gives
+  blocks of 20 rows: 14/3/3; 33/33/34 gives blocks of 3) and dealt to the
+  splits in a seeded random order inside each block, so every split covers
+  the whole range of that column.
+- **Split check.** One table replaces "Scaling learned from the training
+  rows": for each input, target and the stratify column, the mean in each
+  split, the training spread, and the largest gap between the split means in
+  training standard deviations (✓ below 0.05σ, *look* 0.05 to 0.1σ, ⚠ above
+  0.1σ). ★ marks the values used for scaling. The stratify column is pinned
+  to the top.
+
+### Changed
+- Any split percentages are allowed (for example 33/33/34), as long as
+  training and validation add up to at most 100%. Before, training had to be
+  50% to 90% and validation at most 40%.
+- The scaling itself is unchanged, and a random split without filters gives
+  exactly the same rows and saved settings as before, so earlier projects,
+  models and saved candidate results still match.
+
+### Notes
+- These tools are in the web app. The older Streamlit page keeps its
+  previous Data and Split steps.
+
 ## [5.8.0] - 2026-12-10
 
 ### Changed

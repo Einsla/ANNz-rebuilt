@@ -60,6 +60,13 @@ pieces, so there is no size limit. Tick the **inputs** (for example
 magnitudes) and **targets** (for example `logsigma`), then click **Use these
 variables**.
 
+With many columns, type in a list's search box to narrow it. **Select all**
+and **Clear** act on the columns shown. To tick many at once, click a name to
+highlight it, Shift+click another to highlight everything between, Ctrl+click
+to add or remove one, then press Space or **Tick highlighted** (if they are
+all ticked already, this unticks them). The error-column choices below have
+their own search box.
+
 Then, optionally, map each input to the column holding its 1-sigma
 measurement error. The same mapping is used for training noise, evaluation
 and prediction. Error columns must hold finite, non-negative values in the
@@ -68,15 +75,41 @@ same units as their input. They are never fed to the network as inputs.
 ### 2. Check the data (optional)
 
 Scans the whole file for missing, non-numeric and infinite values and shows
-summary statistics and correlations (from a sample of up to 20,000 rows).
-It only reports: rows with bad values in the selected columns are skipped
-automatically later.
+correlations (from a sample of up to 20,000 rows). The quality table lists,
+per column, n<sub>missing</sub> (blank or NaN), n<sub>bad</sub> (every
+unusable value), n<sub>good</sub> and % good. **Show details** adds each cause
+of bad values and the range, mean and spread of the good values. Tick
+**Also count "no measurement" codes as bad** to count values such as -9999
+or 99 as bad too; a warning then names any input or target holding them.
+The report only reports: rows with bad values in the selected columns are
+skipped automatically later.
+
+**Row filters** keep only the rows whose value of a column lies between a
+minimum and a maximum (both included). Add as many as you need; each shows
+how many rows fall outside its range, and the total of rows kept updates as
+you type. **Apply filters** makes the later steps use only the kept rows
+(a split or model made before is cleared). The catalogue file is never
+changed, so widening or removing a filter brings rows back. The filters are
+saved in the project ZIP. **Export catalogue** downloads the catalogue with
+only the kept rows.
 
 ### 3. Split the data
 
 Splits the usable rows once into training, validation and test sets (default
 70 / 15 / 15, seed 42). The same seed always gives the same split. Each
 column is then scaled using the training rows only.
+
+The **Test %** box fills itself in (100 - training - validation) and turns
+red if the two add up to more than 100%. With **Stratify by** a column, the
+rows are sorted by it and dealt out in small blocks (70/15/15: 14/3/3 of
+every 20), so each split covers its whole range.
+
+The **split check** table then shows, for each input, target and the
+stratify column, the mean in each split and the training spread (★, the
+values used for scaling), plus the largest gap between the three means in
+training standard deviations: ✓ below 0.05σ, *look* from 0.05 to 0.1σ, ⚠
+above 0.1σ. A ⚠ means the splits differ noticeably in that column; try
+another seed or stratify by it.
 
 Keep some validation rows: early stopping, the learning-rate scheduler and
 the candidate comparison all need them. Keep the test rows untouched until the
