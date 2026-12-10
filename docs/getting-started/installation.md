@@ -83,7 +83,12 @@ $env:PYTHONPATH = "src"
 | `--no-browser` | off | do not open the browser automatically |
 
 The older Streamlit interface (`app.py`, `Run_ANNzPlus_Streamlit.bat`) is
-deprecated and will be removed in a future release.
+deprecated and will be removed in a future release. Streamlit is not installed
+by default. `Run_ANNzPlus_Streamlit.bat` offers to install it (about 190 MB)
+the first time; by hand it is
+`.venv\Scripts\python.exe -m pip install -e ".[streamlit]"`. Installations
+made before 5.8.0 already have it, and keep it until the `.venv` folder is
+recreated.
 
 ## Updating
 

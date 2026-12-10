@@ -64,6 +64,8 @@ their total. See the [uncertainty guide](docs/user-guide/uncertainty.md).
 
 The older Streamlit interface (`Run_ANNzPlus_Streamlit.bat`, `app.py`) is
 **deprecated** and will be removed in a future release. Use the web app.
+Streamlit is no longer installed by default; the launcher offers to install it
+(about 190 MB) the first time you start it.
 
 ## Repository layout
 

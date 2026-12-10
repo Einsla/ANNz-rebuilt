@@ -29,6 +29,10 @@ The release checklist is in
   needed for CPU, 11 GB for GPU) and asks whether to continue.
 - Running the installer again with the other choice swaps the PyTorch build.
 - `install.py` accepts `--cpu`, `--gpu` and `--yes` for unattended installs.
+- Streamlit is no longer a required package, which saves about 190 MB
+  (streamlit, pyarrow, pydeck, altair, pillow). It is an optional extra
+  (`pip install -e ".[streamlit]"`), and `Run_ANNzPlus_Streamlit.bat` offers
+  to install it when it is missing. Existing installations keep it.
 
 ### Documentation
 - README and installation guide list the size of each build and explain

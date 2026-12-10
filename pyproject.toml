@@ -29,14 +29,18 @@ dependencies = [
     "fastapi>=0.115,<1",
     "uvicorn>=0.30,<1",
     "python-multipart>=0.0.9",
-    # Streamlit runs the older interface (Run_ANNzPlus_Streamlit.bat).
-    "streamlit>=1.40,<2",
 ]
 
 [project.scripts]
 annzplus-web = "annz_rebuilt.webapp.__main__:main"
 
 [project.optional-dependencies]
+# Only for the deprecated Streamlit interface (Run_ANNzPlus_Streamlit.bat),
+# which offers to install it. Not installed by default (about 190 MB with
+# pyarrow, pydeck, altair and pillow).
+streamlit = [
+    "streamlit>=1.40,<2",
+]
 dev = [
     "httpx>=0.27",
     "pytest>=8",

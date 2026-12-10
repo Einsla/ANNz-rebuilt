@@ -217,3 +217,5 @@ draws, and whether `sigma_input` is included in `sigma_total`. See the
 **deprecated**: it is no longer updated and will be removed in a future
 release. It has a 200 MB upload limit and none of the wizard's guidance. If the
 web app does not start, see [troubleshooting](troubleshooting.md) instead.
+Streamlit is not part of the standard installation; the first time you start
+the old interface, the launcher offers to install it (about 190 MB).

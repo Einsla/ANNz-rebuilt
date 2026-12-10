@@ -204,9 +204,6 @@ def main(argv: list[str] | None = None) -> int:
     print("\nInstallation completed.")
     print("Launch the application with:")
     print(f'  "{repository_root / "Run_ANNzPlus.bat"}"  (web app)')
-    print(
-        f'  "{python}" -m streamlit run "{repository_root / "app.py"}"  (older Streamlit app)'
-    )
     return 0
 
 
