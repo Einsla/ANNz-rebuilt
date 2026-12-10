@@ -8,10 +8,12 @@ The root `requirements.txt` delegates to the local project metadata with
 `-e .`, avoiding a second dependency list that could drift out of sync.
 
 PyTorch is installed separately by `installation/windows/install.py` because
-the correct wheel depends on the target computer:
+the correct wheel depends on the target computer and the user's choice:
 
-- NVIDIA GPU detected: CUDA 12.8 wheel index.
-- No NVIDIA GPU detected: CPU wheel index.
+- No NVIDIA GPU detected: CPU wheel index, without asking.
+- NVIDIA GPU detected: the user chooses the CPU wheel index (default, about
+  1 GB installed) or the CUDA 12.8 wheel index (about 7.5 GB installed).
+  `--cpu` / `--gpu` choose without asking.
 
 Do not commit virtual environments, downloaded wheels, CUDA runtimes, or
 machine-specific binaries. They are large and are selected at installation

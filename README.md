@@ -20,8 +20,10 @@ Python program on `127.0.0.1`, so no data leaves the machine.
 ## Install and run (Windows)
 
 You need Windows 10 or 11 (64-bit), Python 3.9 to 3.14 and an internet
-connection for the first install. An NVIDIA GPU is used if you have one, but
-is not required.
+connection for the first install. The standard installation needs about 1 GB
+of disk space. If you have an NVIDIA GPU, the installer offers an optional GPU
+build of PyTorch instead (about 3 GB download, 7.5 GB on disk); the app is
+usually just as fast without it.
 
 1. Download the repository (**Code → Download ZIP**) and extract it.
 2. Double-click `Install_ANNzPlus.bat`.

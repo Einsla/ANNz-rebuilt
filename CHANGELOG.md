@@ -16,6 +16,24 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [5.8.0] - 2026-12-10
+
+### Changed
+- The installer now lets you choose the PyTorch build. When an NVIDIA GPU is
+  found it asks for the CPU-only build (the default, press Enter; about
+  0.1-0.6 GB download, about 1 GB installed) or the NVIDIA GPU (CUDA 12.8)
+  build (about 3-3.5 GB download, about 7.5 GB installed). Before, it always
+  installed the GPU build on NVIDIA computers. Without an NVIDIA GPU it
+  installs the CPU build without asking, as before.
+- The installer warns when the drive has too little free space (about 2 GB
+  needed for CPU, 11 GB for GPU) and asks whether to continue.
+- Running the installer again with the other choice swaps the PyTorch build.
+- `install.py` accepts `--cpu`, `--gpu` and `--yes` for unattended installs.
+
+### Documentation
+- README and installation guide list the size of each build and explain
+  why the GPU build is so large.
+
 ## [5.7.3] - 2026-12-08
 
 ### Documentation

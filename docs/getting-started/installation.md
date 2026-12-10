@@ -7,6 +7,27 @@
   [python.org](https://www.python.org/downloads/).
 - Internet access for the first installation (PyTorch is downloaded then).
 - An NVIDIA GPU is optional. Without one, everything runs on the CPU.
+- Free disk space: about 2 GB for the standard (CPU) installation, or about
+  11 GB if you choose the NVIDIA GPU build (see below).
+
+## How big is the installation?
+
+Almost all of the size is PyTorch, the machine-learning library. There are two
+builds, and the installer lets you choose:
+
+| PyTorch build | Download | On disk (whole installation) | When to choose it |
+|---|---|---|---|
+| CPU only (default) | about 0.1-0.6 GB | about 1 GB | almost always: the networks in this app are small, so the CPU is usually just as fast |
+| NVIDIA GPU (CUDA 12.8) | about 3-3.5 GB | about 7.5 GB | only with an NVIDIA graphics card and very large catalogues |
+
+The GPU build is large because it carries NVIDIA's own libraries (cuBLAS,
+cuDNN, cuFFT and others). The download is smaller than the disk size because
+the file is compressed. The older Python 3.9 builds are at the top of each
+range. The app itself is about 1 MB.
+
+When the GPU build is installed and an NVIDIA GPU is available, the app uses
+the GPU automatically; otherwise it runs on the CPU. The Train step's message
+says which one was used ("Device: cuda" or "Device: cpu").
 
 ## One-click installation
 
@@ -15,8 +36,11 @@
 2. Double-click `Install_ANNzPlus.bat`. It:
    - finds Python 3.9 or newer (first `py -3`, then `python`);
    - creates a private Python environment in `.venv` inside the folder;
-   - installs PyTorch, choosing the CUDA 12.8 build if `nvidia-smi` finds an
-     NVIDIA GPU and the CPU build otherwise;
+   - installs PyTorch. If `nvidia-smi` finds an NVIDIA GPU, it asks whether
+     you want the CPU-only build (press Enter, the default) or the NVIDIA GPU
+     build, showing the size of each. Without an NVIDIA GPU it installs the
+     CPU build without asking;
+   - warns you if the drive does not have enough free space;
    - installs this project and its other dependencies;
    - creates **ANNzPlus Python** shortcuts on the Desktop and in the Start Menu.
 3. Start **ANNzPlus Python** from a shortcut, or double-click `Run_ANNzPlus.bat`.
@@ -37,6 +61,11 @@ py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install --upgrade pip
 .venv\Scripts\python.exe installation\windows\install.py
 ```
+
+`install.py` asks which PyTorch build to install. To choose without being
+asked, add `--cpu` or `--gpu`; add `--yes` to continue even when free disk
+space looks low. Running it again with the other option swaps the build (it
+removes the installed PyTorch first).
 
 Start the web app:
 

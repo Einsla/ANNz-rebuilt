@@ -5,7 +5,7 @@ Scripts used by the Windows installer. **How to install** is described in the
 
 | File | Purpose |
 |---|---|
-| `windows/install.py` | installs the CUDA 12.8 or CPU PyTorch build, then this project |
+| `windows/install.py` | asks for the CPU (default) or NVIDIA GPU (CUDA 12.8) PyTorch build, checks free disk space, then installs this project |
 | `windows/Create_ANNzPlus_Shortcut.ps1` | creates the Desktop and Start Menu shortcuts |
 | `dependencies/README.md` | where dependencies are declared and why PyTorch is installed separately |
 | `../Install_ANNzPlus.bat` | the one-click installer (repository root) |
