@@ -474,3 +474,125 @@ button.funnel:disabled { opacity: 0.4; cursor: not-allowed; }
 .pop-count { margin: 0.55rem 0 0; padding: 0.4rem 0.55rem; background: #f7f9fe; border-radius: 6px; min-height: 1.2rem; }
 .pop-actions { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.7rem; }
 .pop-actions .grow { flex: 1; }
+
+/* ===========================================================================
+   Interface polish (5.9.0). One layer on top of the rules above, so each
+   component keeps its own look: calmer type, one height and focus ring for
+   every control, hover and pressed states, easier-to-scan tables, and a
+   single-row step bar. Light only; motion is short and honours
+   prefers-reduced-motion.
+   ======================================================================== */
+:root {
+  --accent-strong: #264fb0;
+  --accent-press: #1f428f;
+  --ring: 0 0 0 3px rgba(47, 95, 208, 0.25);
+  --shadow-1: 0 1px 2px rgba(20, 35, 80, 0.05);
+  --shadow-2: 0 4px 14px rgba(20, 35, 80, 0.08);
+  accent-color: var(--accent);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+h2, h3 { letter-spacing: -0.005em; }
+.hint { max-width: 95ch; line-height: 1.55; }
+p { line-height: 1.55; }
+
+/* Header: a small galaxy mark, and a long workspace path cut short. */
+.top { box-shadow: var(--shadow-1); }
+.top h1 { display: flex; align-items: center; gap: 0.55rem; letter-spacing: -0.01em; }
+.top h1::before {
+  content: ""; width: 1.35rem; height: 1.35rem; flex: none; border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, #fff 0 9%, transparent 10%),
+    conic-gradient(from 30deg, #2f5fd0, #7a5bd6, #2fa3d0, #2f5fd0);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+#version {
+  display: inline-block; padding: 0 0.4rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
+  background: var(--accent-soft); color: var(--accent);
+}
+#workspace {
+  display: inline-block; max-width: min(36rem, 55vw); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; vertical-align: bottom; padding: 0 0.35rem; border-radius: 4px; background: var(--page);
+}
+
+/* Step bar: one row on a wide window; it wraps on a narrow one. */
+.steps { gap: 0.15rem; background: rgba(243, 245, 249, 0.92); backdrop-filter: blur(6px); }
+@media (min-width: 1000px) { .steps { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
+.steps a { white-space: nowrap; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
+.steps a.locked { opacity: 0.7; color: #7c8595; }
+.steps a:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* Cards and sections */
+.card { box-shadow: var(--shadow-1); transition: border-color 0.15s, box-shadow 0.15s; }
+.card:hover { border-color: #b9c8ee; box-shadow: var(--shadow-2); }
+section { box-shadow: var(--shadow-1); transition: border-color 0.15s, box-shadow 0.15s; }
+section.current { box-shadow: var(--shadow-2); }
+.step-head h2 { font-size: 1.12rem; }
+.step-actions { border-top-color: #e7eaf0; }
+
+/* Buttons: hover, pressed and focus states for the blue and white ones. */
+button, .button { transition: background-color 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s; line-height: 1.3; }
+button:not([class]):hover:not(:disabled), button.primary:hover:not(:disabled),
+.button:not(.secondary):hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+button:not([class]):active:not(:disabled), button.primary:active:not(:disabled) { background: var(--accent-press); }
+button.secondary:hover:not(:disabled), .button.secondary:hover { background: var(--accent-soft); }
+button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; }
+button:focus-visible, .button:focus-visible, summary:focus-visible { outline: none; box-shadow: var(--ring); }
+button:disabled { opacity: 0.5; }
+.button.disabled { opacity: 0.5; pointer-events: auto; }
+
+/* Fields: one height, a hover border and a focus ring. */
+input[type="number"], input[type="text"], input.search, select {
+  min-height: 2.25rem; box-sizing: border-box; transition: border-color 0.15s, box-shadow 0.15s;
+}
+input[type="number"]:hover, input[type="text"]:hover, input.search:hover, select:hover { border-color: #b7c0cf; }
+input[type="number"]:focus, input[type="text"]:focus, select:focus {
+  outline: none; border-color: var(--accent); box-shadow: var(--ring);
+}
+/* The file chooser matches the white buttons instead of the system look. */
+input[type="file"] { font: inherit; font-size: 0.88rem; color: var(--muted); }
+input[type="file"]::file-selector-button {
+  font: inherit; font-size: 0.88rem; margin-right: 0.7rem; padding: 0.4rem 0.85rem; border-radius: 6px;
+  border: 1px solid var(--accent); background: var(--paper); color: var(--accent); cursor: pointer;
+  transition: background-color 0.15s;
+}
+input[type="file"]::file-selector-button:hover { background: var(--accent-soft); }
+
+/* Tables: aligned figures, a quiet header, row hover. */
+table { font-variant-numeric: tabular-nums; }
+th { background: #f5f7fb; color: #3d4554; font-weight: 600; border-bottom-color: #d3d9e4; }
+tbody tr { transition: background-color 0.1s; }
+tbody tr:hover { background: #f7f9fe; }
+tbody tr.highlight:hover { background: var(--accent-soft); }
+.table-wrap { border: 1px solid #e3e7ee; border-radius: 8px; scrollbar-width: thin; }
+.table-wrap:empty { display: none; }
+.table-wrap > table { min-width: 100%; }
+.table-wrap td:first-child, .table-wrap th:first-child { padding-left: 0.75rem; }
+.table-wrap td:last-child, .table-wrap th:last-child { padding-right: 0.75rem; }
+.table-wrap tbody tr:last-child td, .table-wrap tbody tr:last-child th { border-bottom: none; }
+.match-table { border: none; }
+
+/* Folded settings */
+details.advanced > summary, details.optional-block > summary { padding: 0.2rem 0.3rem; border-radius: 6px; }
+details.advanced > summary:hover, details.optional-block > summary:hover { background: var(--accent-soft); }
+
+/* Messages: a coloured edge instead of a full box outline. */
+.notice { border-width: 1px 1px 1px 4px; box-shadow: var(--shadow-1); }
+.banner { box-shadow: var(--shadow-1); }
+
+/* The network in words, as a small code panel. */
+.diagram {
+  display: inline-block; padding: 0.35rem 0.7rem; border-radius: 6px; background: #f6f8fc;
+  border: 1px solid #e3e7ee; color: #3d4554; font-size: 0.85rem;
+}
+.diagram:empty { display: none; }
+
+/* Progress bar at the bottom while a job runs. */
+.job { box-shadow: 0 -4px 14px rgba(20, 35, 80, 0.18); }
+.job progress { accent-color: #7fa2ff; height: 0.55rem; }
+
+kbd { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

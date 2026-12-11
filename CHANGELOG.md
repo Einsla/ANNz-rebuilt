@@ -30,6 +30,13 @@ The release checklist is in
   one pair for the columns shown, and the
   main button names what it will do ("Tick 3 highlighted", or "Untick" when
   they are all ticked). A button that would change nothing is greyed out.
+- **Interface polish.** A small galaxy mark and version pill in the header,
+  with the workspace path shortened; the step bar stays on one row on a
+  wide window; every button and field has hover, pressed and keyboard-focus
+  states and one height; the file chooser matches the other buttons; tables
+  have aligned figures, a quiet header, row hover and a rounded frame; the
+  network summary is a small code panel; messages have a coloured edge.
+  Motion is short and switched off for people who ask for reduced motion.
 - **Balanced Inputs and Targets lists.** Both sit in matching cards with
   the same header, search box, toolbar row (a short tip in the Targets
   card) and list height, so the two lists line up.
