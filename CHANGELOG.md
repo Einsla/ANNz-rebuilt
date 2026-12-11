@@ -30,14 +30,16 @@ The release checklist is in
   one pair for the columns shown, and the
   main button names what it will do ("Tick 3 highlighted", or "Untick" when
   they are all ticked). A button that would change nothing is greyed out.
-- **Matching error columns.** Each input's error choice has its own search
-  box (empty, with a grey "Search error column…" placeholder and a
-  magnifier). Even with nothing typed, the likely error columns are listed
-  first (for z: zErr; for deVAB_u: deVABErr_u; for mag_g: mag_g_err,
-  magerr_g, err_g, g_err), and the best one is marked "suggested" in green,
-  with a small green button to choose it. Short parts such as a band letter
-  must match exactly; names containing err, sig or unc rank higher. Type in
-  the box to search all columns.
+- **Error-column matching table.** Input | Error column | Status. Every
+  input is matched automatically from the names (for z: zErr; for deVAB_u:
+  deVABErr_u; for mag_g: mag_g_err, magerr_g, err_g, g_err) and shown as
+  Suggested (amber lightbulb) until accepted; Confirmed (green tick) once
+  picked or accepted; None (grey warning) without an error column. Each
+  column opens a searchable list, best match first. Auto-match all, Accept
+  all suggestions and Clear all act on every row. Short parts such as a
+  band letter must match exactly; names containing err, sig or unc rank
+  higher. Choices saved before are kept (as confirmed); the status is saved
+  in the workspace (`error_status`).
 - **Data report (Check the data).** The quality table now reads
   variable | n<sub>missing</sub> | n<sub>bad</sub> | n<sub>good</sub> | % good.
   n<sub>missing</sub> counts blank and NaN cells; n<sub>bad</sub> counts

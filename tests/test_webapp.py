@@ -743,3 +743,20 @@ def test_changing_filters_keeps_the_check_until_it_runs_again(client):
     assert state["state"]["row_filters"] == filters
     _run(client, "/api/analyse", {"rows_per_batch": 1000})
     assert client.get("/api/state").json()["state"]["quality_row_filters"] == filters
+
+
+def test_error_status_is_saved_checked_and_trimmed(client):
+    data = _catalogue(rows=50, seed=7)
+    _run(client, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    _run(client, "/api/selection", {"inputs": ["g", "r"], "targets": ["logsigma"]})
+    columns = client.get("/api/state").json()["state"]["columns"]
+    spare = [c for c in columns if c not in ("g", "r", "logsigma")][0]
+    status = {"g": "suggested", "r": "confirmed"}
+    _run(client, "/api/settings", {"error_columns": {"g": spare}, "error_status": status})
+    state = client.get("/api/state").json()["state"]
+    assert state["error_status"] == status and state["error_columns"] == {"g": spare}
+    assert client.post("/api/settings", json={"error_status": {"g": "maybe"}}).status_code >= 400
+    assert client.post("/api/settings", json={"error_status": {"logsigma": "confirmed"}}).status_code >= 400
+    # Dropping an input drops its status too.
+    _run(client, "/api/selection", {"inputs": ["g"], "targets": ["logsigma"]})
+    assert client.get("/api/state").json()["state"]["error_status"] == {"g": "suggested"}

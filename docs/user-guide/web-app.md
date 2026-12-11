@@ -66,14 +66,17 @@ highlight it, Shift+click another to highlight everything between, Ctrl+click
 to add or remove one, then press Space or **Tick highlighted** (if they are
 all ticked already, this unticks them).
 
-Each input's error choice has its own search box. It starts empty, but the
-likely error columns still come first in its list (for example zErr for z,
-or magerr_g, mag_g_err and err_g for mag_g), and the best one is marked
-"suggested" in green. Press the green **Suggested: … · use** button to pick
-it, or type in the box to search all columns.
-
-Then, optionally, map each input to the column holding its 1-sigma
-measurement error. The same mapping is used for training noise, evaluation
+Then map each input to the column holding its 1-sigma measurement error
+(optional). The **matching table** lists Input | Error column | Status. Each
+input is matched automatically from the names (for example zErr for z, or
+magerr_g, mag_g_err and err_g for mag_g) and marked **Suggested** (amber
+lightbulb) until you accept it. **Confirmed** (green tick) means you picked
+or accepted the column; **None** (grey warning) means no error column. Click
+a column to open a searchable list, with the best match first and marked
+"best match"; picking from it confirms the choice. **Auto-match all**
+matches every input again, **Accept all suggestions** confirms them, and
+**Clear all** sets every input to Not provided. Choices you made before are
+kept, and an input set to Not provided is not matched again. The same mapping is used for training noise, evaluation
 and prediction. Error columns must hold finite, non-negative values in the
 same units as their input. They are never fed to the network as inputs.
 

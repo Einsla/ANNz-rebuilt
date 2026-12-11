@@ -1735,14 +1735,14 @@ function plannedCount(plan) {
   return seen.size;
 }
 
-// Error columns: one box per input, each with its own search box. The box
-// starts empty, but columns matching the input's name still come first and
-// the best one is marked "suggested". Matching is
-// forgiving: short parts such as a band letter (the "g" of mag_g) must be a
-// whole part of the column name; longer parts may appear inside a part
-// ("mag" in magerr_g); names that look like errors (err, sig, unc) rank
-// higher. magerr_g, mag_g_err, err_g and g_err all match "mag_g".
-const errorQueries = {};
+// Error columns: a matching table, one row per input: Input | Error column |
+// Status. Every input is matched automatically from the names (best match
+// first), shown as "Suggested" (lightbulb, amber) until the user accepts it
+// or picks a column ("Confirmed", green); "None" means no error column.
+// Matching is forgiving: short parts such as a band letter (the "g" of
+// mag_g) must be a whole part of the column name; longer parts may appear
+// inside a part ("mag" in magerr_g); names that look like errors (err, sig,
+// unc) rank higher. magerr_g, mag_g_err, err_g and g_err all match "mag_g".
 
 function nameParts(text) {
   return String(text)
@@ -1771,10 +1771,8 @@ function errorMatchScore(column, query) {
   return score > 0 ? score : null;
 }
 
-// The search box starts empty. The list is then ranked by how well each
-// column matches the input's own name (best first, then the rest in file
-// order), and the best match is marked "suggested". Typing narrows the list
-// to the columns matching what was typed.
+// The best match for an input: the highest-scoring column (first in file
+// order on a tie), or null when no column matches its name.
 function errorSuggestion(candidates, input) {
   let best = null;
   candidates.forEach((c, i) => {
@@ -1784,57 +1782,203 @@ function errorSuggestion(candidates, input) {
   return best ? best.c : null;
 }
 
-function errorChoices(s, input) {
-  const candidates = s.columns.filter((c) => !s.inputs.includes(c) && !s.targets.includes(c));
-  const query = (errorQueries[input] || "").trim();
-  const rank = (text, keepRest) => {
-    const scored = candidates.map((c, i) => ({ c, i, score: errorMatchScore(c, text) }));
-    const hits = scored.filter((x) => x.score !== null).sort((a, b) => b.score - a.score || a.i - b.i);
-    const rest = keepRest ? scored.filter((x) => x.score === null) : [];
-    return { list: [...hits, ...rest].map((x) => x.c), matched: hits.length };
-  };
-  return { ...rank(query || input, !query), typed: !!query, suggested: errorSuggestion(candidates, input) };
+function errorCandidates(s) {
+  return s.columns.filter((c) => !s.inputs.includes(c) && !s.targets.includes(c));
 }
 
-function errorOptions(s, input) {
-  const chosen = s.error_columns[input] || "";
-  const { list, matched, typed, suggested } = errorChoices(s, input);
-  const shown = chosen && !list.includes(chosen) ? [chosen, ...list] : list;
-  const options = ["", ...shown]
-    .map((c) => {
-      const label = c ? esc(c) + (c === suggested ? " \u2014 suggested" : "") : "Not provided";
-      return `<option value="${esc(c)}"${c === suggested ? ' class="suggested"' : ""}${c === chosen ? " selected" : ""}>${label}</option>`;
-    })
-    .join("");
-  let note;
-  if (typed) {
-    note = matched ? `${matched} match${matched === 1 ? "" : "es"}` : "No match: change or clear the search";
-  } else if (suggested && suggested !== chosen) {
-    note = `<button type="button" class="suggest-pill" data-use="${esc(suggested)}" data-for="${esc(input)}" title="Choose the suggested column">${PICKER_ICONS.check}Suggested: ${esc(suggested)} \u00b7 use</button>`;
-  } else if (suggested) {
-    note = `<span class="suggest-pill done">${PICKER_ICONS.check}Suggested column chosen</span>`;
-  } else {
-    note = "No suggestion: pick one or search";
+// The columns for an input's list: with nothing typed, the ones matching the
+// input's name first (best first), then the rest in file order; with text
+// typed, only the columns matching it.
+function errorChoices(s, input, query) {
+  const candidates = errorCandidates(s);
+  const text = (query || "").trim();
+  const scored = candidates.map((c, i) => ({ c, i, score: errorMatchScore(c, text || input) }));
+  const hits = scored.filter((x) => x.score !== null).sort((a, b) => b.score - a.score || a.i - b.i);
+  const rest = text ? [] : scored.filter((x) => x.score === null);
+  return { list: [...hits, ...rest].map((x) => x.c), suggested: errorSuggestion(candidates, input) };
+}
+
+// "suggested" | "confirmed" | "none" for each input. Choices saved before
+// 5.9.0 have no status: a saved column then counts as confirmed.
+function errorState(s, input) {
+  const column = s.error_columns[input] || "";
+  const status = (s.error_status || {})[input];
+  if (!column) return { column, status: "none", matched: !!status };
+  return { column, status: status === "suggested" ? "suggested" : "confirmed", matched: true };
+}
+
+const ERROR_ICONS = {
+  bulb: PICKER_ICON('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z"/>'),
+  check: PICKER_ICON('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  warn: PICKER_ICON('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/>'),
+  chevron: PICKER_ICON('<path d="m7 10 5 5 5-5"/>'),
+};
+
+function errorStatusCell(input, status) {
+  if (status === "suggested") {
+    return (
+      `<button type="button" class="match-status suggested" data-accept="${esc(input)}"` +
+      ` title="Matched automatically from the names. Click to accept it." aria-label="Suggested for ${esc(input)}: accept">` +
+      `${ERROR_ICONS.bulb}Suggested<span class="status-action">Accept</span></button>`
+    );
   }
-  return { options, note };
+  if (status === "confirmed") {
+    return `<span class="match-status confirmed" title="Chosen or accepted by you">${ERROR_ICONS.check}Confirmed</span>`;
+  }
+  return `<span class="match-status none" title="No error column: this input is treated as exact">${ERROR_ICONS.warn}None</span>`;
 }
 
 function drawErrorColumns(s) {
-  if ($("error-columns").contains(document.activeElement)) return;
-  $("error-columns").innerHTML = s.inputs.length
-    ? s.inputs
-        .map((input) => {
-          const { options, note } = errorOptions(s, input);
-          return (
-            `<div class="error-pick" data-for="${esc(input)}"><span>Error for <strong>${esc(input)}</strong></span>` +
-            `<div class="picker-search">${PICKER_ICONS.search}<input type="search" class="search error-search" data-search="${esc(input)}" ` +
-            `value="${esc(errorQueries[input] || "")}" placeholder="Search error column\u2026" aria-label="Search the error column for ${esc(input)}"></div>` +
-            `<select data-input="${esc(input)}" aria-label="Error column for ${esc(input)}">${options}</select>` +
-            `<div class="error-note">${note}</div></div>`
-          );
-        })
+  const box = $("error-columns");
+  if (!s.inputs.length) {
+    box.innerHTML = '<p class="muted">Choose the inputs above first.</p>';
+    return;
+  }
+  const states = s.inputs.map((input) => ({ input, ...errorState(s, input) }));
+  const count = (status) => states.filter((x) => x.status === status).length;
+  const suggestedCount = count("suggested");
+  const rows = states
+    .map(
+      ({ input, column, status }) =>
+        `<tr class="match-${status}"><th scope="row">${esc(input)}</th>` +
+        `<td><button type="button" class="combo${column ? "" : " empty"}" data-combo="${esc(input)}" aria-haspopup="listbox"` +
+        ` aria-label="Error column for ${esc(input)}: ${esc(column || "not provided")}">` +
+        `<span class="combo-value">${column ? esc(column) : "Not provided"}</span>${ERROR_ICONS.chevron}</button></td>` +
+        `<td>${errorStatusCell(input, status)}</td></tr>`,
+    )
+    .join("");
+  box.innerHTML =
+    `<div class="picker-tools match-tools">` +
+    `<button type="button" class="tool" data-errors="auto" title="Match every input to its best error column">${ERROR_ICONS.bulb}<span>Auto-match all</span></button>` +
+    (suggestedCount
+      ? `<button type="button" class="tool accept-tool" data-errors="accept" title="Accept every suggestion">${ERROR_ICONS.check}<span>Accept all suggestions</span></button>`
+      : "") +
+    `<button type="button" class="tool clear-tool" data-errors="clear" title="Set every input to Not provided">${PICKER_ICONS.clear}<span>Clear all</span></button>` +
+    `<span class="match-summary">${count("confirmed")} confirmed · ${suggestedCount} suggested · ${count("none")} none</span></div>` +
+    `<div class="table-wrap"><table class="match-table"><thead><tr><th scope="col">Input</th><th scope="col">Error column (1&sigma;)</th>` +
+    `<th scope="col">Status</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  autoMatchNew(s);
+}
+
+// Save the error columns and their status together.
+function saveErrors(mapping, status, message) {
+  closeErrorPop();
+  act(async () => {
+    await api("POST", "/api/settings", { error_columns: mapping, error_status: status });
+    return message ? { message } : undefined;
+  });
+}
+
+// On load, inputs never matched before (no column, no status) get their best
+// match as a suggestion. Choices already saved are kept.
+let autoMatchKey = null;
+function autoMatchNew(s) {
+  if (busy) return;
+  const candidates = errorCandidates(s);
+  const fresh = s.inputs.filter((input) => !errorState(s, input).matched);
+  const found = fresh.map((input) => [input, errorSuggestion(candidates, input)]).filter(([, c]) => c);
+  const key = JSON.stringify([s.columns, s.inputs, s.targets, s.error_columns, s.error_status]);
+  if (!found.length || key === autoMatchKey) return;
+  autoMatchKey = key;
+  const mapping = { ...s.error_columns };
+  const status = { ...(s.error_status || {}) };
+  for (const [input, column] of found) {
+    mapping[input] = column;
+    status[input] = "suggested";
+  }
+  saveErrors(mapping, status, `Matched ${found.length} error column${found.length === 1 ? "" : "s"} automatically: check the suggestions.`);
+}
+
+// -- the searchable list of one input's error column --------------------------
+
+let comboInput = null;
+let comboAnchor = null;
+let comboActive = 0;
+
+function openErrorPop(input, anchor) {
+  if (busy) return;
+  const pop = $("error-pop");
+  if (pop.parentElement !== document.body) document.body.appendChild(pop);
+  comboInput = input;
+  comboAnchor = anchor;
+  pop.innerHTML =
+    `<div class="picker-search">${PICKER_ICONS.search}<input type="search" class="search" id="error-pop-search"` +
+    ` placeholder="Search columns…" aria-label="Search the error column for ${esc(input)}" aria-controls="error-pop-list"></div>` +
+    `<ul class="combo-list" id="error-pop-list" role="listbox" aria-label="Error column for ${esc(input)}"></ul>`;
+  pop.hidden = false;
+  anchor.setAttribute("aria-expanded", "true");
+  drawErrorList();
+  placeErrorPop();
+  $("error-pop-search").focus({ preventScroll: true });
+}
+
+function drawErrorList() {
+  const s = current.state;
+  const query = $("error-pop-search").value;
+  const { list, suggested } = errorChoices(s, comboInput, query);
+  const chosen = s.error_columns[comboInput] || "";
+  const items = query.trim() ? list : ["", ...list];
+  comboActive = Math.max(0, items.indexOf(chosen));
+  $("error-pop-list").innerHTML = items.length
+    ? items
+        .map(
+          (c, i) =>
+            `<li role="option" id="error-opt-${i}" data-value="${esc(c)}" aria-selected="${c === chosen}"` +
+            ` class="${c === chosen ? "chosen" : ""}${c ? "" : " none-option"}">` +
+            `<span>${c ? esc(c) : "Not provided"}</span>` +
+            (c && c === suggested ? `<span class="best-tag">${ERROR_ICONS.bulb}best match</span>` : "") +
+            (c === chosen ? ERROR_ICONS.check : "") +
+            `</li>`,
+        )
         .join("")
-    : '<p class="muted">Choose the inputs above first.</p>';
+    : '<li class="combo-empty">No column matches. Change or clear the search.</li>';
+  markErrorOption();
+}
+
+function markErrorOption() {
+  const options = [...$("error-pop-list").querySelectorAll("li[role=option]")];
+  options.forEach((li, i) => li.classList.toggle("active", i === comboActive));
+  const active = options[comboActive];
+  $("error-pop-search").setAttribute("aria-activedescendant", active ? active.id : "");
+  // Scroll the list only (never the page) to keep the active row in view.
+  const list = $("error-pop-list");
+  if (active) {
+    const top = active.offsetTop;
+    const bottom = top + active.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  }
+}
+
+function placeErrorPop() {
+  const pop = $("error-pop");
+  if (pop.hidden || !comboAnchor) return;
+  const box = comboAnchor.getBoundingClientRect();
+  pop.style.minWidth = `${Math.max(box.width, 240)}px`;
+  const left = Math.max(8, Math.min(box.left, document.documentElement.clientWidth - pop.offsetWidth - 8));
+  pop.style.left = `${left + window.scrollX}px`;
+  pop.style.top = `${box.bottom + window.scrollY + 4}px`;
+}
+
+function closeErrorPop(returnFocus = false) {
+  const pop = $("error-pop");
+  if (!pop || pop.hidden) return;
+  pop.hidden = true;
+  if (comboAnchor) {
+    comboAnchor.setAttribute("aria-expanded", "false");
+    if (returnFocus) comboAnchor.focus();
+  }
+  comboInput = null;
+  comboAnchor = null;
+}
+
+// Picking a column (or Not provided) confirms the choice.
+function chooseError(column) {
+  const s = current.state;
+  const mapping = { ...s.error_columns };
+  if (column) mapping[comboInput] = column;
+  else delete mapping[comboInput];
+  saveErrors(mapping, { ...(s.error_status || {}), [comboInput]: "confirmed" });
 }
 
 function updateMembersHelp() {
@@ -1934,25 +2078,67 @@ $("upload-catalogue").onclick = () => act(() => api("POST", "/api/catalogue", up
 $("save-selection").onclick = () =>
   act(() => api("POST", "/api/selection", { inputs: pickers.inputs.values(), targets: pickers.targets.values() }));
 
-// Typing in an input's search box narrows only that input's choices.
-$("error-columns").addEventListener("input", (event) => {
-  const input = event.target.dataset && event.target.dataset.search;
-  if (input === undefined) return;
-  errorQueries[input] = event.target.value;
-  const box = event.target.closest(".error-pick");
-  const { options, note } = errorOptions(current.state, input);
-  box.querySelector("select").innerHTML = options;
-  box.querySelector(".error-note").innerHTML = note;
+// The matching table: open a list, accept a suggestion, or act on all rows.
+$("error-columns").addEventListener("click", (event) => {
+  const s = current.state;
+  const combo = event.target.closest("[data-combo]");
+  const accept = event.target.closest("[data-accept]");
+  const all = event.target.closest("[data-errors]");
+  if (combo) {
+    if (comboInput === combo.dataset.combo) closeErrorPop(true);
+    else openErrorPop(combo.dataset.combo, combo);
+  } else if (accept) {
+    saveErrors(s.error_columns, { ...(s.error_status || {}), [accept.dataset.accept]: "confirmed" });
+  } else if (all) {
+    const status = {};
+    let mapping = {};
+    if (all.dataset.errors === "auto") {
+      const candidates = errorCandidates(s);
+      for (const input of s.inputs) {
+        const best = errorSuggestion(candidates, input);
+        if (best) {
+          mapping[input] = best;
+          status[input] = "suggested";
+        } else if (s.error_columns[input]) {
+          mapping[input] = s.error_columns[input];
+          status[input] = errorState(s, input).status;
+        } else status[input] = "confirmed";
+      }
+    } else if (all.dataset.errors === "accept") {
+      mapping = { ...s.error_columns };
+      for (const input of s.inputs) status[input] = "confirmed";
+    } else {
+      for (const input of s.inputs) status[input] = "confirmed"; // none, on purpose
+    }
+    saveErrors(mapping, status);
+  }
 });
 
-// "Suggested: … · use" picks the suggested column (saved like a choice).
-$("error-columns").addEventListener("click", (event) => {
-  const pill = event.target.closest(".suggest-pill[data-use]");
-  if (!pill) return;
-  const select = $("error-columns").querySelector(`select[data-input="${CSS.escape(pill.dataset.for)}"]`);
-  select.value = pill.dataset.use;
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+$("error-pop").addEventListener("input", () => drawErrorList());
+$("error-pop").addEventListener("click", (event) => {
+  const option = event.target.closest("li[role=option]");
+  if (option) chooseError(option.dataset.value);
 });
+$("error-pop").addEventListener("keydown", (event) => {
+  const options = $("error-pop-list").querySelectorAll("li[role=option]");
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!options.length) return;
+    comboActive = (comboActive + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+    markErrorOption();
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    if (options[comboActive]) chooseError(options[comboActive].dataset.value);
+  } else if (event.key === "Escape") {
+    closeErrorPop(true);
+  }
+});
+document.addEventListener("mousedown", (event) => {
+  if (comboInput === null) return;
+  if ($("error-pop").contains(event.target) || event.target.closest("[data-combo]")) return;
+  closeErrorPop();
+});
+window.addEventListener("resize", placeErrorPop);
 
 $("analyse").onclick = () =>
   act(() => api("POST", "/api/analyse", { rows_per_batch: Number($("analyse-rows").value) }));
@@ -2147,19 +2333,6 @@ $("save-network").onclick = () => {
     candidatesDirty = false;
     return result;
   });
-};
-
-// Error columns are saved as soon as a choice changes.
-$("error-columns").onchange = (event) => {
-  if (event.target.tagName !== "SELECT") return; // a search box, not a choice
-  const mapping = {};
-  $("error-columns")
-    .querySelectorAll("select")
-    .forEach((select) => {
-      if (select.value) mapping[select.dataset.input] = select.value;
-    });
-  document.activeElement.blur();
-  act(() => api("POST", "/api/settings", { error_columns: mapping }));
 };
 
 // Changing the output or the sigma floor changes the network, so the server

@@ -83,6 +83,12 @@ DEFAULT_STATE: dict[str, Any] = {
     "training_notes": [],
     "training_config": {},
     "error_columns": {},
+    # How each input's error column was set (5.9.0): "suggested" (matched
+    # automatically from the names) or "confirmed" (accepted or picked by
+    # the user, "Not provided" included). An input missing here counts as
+    # confirmed when it has a column (choices made before 5.9.0) and as not
+    # yet matched when it has none.
+    "error_status": {},
     # Row filters of the Check data step (5.9.0): only rows whose value of
     # each column lies in [min, max] go on to the later steps. The catalogue
     # file itself is never changed. [{"column": "z", "min": 0, "max": 1}]

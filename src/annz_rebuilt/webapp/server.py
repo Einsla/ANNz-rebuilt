@@ -166,6 +166,7 @@ class SettingsBody(BaseModel):
     beta_nll: Optional[float] = Field(None, ge=0, le=1)
     gradient_clip_norm: Optional[float] = Field(None, ge=0, le=1000)
     error_columns: Optional[Dict[str, str]] = None
+    error_status: Optional[Dict[str, str]] = None
     sigma_input_method: Optional[str] = None
     mc_draws: Optional[int] = Field(None, ge=2, le=10_000)
     lr_scheduler: Optional[LrSchedulerBody] = None
@@ -537,6 +538,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     for k, v in ws.state["error_columns"].items()
                     if k in body.inputs
                 }
+                ws.state["error_status"] = {
+                    k: v
+                    for k, v in ws.state.get("error_status", {}).items()
+                    if k in body.inputs
+                }
                 ws.clear_model()
             ws.save()
         return {"ok": True}
@@ -784,6 +790,14 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 if unknown:
                     fail("Error columns given for non-inputs: " + ", ".join(unknown))
                 ws.state["error_columns"] = mapping
+            if body.error_status is not None:
+                unknown = set(body.error_status).difference(ws.state["inputs"])
+                if unknown:
+                    fail("Error status given for non-inputs: " + ", ".join(unknown))
+                bad = {v for v in body.error_status.values()} - {"suggested", "confirmed"}
+                if bad:
+                    fail("Error status must be suggested or confirmed.")
+                ws.state["error_status"] = dict(body.error_status)
             settings = ws.state["uncertainty"]
             if body.sigma_input_method is not None:
                 if body.sigma_input_method not in ("jacobian", "monte_carlo"):
@@ -1407,6 +1421,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         ws.state["error_columns"] = dict(
             training_config.get("prediction_error_columns") or {}
         )
+        # Columns saved in a project count as confirmed choices.
+        ws.state["error_status"] = {}
         ws.state["uncertainty"] = {
             "sigma_input_method": training_config.get("sigma_input_method", "jacobian"),
             "mc_draws": int(training_config.get("mc_draws", 100)),
