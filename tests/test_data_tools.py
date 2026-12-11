@@ -138,3 +138,13 @@ def test_report_counts_missing_bad_and_good_values():
     t = by_name.loc["t"]
     assert (t["missing"], t["non_numeric"], t["bad"], t["good"]) == (1, 1, 2, 3)
     assert "sentinel" not in summary.columns
+
+
+def test_report_covers_only_the_rows_the_filters_keep():
+    data = _catalogue()
+    frame = pd.read_csv(io.BytesIO(data))
+    summary, _, rows = analyze_catalogue_csv(
+        io.BytesIO(data), row_filters=[{"column": "z", "max": 1.0}]
+    )
+    assert rows == int((frame["z"] <= 1.0).sum())
+    assert summary.set_index("variable").loc["z", "maximum"] <= 1.0

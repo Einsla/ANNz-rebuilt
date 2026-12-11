@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import BinaryIO, Sequence
+from typing import Any, BinaryIO, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
+
+from .data_preparation import normalise_row_filters, row_filter_mask
 
 
 def analyze_catalogue_csv(
@@ -16,19 +18,22 @@ def analyze_catalogue_csv(
     rows_per_batch: int = 50_000,
     sample_columns: Sequence[str] = (),
     max_sample_rows: int = 20_000,
+    row_filters: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[pd.DataFrame, pd.DataFrame, int]:
     """Profile the CSV in chunks; return summary, exploratory sample, and row count.
 
     Per column: ``missing`` (blank or NaN), ``non_numeric``, ``non_finite``
     (+/-inf), ``bad`` (all of those: unusable), ``good`` (the rest, which is
     also ``finite``) and ``percent_good``. The minimum, maximum, mean and
-    spread use the good values only.
+    spread use the good values only. With ``row_filters`` only the rows the
+    filters keep are profiled (and counted in the returned row count).
     """
     if rows_per_batch < 1 or max_sample_rows < 1:
         raise ValueError("Batch and sample sizes must be positive.")
 
     if hasattr(source, "seek"):
         source.seek(0)
+    filters = normalise_row_filters(row_filters)
 
     accumulators: dict[str, dict[str, float | int]] = {}
     samples: list[pd.DataFrame] = []
@@ -42,6 +47,8 @@ def analyze_catalogue_csv(
                 raise ValueError(
                     "Column names must be unique after removing a leading #."
                 )
+            if filters:
+                batch = batch[row_filter_mask(batch, filters)]
             row_count += len(batch)
             for name in batch.columns:
                 values = batch[name]

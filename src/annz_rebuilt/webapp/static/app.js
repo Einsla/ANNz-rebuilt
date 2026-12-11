@@ -974,6 +974,11 @@ function render() {
 
   // Check data
   $("check-results").hidden = !current.tables.quality;
+  const filtered = (s.row_filters || []).length > 0;
+  $("quality-scope").textContent = filtered ? "(rows kept by the filters)" : "(whole catalogue)";
+  $("analyse-scope").textContent = filtered
+    ? "Scans the rows the filters keep for missing, non-numeric and infinite values, and works out correlations from a sample of up to 20,000 of them."
+    : "Scans every row for missing, non-numeric and infinite values, and works out correlations from a sample of up to 20,000 rows.";
   drawQuality();
   drawTable("correlations", current.tables.correlations);
   syncFilters();
@@ -1765,10 +1770,13 @@ $("apply-filters").onclick = () => {
     filtersEdited = false;
     filterStateKey = null;
     const removed = result.total_rows - result.kept_rows;
+    // A changed filter clears the data check (it covered other rows).
+    const recheck = changes ? " Click Check data to check these rows." : "";
     return {
-      message: result.removed.length
-        ? `Filters applied: ${result.kept_rows.toLocaleString()} of ${result.total_rows.toLocaleString()} rows kept (${removed.toLocaleString()} removed).`
-        : "No filters: every row is used.",
+      message:
+        (result.removed.length
+          ? `Filters applied: ${result.kept_rows.toLocaleString()} of ${result.total_rows.toLocaleString()} rows kept (${removed.toLocaleString()} removed).`
+          : "No filters: every row is used.") + recheck,
     };
   });
 };

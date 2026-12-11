@@ -548,6 +548,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         require_idle()
         path = require_catalogue()
         selected = list(dict.fromkeys(ws.state["inputs"] + ws.state["targets"]))
+        row_filters = [dict(f) for f in ws.state["row_filters"]]
 
         def work(runner):
             runner.report("Scanning the catalogue in batches...", 0.1)
@@ -556,6 +557,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 separator=ws.separator,
                 rows_per_batch=body.rows_per_batch,
                 sample_columns=selected,
+                row_filters=row_filters,
             )
             columns = [name for name in selected if name in sample.columns]
             numbers = (
@@ -605,9 +607,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         with ws.lock:
             if filters != ws.state["row_filters"]:
                 ws.state["row_filters"] = filters
-                # The splits were made from other rows.
+                # The splits and the data check were made from other rows.
                 ws.state["preparation"] = None
                 ws.clear_model()
+                for name in ("quality", "correlations"):
+                    ws.write_table(name, None)
             ws.save()
         return {"ok": True, **counts}
 

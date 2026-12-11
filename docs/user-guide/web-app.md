@@ -78,6 +78,12 @@ same units as their input. They are never fed to the network as inputs.
 
 ### 2. Check the data (optional)
 
+The step reads top to bottom: first choose which rows to use with **row
+filters** (optional), then click **Check data**, then read the data quality
+and correlation tables. With filters applied, the check covers only the
+kept rows, so it describes exactly the data you will train on. Changing the
+filters clears an earlier check: click **Check data** again.
+
 Scans the whole file for missing, non-numeric and infinite values and shows
 correlations (from a sample of up to 20,000 rows). The quality table lists,
 per column, n<sub>missing</sub> (blank or NaN), n<sub>bad</sub> (every
