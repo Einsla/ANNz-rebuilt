@@ -329,6 +329,20 @@ class ColumnPicker {
     });
     this.list.addEventListener("click", (event) => this.onClick(event));
     this.list.addEventListener("keydown", (event) => this.onKey(event));
+    // Like a file explorer: a click anywhere outside this list (and its
+    // search box and buttons), or on the empty space below the names, or
+    // Escape, removes the highlight. Ticks are never changed by this.
+    document.addEventListener("mousedown", (event) => {
+      if (!this.highlighted.size || this.el.contains(event.target)) return;
+      this.clearHighlight();
+    });
+  }
+
+  clearHighlight() {
+    if (!this.highlighted.size) return;
+    this.highlighted = new Set();
+    this.anchor = null;
+    this.draw();
   }
 
   // Take the saved choice from the server, unless it is the one already shown
@@ -393,7 +407,10 @@ class ColumnPicker {
 
   onClick(event) {
     const item = event.target.closest(".picker-item");
-    if (!item) return;
+    if (!item) {
+      this.clearHighlight(); // the empty space below the names
+      return;
+    }
     const name = item.dataset.name;
     if (event.target.matches('input[type="checkbox"]')) {
       if (event.target.checked) this.ticked.add(name);
@@ -444,7 +461,9 @@ class ColumnPicker {
   }
 
   onKey(event) {
-    if (event.key === " " || event.key === "Spacebar") {
+    if (event.key === "Escape") {
+      this.clearHighlight();
+    } else if (event.key === " " || event.key === "Spacebar") {
       event.preventDefault();
       this.tickHighlighted();
       this.draw();
