@@ -42,26 +42,26 @@ The release checklist is in
   variable | n<sub>missing</sub> | n<sub>bad</sub> | n<sub>good</sub> | % good.
   n<sub>missing</sub> counts blank and NaN cells; n<sub>bad</sub> counts
   every unusable value (missing, non-numeric or infinite), each in exactly
-  one cause. **Show details** adds each cause and the range, mean and spread
-  of the good values. Placeholder values such as -9999 are ordinary numbers
+  one cause, then the minimum and maximum of the good values. **Show
+  details** adds each cause and the mean and spread of the good values. Placeholder values such as -9999 are ordinary numbers
   here; remove them with a row filter.
 - **Show details toggles.** The "Show details" checkboxes under the data
   quality table and the evaluation table are now a small "Show details ▸"
   button whose arrow turns down (▾, "Hide details") when open.
-- **Check the data, in order.** The step now reads top to bottom: 1. row
-  filters (optional), 2. Check data, 3. the data quality table, with
-  **Export catalogue** at the right of its Show details row, then the
-  correlations.
-  With filters applied, the check covers only the rows they keep, and
-  changing the filters clears an earlier check. A check made with other
-  filters (or before 5.9.0) is marked out of date with a warning.
-- **Row filters (Check the data).** Keep only rows whose value of any
-  column lies between a minimum and a maximum; add as many filters as you
-  like. The counts (rows outside each range, rows kept) update as you type.
-  **Apply filters** makes every later step use only the kept rows. The
-  catalogue file is never changed, so widening or removing a filter brings
-  rows back. Filters are saved in project ZIPs. **Export catalogue**
-  downloads the catalogue with only the kept rows.
+- **Row filters in the data quality table (Check the data).** Each column
+  in the table has a funnel. It opens a small min/max box that shows, as
+  you type, how many rows the filter removes and how many are kept;
+  **Apply** saves it and checks the kept rows again, so the table always
+  describes the rows you will train on. The funnel turns blue and filled
+  when a filter is active, and the active filters show as chips above the
+  table (click to change, × to remove, or Remove all) with the rows kept.
+  The table now always shows the minimum and maximum of the good values,
+  so placeholder values such as -9999 stand out. The catalogue file is
+  never changed, so widening or removing a filter brings rows back.
+  Filters are saved in project ZIPs, and changing one clears a split or
+  model made before. A check made with other filters (or before 5.9.0) is
+  marked out of date. **Export catalogue**, at the right of the Show
+  details row, downloads the kept rows as a CSV file.
 - **Test % (Split the data)** is shown beside Validation %, worked out as
   100 - training - validation as you type, in red with a warning when the
   two add up to more than 100%.

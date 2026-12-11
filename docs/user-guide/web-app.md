@@ -79,31 +79,31 @@ same units as their input. They are never fed to the network as inputs.
 
 ### 2. Check the data (optional)
 
-The step reads top to bottom: first choose which rows to use with **row
-filters** (optional), then click **Check data**, then read the data quality
-table. **Export catalogue**, at the right of the row under that table,
-downloads the kept rows as a CSV file. The correlation table comes last. With filters applied, the check covers only the
-kept rows, so it describes exactly the data you will train on. Changing the
-filters clears an earlier check: click **Check data** again.
+Click **Check data** to scan the whole file for missing, non-numeric and
+infinite values and to work out correlations (from a sample of up to 20,000
+rows). The data quality table lists, per column, n<sub>missing</sub> (blank
+or NaN), n<sub>bad</sub> (every unusable value), n<sub>good</sub>, % good,
+and the minimum and maximum of the good values. **Show details ▸** adds each
+cause of bad values and the mean and spread of the good values. A NaN counts
+as missing (not as infinite), so each bad value is counted once. Placeholder
+values such as -9999 or 99 count as ordinary numbers, so you can see them in
+the minimum or maximum and remove them with a row filter. The report only
+reports: rows with bad values in the selected columns are skipped
+automatically later.
 
-Scans the whole file for missing, non-numeric and infinite values and shows
-correlations (from a sample of up to 20,000 rows). The quality table lists,
-per column, n<sub>missing</sub> (blank or NaN), n<sub>bad</sub> (every
-unusable value), n<sub>good</sub> and % good. **Show details** adds each cause
-of bad values and the range, mean and spread of the good values. A NaN
-counts as missing (not as infinite), so each bad value is counted once.
-Placeholder values such as -9999 or 99 count as ordinary numbers: use a row
-filter to remove them. The report only reports: rows with bad values in the selected columns are
-skipped automatically later.
-
-**Row filters** keep only the rows whose value of a column lies between a
-minimum and a maximum (both included). Add as many as you need; each shows
-how many rows fall outside its range, and the total of rows kept updates as
-you type. **Apply filters** makes the later steps use only the kept rows
-(a split or model made before is cleared). The catalogue file is never
-changed, so widening or removing a filter brings rows back. The filters are
-saved in the project ZIP. **Export catalogue** downloads the catalogue with
-only the kept rows.
+**Row filters** are set from the table. Click the funnel next to a column
+to open a small box with a minimum and a maximum (both kept; leave one empty
+for no limit). As you type, it shows how many rows the filter removes and
+how many are kept. **Apply** (or Enter) saves the filter and checks the kept
+rows again, so the table always describes the rows you will train on. The
+funnel turns blue and filled when its column has a filter. The active
+filters are listed as chips above the table, with the number of rows kept.
+Click a chip to change its filter, its **×** to remove it, or **Remove all**.
+Changing a filter clears a split or model made before. The catalogue file is
+never changed, so widening or removing a filter brings rows back, and the
+filters are saved in the project ZIP. **Export catalogue**, at the right of
+the row under the table, downloads the kept rows as a CSV file. The
+correlation table comes last.
 
 ### 3. Split the data
 

@@ -86,44 +86,37 @@
 
     <!-- Check data ------------------------------------------------------->
     <section id="step-check" data-title="Check the data" data-optional="true"
-             data-todo="Optionally filter the rows, then click Check data to look for bad values and correlations, or skip this step.">
-      <p class="hint">First choose which rows to use (optional), then check those rows for bad values and correlations.
+             data-todo="Click Check data to look for bad values and correlations, and optionally filter the rows with the funnels, or skip this step.">
+      <p class="hint">Check every column for bad values, then, if you like, keep only the rows inside a range by clicking the funnel next to a column.
         Rows with bad values in an input or target are skipped automatically later, so the check only reports.</p>
 
-      <!-- 1. Choose the rows: filters, their live counts, and the export of the kept rows. -->
-      <div class="panel" id="filter-panel">
-        <h3>1. Row filters <span class="badge">Optional</span>
-          <span class="term" tabindex="0" data-tip="Keep only rows whose value of a column lies inside a range, for example 0.01 &le; z &le; 0.3. The catalogue file is never changed: the app keeps a list of hidden rows, so widening or removing a filter brings the rows back.">?</span></h3>
-        <p class="hint">Pick any column and a minimum and/or maximum (both included; leave one empty for no limit). A row whose value in that column is missing or bad is removed too. Use a filter to drop placeholder values such as -9999 or 99.
-          The counts update as you type. <strong>Apply filters</strong> makes the check below, the export and every later step use only the kept rows (a data split or trained model made before is cleared).</p>
-        <div id="filters"></div>
-        <div class="row">
-          <button type="button" class="secondary" id="add-filter">+ Add filter</button>
-          <button type="button" id="apply-filters">Apply filters</button>
-        </div>
-        <p id="filter-summary"></p>
-      </div>
-
-      <!-- 2. Check the kept rows, 3. read the results. -->
-      <h3>2. Check the data</h3>
-      <p class="hint" id="analyse-scope">Scans every row for missing, non-numeric and infinite values, and works out correlations from a sample of up to 20,000 rows.</p>
       <button id="analyse">Check data</button>
+      <p class="hint" id="analyse-scope">Scans every row for missing, non-numeric and infinite values, and works out correlations from a sample of up to 20,000 rows.</p>
       <details class="advanced"><summary>Advanced settings</summary>
         <div class="row">
           <label>Rows read at a time <input type="number" id="analyse-rows" value="50000" min="1000" step="1000"></label>
         </div>
         <p class="hint">Only affects memory use, not the result.</p>
       </details>
+
+      <!-- Active row filters as chips, with the rows kept. Shown even before a
+           check, so saved filters are always visible and removable. -->
+      <div id="active-filters" class="filter-bar" aria-live="polite"></div>
+
       <div id="check-results">
-        <h3>3. Data quality <span class="muted" id="quality-scope">(whole catalogue)</span></h3>
+        <h3>Data quality <span class="muted" id="quality-scope">(whole catalogue)</span>
+          <span class="term" tabindex="0" data-tip="Click the funnel next to a column to keep only rows whose value lies inside a range, for example 0.01 &le; z &le; 0.3. The catalogue file is never changed: widening or removing a filter brings the rows back. Changing a filter clears a data split or trained model made before.">?</span></h3>
         <p class="hint">n<sub>missing</sub>: blank or NaN. n<sub>bad</sub>: every unusable value (missing, non-numeric or infinite). n<sub>good</sub> = rows &minus; n<sub>bad</sub>.</p>
-        <p id="quality-stale" class="bad-text" hidden>&#9888; This check was made before the current row filters, so it still covers other rows. Click <strong>Check data</strong> again.</p>
+        <p id="quality-stale" class="bad-text" hidden>&#9888; This check was made with other row filters, so it still covers other rows. Click <strong>Check data</strong> to update it.</p>
         <div id="quality" class="table-wrap"></div>
-        <div id="quality-details-toggle" class="disclosure-row"><button type="button" class="disclosure" id="quality-details" aria-expanded="false" aria-controls="quality"><span class="disclosure-label">Show details</span><span class="chevron" aria-hidden="true"></span></button> <span class="muted">each cause of bad values, and the range, mean and spread of the good values</span>
+        <div id="quality-details-toggle" class="disclosure-row"><button type="button" class="disclosure" id="quality-details" aria-expanded="false" aria-controls="quality"><span class="disclosure-label">Show details</span><span class="chevron" aria-hidden="true"></span></button> <span class="muted">each cause of bad values, and the mean and spread of the good values</span>
           <!-- Export sits at the right of this row: it downloads the rows the
                filters keep as a CSV file; the original file is not changed. -->
           <a class="button secondary export-right" id="export-catalogue" href="/api/download/catalogue">Export catalogue</a></div>
       </div>
+
+      <!-- The min/max box opened by a funnel (one at a time). -->
+      <div id="filter-pop" class="filter-pop" role="dialog" aria-modal="false" aria-labelledby="filter-pop-title" hidden></div>
 
       <div id="correlations-box">
         <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>

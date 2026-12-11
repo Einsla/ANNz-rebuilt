@@ -609,11 +609,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         with ws.lock:
             if filters != ws.state["row_filters"]:
                 ws.state["row_filters"] = filters
-                # The splits and the data check were made from other rows.
+                # The splits were made from other rows. The data check is
+                # kept (the page marks it out of date and checks again), so
+                # the table with the filter funnels stays on screen.
                 ws.state["preparation"] = None
                 ws.clear_model()
-                for name in ("quality", "correlations"):
-                    ws.write_table(name, None)
             ws.save()
         return {"ok": True, **counts}
 

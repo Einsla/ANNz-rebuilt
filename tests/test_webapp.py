@@ -725,3 +725,21 @@ def test_data_check_records_the_filters_it_used(client):
     minimum = row[quality["columns"].index("minimum")]
     maximum = row[quality["columns"].index("maximum")]
     assert 0.0 <= minimum and maximum <= 0.5
+
+
+def test_changing_filters_keeps_the_check_until_it_runs_again(client):
+    # The page keeps the quality table (with its filter funnels) on screen
+    # while it checks the newly kept rows; the recorded filters show it is
+    # out of date until then.
+    data = _catalogue(rows=200, seed=6)
+    _run(client, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    _run(client, "/api/selection", {"inputs": ["g", "r"], "targets": ["logsigma"]})
+    _run(client, "/api/analyse", {"rows_per_batch": 1000})
+    filters = [{"column": "g", "min": 0.0, "max": None}]
+    _run(client, "/api/filters", {"filters": filters})
+    state = client.get("/api/state").json()
+    assert state["tables"]["quality"] is not None
+    assert state["state"]["quality_row_filters"] == []
+    assert state["state"]["row_filters"] == filters
+    _run(client, "/api/analyse", {"rows_per_batch": 1000})
+    assert client.get("/api/state").json()["state"]["quality_row_filters"] == filters

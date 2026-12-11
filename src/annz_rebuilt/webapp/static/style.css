@@ -314,10 +314,6 @@ kbd {
 }
 
 /* Row filters (Check data step). */
-.filter-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.8rem; margin: 0.4rem 0; }
-.filter-row input[type="number"] { width: 8rem; }
-.filter-removed { font-size: 0.85rem; color: var(--muted); min-width: 8rem; padding-bottom: 0.45rem; }
-.filter-row button { margin-bottom: 0.15rem; }
 .pending { color: #9a5b00; font-weight: 600; }
 button.attention { box-shadow: 0 0 0 3px #f0c98a; }
 .button.disabled { opacity: 0.45; cursor: not-allowed; }
@@ -371,3 +367,60 @@ button.disclosure[aria-expanded="true"] .chevron { transform: rotate(45deg); mar
 @media (prefers-reduced-motion: reduce) { button.disclosure .chevron { transition: none; } }
 .disclosure-row { align-items: center; }
 .disclosure-row .export-right { margin-left: auto; }
+
+/* Row filters live in the data quality table: a funnel next to each name,
+   a bar of chips for the active filters, and a small min/max box. */
+.var-cell { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+button.funnel {
+  display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; padding: 0;
+  border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+button.funnel .icon { width: 0.95rem; height: 0.95rem; }
+button.funnel:hover, button.funnel.open { background: var(--accent-soft); color: var(--accent); }
+button.funnel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.funnel.on { color: var(--accent); }
+button.funnel.on .icon { fill: currentColor; }
+button.funnel:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.filter-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0.9rem 0 0.4rem;
+  padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 8px; background: #f7f9fe; font-size: 0.85rem;
+}
+.filter-bar.empty { background: transparent; border-style: dashed; }
+.filter-bar > .icon, .filter-label .icon { width: 0.95rem; height: 0.95rem; color: var(--accent); flex: none; }
+.filter-label { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 600; margin-right: 0.2rem; }
+.chip {
+  display: inline-flex; align-items: center; border: 1px solid #c9d6f5; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); overflow: hidden;
+}
+.chip button { border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; min-height: 1.9rem; }
+.chip-edit { padding: 0.15rem 0.3rem 0.15rem 0.7rem; }
+.chip-edit strong { margin-right: 0.15rem; }
+.chip-remove { display: inline-flex; align-items: center; padding: 0 0.5rem 0 0.3rem; }
+.chip-remove .icon { width: 0.8rem; height: 0.8rem; }
+.chip button:hover { background: #d6e1fa; }
+.chip button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.link-button { border: none; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; padding: 0.2rem; }
+.filter-count { margin-left: auto; }
+
+.filter-pop {
+  position: absolute; z-index: 60; width: 19.5rem; max-width: calc(100vw - 16px); padding: 0.8rem 0.9rem;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(20, 35, 80, 0.16), 0 2px 6px rgba(20, 35, 80, 0.08); font-size: 0.85rem;
+}
+.pop-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.pop-head h4 { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.95rem; font-weight: 500; }
+.pop-head h4 .icon { width: 1rem; height: 1rem; color: var(--accent); }
+.pop-close { border: none; background: transparent; color: var(--muted); cursor: pointer; width: 1.8rem; height: 1.8rem; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; }
+.pop-close:hover { background: var(--accent-soft); color: var(--ink); }
+.pop-close .icon { width: 0.9rem; height: 0.9rem; }
+.pop-range { margin: 0.45rem 0 0.2rem; color: var(--muted); }
+.pop-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.5rem; }
+.pop-fields label { display: flex; flex-direction: column; gap: 0.2rem; font-weight: 500; }
+.pop-fields input { width: 100%; box-sizing: border-box; padding: 0.4rem 0.5rem; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.pop-fields input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+.pop-note { margin: 0.45rem 0 0; color: var(--muted); font-size: 0.78rem; }
+.pop-count { margin: 0.55rem 0 0; padding: 0.4rem 0.55rem; background: #f7f9fe; border-radius: 6px; min-height: 1.2rem; }
+.pop-actions { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.7rem; }
+.pop-actions .grow { flex: 1; }

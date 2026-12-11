@@ -1150,13 +1150,15 @@ function fillPreparationForm(config) {
 // Check data step: data report and row filters
 // ---------------------------------------------------------------------------
 
-// The quality table: n_missing | n_bad | n_good | % good, plus each cause and
-// the statistics of the good values with "Show details". Reports saved before
+// The quality table: n_missing | n_bad | n_good | % good | min | max, plus
+// each cause and the mean and spread of the good values with "Show details".
+// Each variable has a funnel that opens its row filter. Reports saved before
 // 5.9.0 have no bad/good columns; they are worked out from finite then.
 function drawQuality() {
   const table = current.tables.quality;
   if (!table) {
     $("quality").innerHTML = "";
+    closeFilterPop();
     return;
   }
   const details = isOpen($("quality-details"));
@@ -1164,47 +1166,71 @@ function drawQuality() {
     const i = table.columns.indexOf(name);
     return i >= 0 ? row[i] : undefined;
   };
-  const columns = ["variable", "n<sub>missing</sub>", "n<sub>bad</sub>", "n<sub>good</sub>", "% good"];
-  if (details) {
-    columns.push("non-numeric", "infinite", "minimum", "maximum", "mean", "spread");
-  }
+  const columns = ["variable", "n<sub>missing</sub>", "n<sub>bad</sub>", "n<sub>good</sub>", "% good", "minimum", "maximum"];
+  if (details) columns.push("non-numeric", "infinite", "mean", "spread");
   const rows = table.rows.map((row) => {
     const total = at(row, "rows");
     const good = at(row, "good") ?? at(row, "finite");
     const bad = at(row, "bad") ?? total - good;
     const percent = at(row, "percent_good") ?? (total ? (100 * good) / total : null);
-    const out = [at(row, "variable"), at(row, "missing"), bad, good, percent === null ? null : Number(percent.toFixed(2))];
-    if (details) {
-      out.push(
-        at(row, "non_numeric"),
-        at(row, "non_finite"),
-        at(row, "minimum"),
-        at(row, "maximum"),
-        at(row, "mean"),
-        at(row, "std"),
-      );
-    }
-    return out.map((v, i) => (i === 0 ? esc(v) : v));
+    const out = [
+      funnelCell(at(row, "variable")),
+      at(row, "missing"),
+      bad,
+      good,
+      percent === null ? null : Number(percent.toFixed(2)),
+      at(row, "minimum"),
+      at(row, "maximum"),
+    ];
+    if (details) out.push(at(row, "non_numeric"), at(row, "non_finite"), at(row, "mean"), at(row, "std"));
+    return out;
   });
   drawTable("quality", { columns, rows });
+  // Keep an open filter box next to its (redrawn) funnel.
+  if (popColumn !== null) {
+    popAnchor = funnelButton(popColumn);
+    if (popAnchor) placeFilterPop();
+    else closeFilterPop();
+  }
 }
 
-// Filter rows as typed: {column, min, max} with the bounds as typed text.
-let filterRows = [];
-let filtersEdited = false;
-let filterCounts = null;
-let filterError = "";
-let filterStateKey = null;
+// The variable cell: its name and a funnel button (blue and filled when the
+// variable has an active filter).
+function funnelCell(name) {
+  const active = filterFor(name);
+  const what = active ? `Change the filter on ${name} (${rangeText(active)})` : `Filter rows by ${name}`;
+  return (
+    `<span class="var-cell"><span>${esc(name)}</span>` +
+    `<button type="button" class="funnel${active ? " on" : ""}" data-filter="${esc(name)}"` +
+    ` aria-label="${esc(what)}" aria-haspopup="dialog" title="${esc(what)}">${FILTER_ICONS.funnel}</button></span>`
+  );
+}
+
+function funnelButton(column) {
+  return [...$("quality").querySelectorAll("button.funnel")].find((b) => b.dataset.filter === column) || null;
+}
+
+// Row filters, set from the data quality table. A funnel opens a small
+// min/max box with a live count; the active filters show as chips above the
+// table. Each change is saved at once and the check runs again on the kept
+// rows. The catalogue file is never changed.
+const FILTER_ICONS = {
+  funnel: PICKER_ICON('<path d="M3.5 5h17l-6.5 7.6V19l-4 1.6v-8z"/>'),
+  close: PICKER_ICON('<path d="m7 7 10 10M17 7 7 17"/>'),
+};
+let filterCounts = null; // rows kept by the saved filters
+let filterCountsKey = null;
+let popColumn = null; // the column whose box is open
+let popAnchor = null;
 let previewTimer = null;
 let previewNumber = 0;
 
-function boundText(value) {
-  return value === null || value === undefined ? "" : String(value);
+function savedFilters() {
+  return current.state.row_filters || [];
 }
 
-function typedFilters() {
-  const number = (text) => (String(text).trim() === "" || !Number.isFinite(Number(text)) ? null : Number(text));
-  return filterRows.filter((f) => f.column).map((f) => ({ column: f.column, min: number(f.min), max: number(f.max) }));
+function filterFor(column) {
+  return savedFilters().find((f) => f.column === column) || null;
 }
 
 function filterKey(filters) {
@@ -1213,97 +1239,217 @@ function filterKey(filters) {
   );
 }
 
-function filtersPending() {
-  return filterKey(typedFilters()) !== filterKey(current.state.row_filters || []);
+function rangeText(f) {
+  const has = (v) => v !== null && v !== undefined;
+  if (has(f.min) && has(f.max)) return `${f.min} – ${f.max}`;
+  if (has(f.min)) return `≥ ${f.min}`;
+  return `≤ ${f.max}`;
 }
 
+function rowsText(n) {
+  return `${n.toLocaleString()} row${n === 1 ? "" : "s"}`;
+}
+
+// Called on every render: redraw the chips, and fetch the kept-row count
+// when the saved filters change.
 function syncFilters() {
-  const saved = current.state.row_filters || [];
-  const key = JSON.stringify([saved, current.state.catalogue_sha256]);
-  if (filtersEdited || key === filterStateKey) {
-    showFilterCounts();
+  drawFilterBar();
+  const key = JSON.stringify([savedFilters(), current.state.catalogue_sha256]);
+  if (key === filterCountsKey || !current.has_catalogue) return;
+  filterCountsKey = key;
+  filterCounts = null;
+  api("POST", "/api/filters/preview", { filters: savedFilters() })
+    .then((counts) => {
+      if (filterCountsKey !== key) return;
+      filterCounts = counts;
+      drawFilterBar();
+    })
+    .catch(() => {});
+}
+
+function drawFilterBar() {
+  const bar = $("active-filters");
+  const filters = savedFilters();
+  bar.hidden = !current.has_catalogue;
+  const where = current.tables.quality
+    ? "Click the funnel next to a column in the table to keep only a range of its values."
+    : "After the check, click the funnel next to a column to keep only a range of its values.";
+  if (!filters.length) {
+    bar.className = "filter-bar empty";
+    bar.innerHTML = `${FILTER_ICONS.funnel}<span class="muted">No row filters: every row is used. ${where}</span>`;
+  } else {
+    const chips = filters
+      .map(
+        (f) =>
+          `<span class="chip"><button type="button" class="chip-edit" data-edit="${esc(f.column)}" title="Change this filter">` +
+          `<strong>${esc(f.column)}</strong> ${esc(rangeText(f))}</button>` +
+          `<button type="button" class="chip-remove" data-remove="${esc(f.column)}" aria-label="Remove the filter on ${esc(f.column)}" title="Remove this filter">${FILTER_ICONS.close}</button></span>`,
+      )
+      .join("");
+    const counts = filterCounts;
+    const kept = counts
+      ? `<span class="filter-count"><strong>${counts.kept_rows.toLocaleString()}</strong> of ${counts.total_rows.toLocaleString()} rows kept` +
+        ` <span class="muted">(${(counts.total_rows - counts.kept_rows).toLocaleString()} removed)</span></span>`
+      : '<span class="filter-count muted">Counting rows…</span>';
+    const clearAll = filters.length > 1 ? '<button type="button" class="link-button" data-remove-all>Remove all</button>' : "";
+    bar.className = "filter-bar";
+    bar.innerHTML = `<span class="filter-label">${FILTER_ICONS.funnel}Row filters</span>${chips}${clearAll}${kept}`;
+  }
+  $("export-catalogue").title = filters.length
+    ? "Download a CSV file with only the rows the filters keep (the original file is not changed)"
+    : "No row filters: this downloads the whole catalogue as a CSV file";
+}
+
+// -- the min/max box ---------------------------------------------------------
+
+function qualityRange(column) {
+  const table = current.tables.quality;
+  if (!table) return null;
+  const row = table.rows.find((r) => r[table.columns.indexOf("variable")] === column);
+  if (!row) return null;
+  const at = (name) => row[table.columns.indexOf(name)];
+  const min = at("minimum");
+  const max = at("maximum");
+  return min === null || min === undefined ? null : { min, max };
+}
+
+function openFilterPop(column, anchor) {
+  if (busy) return;
+  const pop = $("filter-pop");
+  if (pop.parentElement !== document.body) document.body.appendChild(pop);
+  popColumn = column;
+  popAnchor = anchor;
+  const saved = filterFor(column) || {};
+  const range = qualityRange(column);
+  const value = (v) => (v === null || v === undefined ? "" : esc(v));
+  pop.innerHTML =
+    `<div class="pop-head"><h4 id="filter-pop-title">${FILTER_ICONS.funnel}Filter rows by <strong>${esc(column)}</strong></h4>` +
+    `<button type="button" class="pop-close" data-pop="close" aria-label="Close">${FILTER_ICONS.close}</button></div>` +
+    (range
+      ? `<p class="pop-range">Good values now run from <strong>${formatCell(range.min)}</strong> to <strong>${formatCell(range.max)}</strong>.</p>`
+      : "") +
+    `<div class="pop-fields">` +
+    `<label>Minimum<input type="number" step="any" id="pop-min" value="${value(saved.min)}" placeholder="no limit"></label>` +
+    `<label>Maximum<input type="number" step="any" id="pop-max" value="${value(saved.max)}" placeholder="no limit"></label></div>` +
+    `<p class="pop-note">Both limits are kept; leave one empty for no limit. Rows whose ${esc(column)} is missing or bad are removed too.</p>` +
+    `<p class="pop-count" id="pop-count" aria-live="polite"></p>` +
+    `<div class="pop-actions">` +
+    (saved.column ? `<button type="button" class="danger small" data-pop="remove">Remove filter</button>` : "") +
+    `<span class="grow"></span><button type="button" class="secondary small" data-pop="close">Cancel</button>` +
+    `<button type="button" class="small" data-pop="apply" id="pop-apply">Apply</button></div>`;
+  pop.hidden = false;
+  document.querySelectorAll("button.funnel.open").forEach((b) => b.classList.remove("open"));
+  anchor.classList.add("open");
+  anchor.setAttribute("aria-expanded", "true");
+  placeFilterPop();
+  $("pop-min").focus();
+  previewPop();
+}
+
+function placeFilterPop() {
+  const pop = $("filter-pop");
+  if (pop.hidden || !popAnchor) return;
+  const box = popAnchor.getBoundingClientRect();
+  const width = pop.offsetWidth;
+  const left = Math.max(8, Math.min(box.left, document.documentElement.clientWidth - width - 8));
+  pop.style.left = `${left + window.scrollX}px`;
+  pop.style.top = `${box.bottom + window.scrollY + 6}px`;
+}
+
+function closeFilterPop(returnFocus = false) {
+  const pop = $("filter-pop");
+  if (!pop || pop.hidden) {
+    popColumn = null;
     return;
   }
-  filterStateKey = key;
-  filterRows = saved.map((f) => ({ column: f.column, min: boundText(f.min), max: boundText(f.max) }));
-  drawFilters();
-  if (current.has_catalogue) previewFilters();
-}
-
-function drawFilters() {
-  const columns = current.state.columns;
-  $("filters").innerHTML = filterRows.length
-    ? filterRows
-        .map(
-          (f, i) =>
-            `<div class="filter-row" data-row="${i}">` +
-            `<label>Column <select data-field="column">${["", ...columns]
-              .map((c) => `<option value="${esc(c)}"${c === f.column ? " selected" : ""}>${c ? esc(c) : "Choose a column"}</option>`)
-              .join("")}</select></label>` +
-            `<label>Minimum <input type="number" step="any" data-field="min" value="${esc(f.min)}" placeholder="no limit"></label>` +
-            `<label>Maximum <input type="number" step="any" data-field="max" value="${esc(f.max)}" placeholder="no limit"></label>` +
-            `<span class="filter-removed" data-removed="${i}"></span>` +
-            `<button type="button" class="danger small" data-remove="${i}" title="Remove this filter">&times;</button></div>`,
-        )
-        .join("")
-    : '<p class="muted">No filters: every row is used.</p>';
-  showFilterCounts();
-}
-
-function showFilterCounts() {
-  const counts = filterCounts;
-  let next = 0;
-  filterRows.forEach((f, i) => {
-    const box = $("filters").querySelector(`[data-removed="${i}"]`);
-    if (!box) return;
-    if (!f.column) {
-      box.textContent = "";
-      return;
-    }
-    const removed = counts ? counts.removed[next] : null;
-    next += 1;
-    box.textContent =
-      removed === null || removed === undefined ? "" : `removes ${removed.toLocaleString()} row${removed === 1 ? "" : "s"}`;
-  });
-  const pending = current && filtersPending();
-  const applied = (current.state.row_filters || []).length;
-  let text = "";
-  if (filterError) text = `<span class="bad-text">${esc(filterError)}</span>`;
-  else if (counts) {
-    const removed = counts.total_rows - counts.kept_rows;
-    text =
-      `<strong>${counts.kept_rows.toLocaleString()} of ${counts.total_rows.toLocaleString()} rows kept</strong>` +
-      ` (${removed.toLocaleString()} removed).`;
-  }
-  if (pending) text += ' <span class="pending">Not applied yet: click Apply filters.</span>';
-  else if (applied && counts) text += " Applied: the later steps use only the kept rows.";
-  $("filter-summary").innerHTML = text;
-  $("apply-filters").classList.toggle("attention", !!pending);
-  $("export-catalogue").classList.toggle("disabled", !!pending);
-  $("export-catalogue").title = pending
-    ? "Apply the filters first, so the export matches the counts shown"
-    : applied
-      ? "Download a CSV file with only the rows the filters keep (the original file is not changed)"
-      : "No filters applied: this downloads the whole catalogue as a CSV file";
-}
-
-function schedulePreview() {
+  pop.hidden = true;
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(previewFilters, 250);
+  previewNumber += 1;
+  if (popAnchor) {
+    popAnchor.classList.remove("open");
+    popAnchor.setAttribute("aria-expanded", "false");
+    if (returnFocus) popAnchor.focus();
+  }
+  popColumn = null;
+  popAnchor = null;
 }
 
-async function previewFilters() {
+// The filters if the box were applied: the other filters plus this one.
+function popFilters() {
+  const number = (id) => {
+    const text = $(id).value.trim();
+    return text === "" || !Number.isFinite(Number(text)) ? null : Number(text);
+  };
+  const others = savedFilters().filter((f) => f.column !== popColumn);
+  const min = number("pop-min");
+  const max = number("pop-max");
+  const mine = min === null && max === null ? null : { column: popColumn, min, max };
+  return { filters: mine ? [...others, mine] : others, mine };
+}
+
+function popProblem() {
+  const { mine } = popFilters();
+  if (mine && mine.min !== null && mine.max !== null && mine.min > mine.max) return "The minimum is above the maximum.";
+  return "";
+}
+
+async function previewPop() {
   const number = ++previewNumber;
+  const out = $("pop-count");
+  const problem = popProblem();
+  $("pop-apply").disabled = !!problem;
+  if (problem) {
+    out.innerHTML = `<span class="bad-text">${problem}</span>`;
+    return;
+  }
+  const { filters, mine } = popFilters();
+  out.innerHTML = '<span class="muted">Counting…</span>';
   try {
-    const counts = await api("POST", "/api/filters/preview", { filters: typedFilters() });
+    const counts = await api("POST", "/api/filters/preview", { filters });
     if (number !== previewNumber) return; // a newer request is on its way
-    filterCounts = counts;
-    filterError = "";
+    const removed = mine ? counts.removed[counts.removed.length - 1] : 0;
+    const kept = `${counts.kept_rows.toLocaleString()} of ${counts.total_rows.toLocaleString()} rows kept`;
+    if (counts.kept_rows === 0) {
+      out.innerHTML = '<span class="bad-text">This would remove every row. Widen the range.</span>';
+      $("pop-apply").disabled = true;
+    } else {
+      out.innerHTML = mine
+        ? `This filter removes <strong>${rowsText(removed)}</strong> · ${kept}`
+        : `<span class="muted">No limits: this column keeps every row · ${kept}</span>`;
+    }
   } catch (error) {
     if (number !== previewNumber) return;
-    filterError = error.message;
+    out.innerHTML = `<span class="bad-text">${esc(error.message)}</span>`;
   }
-  showFilterCounts();
+}
+
+// Save the filters and, when a check was made, check the kept rows again.
+function applyFilters(filters) {
+  if (filterKey(filters) === filterKey(savedFilters())) {
+    closeFilterPop(true);
+    return;
+  }
+  if (current.preparation || current.has_model) {
+    const ok = confirm(
+      "Changing the row filters changes which rows are used, so the data split" +
+        (current.has_model ? " and the trained model are" : " is") +
+        " cleared and must be made again. Continue?",
+    );
+    if (!ok) return;
+  }
+  closeFilterPop();
+  const recheck = !!current.tables.quality;
+  act(async () => {
+    const result = await api("POST", "/api/filters", { filters });
+    const removed = result.total_rows - result.kept_rows;
+    const message = result.removed.length
+      ? `Row filters saved: ${result.kept_rows.toLocaleString()} of ${result.total_rows.toLocaleString()} rows kept (${removed.toLocaleString()} removed).`
+      : "No row filters: every row is used.";
+    if (!recheck) return { message };
+    await refresh(); // show the new chips while the check runs
+    notify(`${message} Checking the kept rows again…`);
+    return api("POST", "/api/analyse", { rows_per_batch: Number($("analyse-rows").value) });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1825,65 +1971,60 @@ $("quality-details").onclick = (event) => {
   drawQuality();
 };
 
-$("add-filter").onclick = () => {
-  filterRows.push({ column: "", min: "", max: "" });
-  filtersEdited = true;
-  drawFilters();
-  const selects = $("filters").querySelectorAll("select");
-  if (selects.length) selects[selects.length - 1].focus();
-};
+// Row filters: funnels in the table, chips above it, and the min/max box.
+$("quality").addEventListener("click", (event) => {
+  const funnel = event.target.closest("button.funnel");
+  if (!funnel) return;
+  if (popColumn === funnel.dataset.filter) closeFilterPop(true);
+  else openFilterPop(funnel.dataset.filter, funnel);
+});
 
-$("filters").oninput = $("filters").onchange = (event) => {
-  const row = event.target.closest(".filter-row");
-  const field = event.target.dataset.field;
-  if (!row || !field) return;
-  filterRows[Number(row.dataset.row)][field] = event.target.value;
-  filtersEdited = true;
-  showFilterCounts();
-  schedulePreview();
-};
-
-$("filters").onclick = (event) => {
-  const index = event.target.dataset.remove;
-  if (index === undefined) return;
-  filterRows.splice(Number(index), 1);
-  filtersEdited = true;
-  drawFilters();
-  schedulePreview();
-};
-
-$("apply-filters").onclick = () => {
-  const changes = filtersPending();
-  if (changes && (current.preparation || current.has_model)) {
-    const ok = confirm(
-      "Applying these filters changes which rows are used, so the data split" +
-        (current.has_model ? " and the trained model are" : " is") +
-        " cleared and must be made again. Continue?",
-    );
-    if (!ok) return;
+$("active-filters").addEventListener("click", (event) => {
+  const edit = event.target.closest("[data-edit]");
+  const remove = event.target.closest("[data-remove]");
+  if (remove) {
+    applyFilters(savedFilters().filter((f) => f.column !== remove.dataset.remove));
+  } else if (event.target.closest("[data-remove-all]")) {
+    applyFilters([]);
+  } else if (edit) {
+    const funnel = funnelButton(edit.dataset.edit);
+    if (funnel) {
+      funnel.scrollIntoView({ block: "nearest" });
+      openFilterPop(edit.dataset.edit, funnel);
+    } else {
+      notify("Click Check data first: the filter box opens from the data quality table.", true);
+    }
   }
-  act(async () => {
-    const result = await api("POST", "/api/filters", { filters: typedFilters() });
-    filtersEdited = false;
-    filterStateKey = null;
-    const removed = result.total_rows - result.kept_rows;
-    // A changed filter clears the data check (it covered other rows).
-    const recheck = changes ? " Click Check data to check these rows." : "";
-    return {
-      message:
-        (result.removed.length
-          ? `Filters applied: ${result.kept_rows.toLocaleString()} of ${result.total_rows.toLocaleString()} rows kept (${removed.toLocaleString()} removed).`
-          : "No filters: every row is used.") + recheck,
-    };
-  });
-};
+});
 
-$("export-catalogue").onclick = (event) => {
-  if (filtersPending()) {
+$("filter-pop").addEventListener("click", (event) => {
+  const action = event.target.closest("[data-pop]");
+  if (!action) return;
+  if (action.dataset.pop === "close") closeFilterPop(true);
+  else if (action.dataset.pop === "remove") applyFilters(savedFilters().filter((f) => f.column !== popColumn));
+  else if (action.dataset.pop === "apply" && !action.disabled) applyFilters(popFilters().filters);
+});
+
+$("filter-pop").addEventListener("input", () => {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(previewPop, 250);
+});
+
+$("filter-pop").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeFilterPop(true);
+  if (event.key === "Enter" && event.target.tagName === "INPUT" && !$("pop-apply").disabled) {
     event.preventDefault();
-    notify("Apply the filters first, so the exported catalogue matches the counts shown.", true);
+    applyFilters(popFilters().filters);
   }
-};
+});
+
+// A click elsewhere closes the box; it follows its funnel on resize.
+document.addEventListener("mousedown", (event) => {
+  if (popColumn === null) return;
+  if ($("filter-pop").contains(event.target) || event.target.closest("button.funnel")) return;
+  closeFilterPop();
+});
+window.addEventListener("resize", placeFilterPop);
 
 for (const id of ["train-percent", "validation-percent"]) $(id).addEventListener("input", updateSplitPercent);
 $("stratify-column").onchange = () => {
