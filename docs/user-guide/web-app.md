@@ -82,10 +82,10 @@ Scans the whole file for missing, non-numeric and infinite values and shows
 correlations (from a sample of up to 20,000 rows). The quality table lists,
 per column, n<sub>missing</sub> (blank or NaN), n<sub>bad</sub> (every
 unusable value), n<sub>good</sub> and % good. **Show details** adds each cause
-of bad values and the range, mean and spread of the good values. Tick
-**Also count "no measurement" codes as bad** to count values such as -9999
-or 99 as bad too; a warning then names any input or target holding them.
-The report only reports: rows with bad values in the selected columns are
+of bad values and the range, mean and spread of the good values. A NaN
+counts as missing (not as infinite), so each bad value is counted once.
+Placeholder values such as -9999 or 99 count as ordinary numbers: use a row
+filter to remove them. The report only reports: rows with bad values in the selected columns are
 skipped automatically later.
 
 **Row filters** keep only the rows whose value of a column lies between a

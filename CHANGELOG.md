@@ -34,13 +34,11 @@ The release checklist is in
   box to see other columns.
 - **Data report (Check the data).** The quality table now reads
   variable | n<sub>missing</sub> | n<sub>bad</sub> | n<sub>good</sub> | % good.
-  n<sub>bad</sub> counts every unusable value (missing, non-numeric,
-  infinite and, when ticked, "no measurement" codes). **Show details** adds
-  each cause and the range, mean and spread of the good values.
-- **"No measurement" codes.** Optionally count values such as -9999, -999
-  or 99 as bad. They are left out of the statistics and correlations, and
-  a warning names any input or target that holds them (the report never
-  removes rows).
+  n<sub>missing</sub> counts blank and NaN cells; n<sub>bad</sub> counts
+  every unusable value (missing, non-numeric or infinite), each in exactly
+  one cause. **Show details** adds each cause and the range, mean and spread
+  of the good values. Placeholder values such as -9999 are ordinary numbers
+  here; remove them with a row filter.
 - **Row filters (Check the data).** Keep only rows whose value of any
   column lies between a minimum and a maximum; add as many filters as you
   like. The counts (rows outside each range, rows kept) update as you type.

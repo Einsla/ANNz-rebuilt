@@ -124,9 +124,6 @@ class PrepareBody(BaseModel):
 
 class AnalyseBody(BaseModel):
     rows_per_batch: int = Field(50_000, ge=1_000, le=1_000_000)
-    # Count values such as -9999 as bad ("no measurement" codes).
-    flag_sentinels: bool = False
-    sentinels: List[float] = [-9999.0, -999.0, 99.0]
 
 
 class RowFilterBody(BaseModel):
@@ -551,13 +548,6 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         require_idle()
         path = require_catalogue()
         selected = list(dict.fromkeys(ws.state["inputs"] + ws.state["targets"]))
-        with ws.lock:
-            ws.state["sentinels"] = {
-                "enabled": body.flag_sentinels,
-                "values": list(body.sentinels),
-            }
-            ws.save()
-        sentinels = body.sentinels if body.flag_sentinels else []
 
         def work(runner):
             runner.report("Scanning the catalogue in batches...", 0.1)
@@ -566,13 +556,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 separator=ws.separator,
                 rows_per_batch=body.rows_per_batch,
                 sample_columns=selected,
-                sentinels=sentinels,
             )
-            if sentinels:
-                # Sentinel values must not enter the correlations either.
-                sample = sample.apply(pd.to_numeric, errors="coerce").mask(
-                    lambda frame: frame.isin(sentinels)
-                )
             columns = [name for name in selected if name in sample.columns]
             numbers = (
                 sample.loc[:, columns]
@@ -1292,10 +1276,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         }
 
     def data_settings() -> dict:
-        """Data-step choices kept in project ZIPs (5.9.0)."""
+        """Data-step choices kept in project ZIPs (5.9.0): the row filters."""
         return {
             "row_filters": [dict(f) for f in ws.state["row_filters"]],
-            "sentinels": dict(ws.state["sentinels"]),
         }
 
     @app.get("/api/download/model")
@@ -1429,9 +1412,6 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             ]
         except (ValueError, TypeError, AttributeError):
             ws.state["row_filters"] = []
-        sentinels = training_config.get("sentinels")
-        if isinstance(sentinels, dict):
-            ws.state["sentinels"].update(sentinels)
 
     @app.post("/api/open/project")
     def open_project(file: UploadFile = UPLOADED_FILE):

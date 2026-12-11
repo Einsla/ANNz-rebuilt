@@ -88,12 +88,7 @@
     <section id="step-check" data-title="Check the data" data-optional="true"
              data-todo="Click Check data to look for bad values and correlations, or skip this step.">
       <p class="hint">Scans the whole file for missing, non-numeric and infinite values, and shows correlations from a sample of up to 20,000 rows. Rows with bad values in an input or target are skipped automatically later. To remove more rows, add a row filter below.</p>
-      <div class="row">
-        <button id="analyse">Check data</button>
-        <label><input type="checkbox" id="flag-sentinels"> Also count "no measurement" codes as bad</label>
-        <label>Codes <span class="term" tabindex="0" data-tip="Numbers some catalogues write instead of a missing value, for example -9999 or 99 for an unmeasured magnitude. With the box ticked they count as bad in the report and are left out of the statistics and correlations. The report does not remove rows: add a row filter for that.">?</span>
-          <input type="text" id="sentinel-values" value="-9999, -999, 99" size="16"></label>
-      </div>
+      <button id="analyse">Check data</button>
       <details class="advanced"><summary>Advanced settings</summary>
         <div class="row">
           <label>Rows read at a time <input type="number" id="analyse-rows" value="50000" min="1000" step="1000"></label>
@@ -102,16 +97,15 @@
       </details>
       <div id="check-results">
         <h3>Data quality <span class="muted">(whole catalogue)</span></h3>
-        <p class="hint">n<sub>missing</sub>: blank or NaN. n<sub>bad</sub>: every unusable value (missing, non-numeric, infinite<span class="sentinel-note">, "no measurement" codes</span>). n<sub>good</sub> = rows &minus; n<sub>bad</sub>.</p>
+        <p class="hint">n<sub>missing</sub>: blank or NaN. n<sub>bad</sub>: every unusable value (missing, non-numeric or infinite). n<sub>good</sub> = rows &minus; n<sub>bad</sub>.</p>
         <div id="quality" class="table-wrap"></div>
-        <p id="sentinel-warning" class="bad-text" hidden></p>
         <label id="quality-details-toggle"><input type="checkbox" id="quality-details"> Show details (each cause of bad values, and the range, mean and spread of the good values)</label>
         <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>
       </div>
 
       <h3>Row filters <span class="badge">Optional</span>
         <span class="term" tabindex="0" data-tip="Keep only rows whose value of a column lies inside a range, for example 0.01 &le; z &le; 0.3. The catalogue file is never changed: the app keeps a list of hidden rows, so widening or removing a filter brings the rows back.">?</span></h3>
-      <p class="hint">Pick any column and a minimum and/or maximum (both included; leave one empty for no limit). A row whose value in that column is missing or bad is removed too.
+      <p class="hint">Pick any column and a minimum and/or maximum (both included; leave one empty for no limit). A row whose value in that column is missing or bad is removed too. Use a filter to drop placeholder values such as -9999 or 99.
         The counts update as you type. <strong>Apply filters</strong> makes the later steps use only the kept rows (any data split or trained model made before is cleared).</p>
       <div id="filters"></div>
       <div class="row">

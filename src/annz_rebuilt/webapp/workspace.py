@@ -87,8 +87,6 @@ DEFAULT_STATE: dict[str, Any] = {
     # each column lies in [min, max] go on to the later steps. The catalogue
     # file itself is never changed. [{"column": "z", "min": 0, "max": 1}]
     "row_filters": [],
-    # Values counted as bad in the data report ("no measurement" codes).
-    "sentinels": {"enabled": False, "values": [-9999.0, -999.0, 99.0]},
     "uncertainty": {
         "sigma_input_method": "jacobian",
         "mc_draws": 100,

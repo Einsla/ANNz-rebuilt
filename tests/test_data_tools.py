@@ -122,22 +122,19 @@ def test_bad_filters_are_refused():
         )
 
 
-def test_report_counts_bad_and_good_values_with_codes():
+def test_report_counts_missing_bad_and_good_values():
     frame = pd.DataFrame(
-        {"m": [1.0, -9999.0, np.nan, np.inf, 2.0], "t": ["a", 1, 2, 3, 99]}
+        {"m": [1.0, -9999.0, np.nan, np.inf, 2.0], "t": ["a", 1, 2, 3, None]}
     )
     data = frame.to_csv(index=False).encode()
-    summary, _, rows = analyze_catalogue_csv(io.BytesIO(data), sentinels=[-9999, 99])
+    summary, _, rows = analyze_catalogue_csv(io.BytesIO(data))
     by_name = summary.set_index("variable")
     assert rows == 5
     m = by_name.loc["m"]
-    assert (m["missing"], m["non_finite"], m["sentinel"], m["bad"], m["good"]) == (
-        1, 1, 1, 3, 2,
-    )
-    assert m["percent_good"] == pytest.approx(40.0)
-    assert m["maximum"] == 2.0 and m["minimum"] == 1.0
+    # NaN is missing (never also infinite); -9999 is an ordinary number.
+    assert (m["missing"], m["non_finite"], m["bad"], m["good"]) == (1, 1, 2, 3)
+    assert m["percent_good"] == pytest.approx(60.0)
+    assert m["minimum"] == -9999.0 and m["maximum"] == 2.0
     t = by_name.loc["t"]
-    assert (t["non_numeric"], t["sentinel"], t["good"]) == (1, 1, 3)
-    # Without codes, -9999 is a good number.
-    plain, _, _ = analyze_catalogue_csv(io.BytesIO(data))
-    assert plain.set_index("variable").loc["m", "good"] == 3
+    assert (t["missing"], t["non_numeric"], t["bad"], t["good"]) == (1, 1, 2, 3)
+    assert "sentinel" not in summary.columns

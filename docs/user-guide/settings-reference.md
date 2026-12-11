@@ -28,9 +28,7 @@ The order inside each block is random but fixed by the seed.
 
 | Setting | Default | Change it when |
 |---|---|---|
-| Also count "no measurement" codes as bad | off | the catalogue writes numbers such as -9999 or 99 for a missing value |
-| Codes | -9999, -999, 99 | your catalogue uses other codes |
-| Row filters | none | you want to keep only a range of a column (for example 0.01 ≤ z ≤ 0.3); each filter has a column, a minimum and a maximum (either may be empty) |
+| Row filters | none | you want to keep only a range of a column (for example 0.01 ≤ z ≤ 0.3), or to drop placeholder values such as -9999; each filter has a column, a minimum and a maximum (either may be empty) |
 | Rows read at a time *(Advanced)* | 50,000 | the computer runs short of memory (lower it) |
 
 ## Describe the network

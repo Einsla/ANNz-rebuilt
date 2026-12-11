@@ -1082,9 +1082,6 @@ function render() {
 }
 
 function fillPreparationForm(config) {
-  const sentinels = current.state.sentinels || {};
-  $("flag-sentinels").checked = !!sentinels.enabled;
-  if (sentinels.values) $("sentinel-values").value = sentinels.values.join(", ");
   if (!config) return;
   $("train-percent").value = Math.round(config.train_fraction * 100);
   $("validation-percent").value = Math.round(config.validation_fraction * 100);
@@ -1114,7 +1111,7 @@ function drawQuality() {
   };
   const columns = ["variable", "n<sub>missing</sub>", "n<sub>bad</sub>", "n<sub>good</sub>", "% good"];
   if (details) {
-    columns.push("non-numeric", "infinite", '"no measurement" code', "minimum", "maximum", "mean", "spread");
+    columns.push("non-numeric", "infinite", "minimum", "maximum", "mean", "spread");
   }
   const rows = table.rows.map((row) => {
     const total = at(row, "rows");
@@ -1126,7 +1123,6 @@ function drawQuality() {
       out.push(
         at(row, "non_numeric"),
         at(row, "non_finite"),
-        at(row, "sentinel") ?? 0,
         at(row, "minimum"),
         at(row, "maximum"),
         at(row, "mean"),
@@ -1136,17 +1132,6 @@ function drawQuality() {
     return out.map((v, i) => (i === 0 ? esc(v) : v));
   });
   drawTable("quality", { columns, rows });
-  showWhen(".sentinel-note", !!(current.state.sentinels || {}).enabled);
-  // Codes are only reported: training would still use them as numbers.
-  const used = [...current.state.inputs, ...current.state.targets];
-  const coded = table.rows
-    .filter((row) => used.includes(at(row, "variable")) && (at(row, "sentinel") || 0) > 0)
-    .map((row) => `${esc(at(row, "variable"))} (${at(row, "sentinel").toLocaleString()})`);
-  $("sentinel-warning").innerHTML = coded.length
-    ? `&#9888; "No measurement" codes in inputs or targets: ${coded.join(", ")}. The report only counts them; ` +
-      "training would still use them as numbers. Add a row filter (for example a maximum below 99 or a minimum above -999) to remove those rows."
-    : "";
-  $("sentinel-warning").hidden = !coded.length;
 }
 
 // Filter rows as typed: {column, min, max} with the bounds as typed text.
@@ -1734,20 +1719,7 @@ $("error-columns").addEventListener("input", (event) => {
 });
 
 $("analyse").onclick = () =>
-  act(() => {
-    const sentinels = $("sentinel-values")
-      .value.split(/[\s,;]+/)
-      .filter((t) => t !== "")
-      .map(Number);
-    if (sentinels.some((v) => !Number.isFinite(v))) {
-      throw new Error('The "no measurement" codes must be numbers separated by commas, e.g. -9999, 99.');
-    }
-    return api("POST", "/api/analyse", {
-      rows_per_batch: Number($("analyse-rows").value),
-      flag_sentinels: $("flag-sentinels").checked,
-      sentinels,
-    });
-  });
+  act(() => api("POST", "/api/analyse", { rows_per_batch: Number($("analyse-rows").value) }));
 
 $("quality-details").onchange = drawQuality;
 
