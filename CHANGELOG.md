@@ -16,6 +16,24 @@ From version 3.0.0 the project uses semantic versioning (MAJOR.MINOR.PATCH):
 The release checklist is in
 [docs/development/contributing.md](docs/development/contributing.md#versioning-and-releases).
 
+## [Unreleased]
+
+### Changed
+- **Faster start.** The page no longer waits for PyTorch to load: the app
+  loads it in the background once the page is up, and Train > Advanced
+  "Compute on" says "Checking whether this computer has a GPU..." until it
+  knows. On a PC with the GPU build of PyTorch the page was usable after
+  about 9 seconds; most of that was PyTorch.
+- The browser opens as soon as the server answers instead of after a fixed
+  1.5 second wait.
+
+### Added
+- **Loading screen.** `Run_ANNzPlus.bat` opens an animated loading screen
+  (a turning galaxy with a small neural network, a progress bar and tips)
+  the moment it starts, and it switches to the app when the app answers.
+  It is a file on the disk (`webapp/static/loading.html`) that asks the app
+  for a tiny image, `GET /api/ready`, until it gets one.
+
 ## [5.9.0] - 2026-12-11
 
 ### Added

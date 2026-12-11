@@ -28,7 +28,8 @@ usually just as fast without it.
 1. Download the repository (**Code → Download ZIP**) and extract it.
 2. Double-click `Install_ANNzPlus.bat`.
 3. Start **ANNzPlus Python** from the Desktop shortcut, or double-click
-   `Run_ANNzPlus.bat`. Your browser opens the app at `http://127.0.0.1:8765/`.
+   `Run_ANNzPlus.bat`. Your browser shows a loading screen at once and
+   switches to the app at `http://127.0.0.1:8765/` when it is ready.
 
 To update later, close the app and double-click `Update_ANNzPlus.bat`; it
 keeps the installed packages, so there is no need to delete the folder.

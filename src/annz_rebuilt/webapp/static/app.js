@@ -2373,9 +2373,28 @@ $("safeguards").onchange = () =>
 // Scheduler settings only affect future training, so the model is kept.
 // The compute device (Train > Advanced). Without a usable GPU only CPU is
 // offered, and the hint says why.
+// PyTorch loads in the background after the app starts, so the first page
+// load may say "checking"; the answer is then fetched once it is known.
+let deviceCheck = null;
 function renderDevice(device) {
   if (!device) return;
   const select = $("device");
+  if (device.checking) {
+    select.disabled = true;
+    $("device-help").textContent = "Checking whether this computer has a GPU...";
+    if (!deviceCheck) {
+      deviceCheck = api("GET", "/api/device")
+        .then((answer) => {
+          if (current) current.device = answer;
+          renderDevice(answer);
+        })
+        .catch(() => {})
+        .finally(() => {
+          deviceCheck = null;
+        });
+    }
+    return;
+  }
   const gpu = device.gpu_available;
   for (const option of select.options) {
     option.hidden = !gpu && option.value !== "cpu";

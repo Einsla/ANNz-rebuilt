@@ -86,6 +86,16 @@ def device_info() -> dict:
 _DEVICE_INFO: dict | None = None
 
 
+def device_info_if_ready() -> dict | None:
+    """The answer of :func:`device_info` if it is known, else None.
+
+    Finding out loads PyTorch, which takes several seconds (more for the GPU
+    build). The web app asks this instead so the page never waits for it;
+    the app loads PyTorch in the background at start-up.
+    """
+    return None if _DEVICE_INFO is None else dict(_DEVICE_INFO)
+
+
 def _device(torch, requested: str):
     if requested == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")

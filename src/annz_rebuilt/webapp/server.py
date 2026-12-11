@@ -49,6 +49,7 @@ from ..model_bundle import create_model_bundle, open_model_bundle
 from ..neural_network import (
     DEVICE_CHOICES,
     device_info,
+    device_info_if_ready,
     evaluate_model,
     normalise_lr_scheduler,
     train_model,
@@ -231,6 +232,13 @@ class CompareBody(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+# A transparent 1x1 GIF for GET /api/ready.
+READY_GIF = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04"
+    b"\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+)
+
+
 def create_app(workspace_folder: str | Path) -> FastAPI:
     """Build the web app around one workspace folder."""
     app = FastAPI(title="ANNzPlus Python", version=__version__)
@@ -248,8 +256,19 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             return "auto"
         return chosen
 
-    def device_state() -> dict:
-        info = device_info()
+    def device_state(wait: bool = True) -> dict:
+        """The device setting and what this computer can use.
+
+        With ``wait=False`` the answer does not wait for PyTorch to load: while
+        it is still loading, ``checking`` is True and the page asks again with
+        GET /api/device.
+        """
+        if wait:
+            info = device_info()
+        else:
+            info = device_info_if_ready()
+            if info is None:
+                return {"setting": ws.device, "saved_setting": ws.device, "checking": True}
         chosen = run_device()
         uses_gpu = info["gpu_available"] and chosen in ("auto", "cuda")
         return {
@@ -465,7 +484,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                         reverse=True,
                     ),
                     "job": jobs.snapshot(),
-                    "device": device_state(),
+                    "device": device_state(wait=False),
                 }
             )
         )
@@ -732,6 +751,24 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         return {"ok": True}
 
     # -- settings: output, safeguards, error columns, uncertainty -----------------
+
+    @app.get("/api/ready")
+    def ready():
+        """A 1x1 image the loading screen asks for until the app answers.
+
+        It is an image because the loading screen is opened from the disk,
+        where a page may load images from this address but not read data.
+        """
+        return Response(
+            content=READY_GIF,
+            media_type="image/gif",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/device")
+    def get_device():
+        """The device state, waiting for PyTorch to load if it has not yet."""
+        return device_state()
 
     @app.post("/api/device")
     def set_device(body: DeviceBody):
