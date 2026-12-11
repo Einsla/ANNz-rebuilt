@@ -25,7 +25,10 @@ The release checklist is in
   highlighting: click a name,
   Shift+click a range, Ctrl+click to add or remove one, then press Space or
   **Tick highlighted** to tick them (or untick them when all are ticked).
-  Arrow keys move the highlight (Shift extends it).
+  Arrow keys move the highlight (Shift extends it). The buttons have icons:
+  Select all and Clear are joined as one pair for the columns shown, and the
+  main button names what it will do ("Tick 3 highlighted", or "Untick" when
+  they are all ticked). A button that would change nothing is greyed out.
 - **Matching error columns.** Each input's error choice has its own search
   box, filled in with the input's name, so the likely error columns are
   listed first (for z: zErr; for deVAB_u: deVABErr_u; for mag_g: mag_g_err,

@@ -261,6 +261,16 @@ function esc(value) {
 // The ticks live here until "Use these variables" sends them to the server.
 // ---------------------------------------------------------------------------
 
+// Small outline icons (decorative: every button also has a text label).
+const PICKER_ICON = (path) =>
+  `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${path}</svg>`;
+const PICKER_ICONS = {
+  search: PICKER_ICON('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  all: PICKER_ICON('<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12.5 3 3 5-6"/>'),
+  clear: PICKER_ICON('<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m9 9 6 6m0-6-6 6"/>'),
+  tick: PICKER_ICON('<path d="M4 6h9M4 12h9M4 18h6"/><path d="m14 16 2.5 2.5L21 13"/>'),
+};
+
 class ColumnPicker {
   // buttons: false leaves out Select all / Clear / Tick highlighted (the
   // Targets list, which usually has only one or two ticks).
@@ -273,15 +283,19 @@ class ColumnPicker {
     this.cursor = null;
     this.query = "";
     this.savedKey = null;
+    this.buttons = buttons;
     this.el.innerHTML =
-      '<div class="picker-tools">' +
-      '<input type="search" class="search" placeholder="Search columns">' +
+      '<div class="picker-search">' + PICKER_ICONS.search +
+      '<input type="search" class="search" placeholder="Search columns" aria-label="Search columns"></div>' +
       (buttons
-        ? '<button type="button" class="secondary small" data-act="all">Select all</button>' +
-          '<button type="button" class="secondary small" data-act="clear">Clear</button>' +
-          '<button type="button" class="secondary small" data-act="tick" title="Tick the highlighted columns (Space)">Tick highlighted</button>'
+        ? '<div class="picker-tools" role="toolbar" aria-label="Tick columns">' +
+          '<div class="btn-group" role="group" aria-label="Tick or untick the columns shown">' +
+          `<button type="button" class="tool" data-act="all" title="Tick every column shown">${PICKER_ICONS.all}<span>Select all</span></button>` +
+          `<button type="button" class="tool" data-act="clear" title="Untick every column shown">${PICKER_ICONS.clear}<span>Clear</span></button>` +
+          "</div>" +
+          `<button type="button" class="tool primary-tool" data-act="tick" title="Tick or untick the highlighted columns (Space)">${PICKER_ICONS.tick}<span class="tick-label">Tick highlighted</span><kbd>Space</kbd></button>` +
+          "</div>"
         : "") +
-      "</div>" +
       '<div class="picker-list" tabindex="0" role="listbox" aria-multiselectable="true"></div>' +
       '<div class="picker-count muted"></div>';
     this.search = this.el.querySelector(".search");
@@ -298,8 +312,10 @@ class ColumnPicker {
         this.move(1, false);
       }
     };
-    this.el.querySelector(".picker-tools").onclick = (event) => {
-      const action = event.target.dataset && event.target.dataset.act;
+    const tools = this.el.querySelector(".picker-tools");
+    if (tools) tools.onclick = (event) => {
+      const button = event.target.closest("button");
+      const action = button && !button.disabled && button.dataset.act;
       if (action === "all") this.visible().forEach((c) => this.ticked.add(c));
       if (action === "clear") this.visible().forEach((c) => this.ticked.delete(c));
       if (action === "tick") this.tickHighlighted();
@@ -348,11 +364,29 @@ class ColumnPicker {
           })
           .join("")
       : '<p class="muted">No column matches the search.</p>';
+    this.updateTools(shown);
     const lit = this.highlighted.size;
     this.count.textContent =
       `${this.ticked.size} of ${this.columns.length} ticked` +
       (lit ? `, ${lit} highlighted` : "") +
       (this.query ? ` (showing ${shown.length})` : "");
+  }
+
+  // Buttons show what they would do now: disabled when they would change
+  // nothing, and "Untick" when every highlighted column is already ticked.
+  updateTools(shown) {
+    if (!this.buttons) return;
+    const button = (act) => this.el.querySelector(`[data-act="${act}"]`);
+    button("all").disabled = !shown.length || shown.every((c) => this.ticked.has(c));
+    button("clear").disabled = !shown.some((c) => this.ticked.has(c));
+    const lit = [...this.highlighted].filter((c) => this.columns.includes(c));
+    const untick = lit.length > 0 && lit.every((c) => this.ticked.has(c));
+    const tick = button("tick");
+    tick.disabled = lit.length === 0;
+    tick.classList.toggle("untick", untick);
+    tick.querySelector(".tick-label").textContent = lit.length
+      ? `${untick ? "Untick" : "Tick"} ${lit.length} highlighted`
+      : "Tick highlighted";
   }
 
   onClick(event) {
@@ -1093,6 +1127,8 @@ function render() {
   });
   for (const id of ["lr-factor", "lr-patience", "lr-min"]) $(id).disabled = !lr.enabled;
   updateSplitPercent();
+  // The loop above re-enabled every button; the picker's depend on its state.
+  for (const picker of Object.values(pickers)) picker.updateTools(picker.visible());
   updateSearchCount();
   drawWizard();
   filledForms = true;
