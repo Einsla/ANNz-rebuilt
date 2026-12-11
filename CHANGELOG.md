@@ -26,15 +26,18 @@ The release checklist is in
   Shift+click a range, Ctrl+click to add or remove one, then press Space or
   **Tick highlighted** to tick them (or untick them when all are ticked).
   Arrow keys move the highlight (Shift extends it). The buttons have icons:
-  Select all and Clear are joined as one pair for the columns shown, and the
+  Select all (green, tick icon) and Clear (soft red, bin icon) are joined as
+  one pair for the columns shown, and the
   main button names what it will do ("Tick 3 highlighted", or "Untick" when
   they are all ticked). A button that would change nothing is greyed out.
 - **Matching error columns.** Each input's error choice has its own search
-  box, filled in with the input's name, so the likely error columns are
-  listed first (for z: zErr; for deVAB_u: deVABErr_u; for mag_g: mag_g_err,
-  magerr_g, err_g, g_err). Short parts such as a band letter must match
-  exactly; names containing err, sig or unc rank higher. Edit or clear the
-  box to see other columns.
+  box (empty, with a grey "Search error column…" placeholder and a
+  magnifier). Even with nothing typed, the likely error columns are listed
+  first (for z: zErr; for deVAB_u: deVABErr_u; for mag_g: mag_g_err,
+  magerr_g, err_g, g_err), and the best one is marked "suggested" in green,
+  with a small green button to choose it. Short parts such as a band letter
+  must match exactly; names containing err, sig or unc rank higher. Type in
+  the box to search all columns.
 - **Data report (Check the data).** The quality table now reads
   variable | n<sub>missing</sub> | n<sub>bad</sub> | n<sub>good</sub> | % good.
   n<sub>missing</sub> counts blank and NaN cells; n<sub>bad</sub> counts
@@ -43,8 +46,8 @@ The release checklist is in
   of the good values. Placeholder values such as -9999 are ordinary numbers
   here; remove them with a row filter.
 - **Check the data, in order.** The step now reads top to bottom: 1. row
-  filters (optional), 2. Check data, 3. the data quality and correlations,
-  4. Export catalogue.
+  filters (optional), 2. Check data, 3. the data quality table, 4. Export
+  catalogue (right under the quality table), then the correlations.
   With filters applied, the check covers only the rows they keep, and
   changing the filters clears an earlier check. A check made with other
   filters (or before 5.9.0) is marked out of date with a warning.

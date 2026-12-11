@@ -272,6 +272,15 @@ button.tool:hover:not(:disabled) { background: var(--accent-soft); color: var(--
 button.tool:active:not(:disabled) { background: #d3defa; }
 button.tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; position: relative; z-index: 1; }
 button.tool:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Select all (adds ticks) in green, Clear (removes ticks) in a soft red. The
+   icon and the word carry the meaning too, so colour is never the only cue. */
+.btn-group button.tool[data-act="all"] { background: #eef8f2; color: var(--good); }
+.btn-group button.tool[data-act="all"]:hover:not(:disabled) { background: #dcf1e5; color: #17603c; }
+.btn-group button.tool[data-act="all"]:active:not(:disabled) { background: #c8e8d6; }
+.btn-group button.tool[data-act="clear"] { background: #fdf1f0; color: var(--bad); }
+.btn-group button.tool[data-act="clear"]:hover:not(:disabled) { background: #f9e0de; color: #8f1d17; }
+.btn-group button.tool[data-act="clear"]:active:not(:disabled) { background: #f3cdca; }
+.btn-group button.tool:disabled { background: var(--paper); color: var(--muted); opacity: 1; }
 button.tool .icon { width: 1rem; height: 1rem; flex: none; }
 .icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 button.primary-tool { background: var(--accent); color: white; border-color: var(--accent); }
@@ -328,4 +337,18 @@ table.split-check th.group { text-align: center; border-bottom: 2px solid var(--
 table.split-check .left { text-align: left; }
 /* Error columns: label, own search box, then the choice. */
 .error-pick { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.88rem; }
-.error-pick .error-note { font-size: 0.75rem; }
+.error-pick .picker-search { margin-bottom: 0; }
+.error-note { font-size: 0.75rem; color: var(--muted); min-height: 1.4rem; display: flex; align-items: center; }
+/* The suggested error column: a small green pill under the dropdown. */
+.suggest-pill {
+  display: inline-flex; align-items: center; gap: 0.25rem; max-width: 100%;
+  font: inherit; font-size: 0.72rem; font-weight: 600; line-height: 1.2;
+  padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid #a6d8bd;
+  background: #e8f6ee; color: var(--good); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+button.suggest-pill:hover { background: var(--good); color: white; border-color: var(--good); }
+button.suggest-pill:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
+.suggest-pill.done { cursor: default; font-weight: 500; }
+.suggest-pill .icon { width: 0.8rem; height: 0.8rem; flex: none; }
+select option.suggested { color: var(--good); font-weight: 600; }

@@ -80,7 +80,7 @@
       <h3>Measurement-error columns <span class="badge">Optional</span>
         <span class="term" tabindex="0" data-tip="The 1-sigma uncertainty of each input, in the same units. Errors are never network inputs. They give sigma_input (the part of the prediction's uncertainty that comes from the input errors) and can be used as training noise.">?</span></h3>
       <p class="hint">For each input, pick the column holding its 1-sigma error, or leave it as "Not provided". Saved as soon as you change it.
-        Each input has its own search box, filled in with the input's name, so the likely error columns (for example magerr_g, mag_g_err or err_g for mag_g) are listed first. Change or clear it to see other columns.</p>
+        Each input has its own search box. The likely error columns (for example magerr_g, mag_g_err or err_g for mag_g) are listed first, and the best one is marked <span class="good-text">suggested</span>. Type in the box to search all columns.</p>
       <div id="error-columns" class="grid-form"></div>
     </section>
 
@@ -120,13 +120,16 @@
         <p id="quality-stale" class="bad-text" hidden>&#9888; This check was made before the current row filters, so it still covers other rows. Click <strong>Check data</strong> again.</p>
         <div id="quality" class="table-wrap"></div>
         <label id="quality-details-toggle"><input type="checkbox" id="quality-details"> Show details (each cause of bad values, and the range, mean and spread of the good values)</label>
-        <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>
       </div>
 
-      <!-- 4. Export, once the rows have been checked. -->
+      <!-- 4. Export, right under the quality table (shown even before a check). -->
       <h3>4. Export catalogue <span class="badge">Optional</span></h3>
       <p class="hint" id="export-hint">Downloads the catalogue as a CSV file with only the rows the applied filters keep (all rows when there are no filters). The original file is not changed.</p>
       <a class="button secondary" id="export-catalogue" href="/api/download/catalogue">Export catalogue</a>
+
+      <div id="correlations-box">
+        <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>
+      </div>
     </section>
 
     <!-- Split ------------------------------------------------------------>

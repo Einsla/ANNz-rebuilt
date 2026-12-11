@@ -267,8 +267,9 @@ const PICKER_ICON = (path) =>
 const PICKER_ICONS = {
   search: PICKER_ICON('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
   all: PICKER_ICON('<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12.5 3 3 5-6"/>'),
-  clear: PICKER_ICON('<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m9 9 6 6m0-6-6 6"/>'),
+  clear: PICKER_ICON('<path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 0 0 2 1.8h7a2 2 0 0 0 2-1.8l1-12M9 7V4.8a.8.8 0 0 1 .8-.8h4.4a.8.8 0 0 1 .8.8V7"/>'),
   tick: PICKER_ICON('<path d="M4 6h9M4 12h9M4 18h6"/><path d="m14 16 2.5 2.5L21 13"/>'),
+  check: PICKER_ICON('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
 };
 
 class ColumnPicker {
@@ -1008,6 +1009,7 @@ function render() {
 
   // Check data
   $("check-results").hidden = !current.tables.quality;
+  $("correlations-box").hidden = !current.tables.correlations;
   const filtered = (s.row_filters || []).length > 0;
   // A check made with other filters (or by an older version) is out of date.
   const checkedWith = s.quality_row_filters;
@@ -1587,8 +1589,9 @@ function plannedCount(plan) {
   return seen.size;
 }
 
-// Error columns: one box per input, each with its own search box that starts
-// with the input's name, so likely error columns come first. Matching is
+// Error columns: one box per input, each with its own search box. The box
+// starts empty, but columns matching the input's name still come first and
+// the best one is marked "suggested". Matching is
 // forgiving: short parts such as a band letter (the "g" of mag_g) must be a
 // whole part of the column name; longer parts may appear inside a part
 // ("mag" in magerr_g); names that look like errors (err, sig, unc) rank
@@ -1622,26 +1625,51 @@ function errorMatchScore(column, query) {
   return score > 0 ? score : null;
 }
 
+// The search box starts empty. The list is then ranked by how well each
+// column matches the input's own name (best first, then the rest in file
+// order), and the best match is marked "suggested". Typing narrows the list
+// to the columns matching what was typed.
+function errorSuggestion(candidates, input) {
+  let best = null;
+  candidates.forEach((c, i) => {
+    const score = errorMatchScore(c, input);
+    if (score !== null && (!best || score > best.score)) best = { c, i, score };
+  });
+  return best ? best.c : null;
+}
+
 function errorChoices(s, input) {
   const candidates = s.columns.filter((c) => !s.inputs.includes(c) && !s.targets.includes(c));
-  const query = (errorQueries[input] ?? input).trim();
-  if (!query) return { list: candidates, matched: candidates.length };
-  const ranked = candidates
-    .map((c, i) => ({ c, i, score: errorMatchScore(c, query) }))
-    .filter((x) => x.score !== null)
-    .sort((a, b) => b.score - a.score || a.i - b.i)
-    .map((x) => x.c);
-  return { list: ranked, matched: ranked.length };
+  const query = (errorQueries[input] || "").trim();
+  const rank = (text, keepRest) => {
+    const scored = candidates.map((c, i) => ({ c, i, score: errorMatchScore(c, text) }));
+    const hits = scored.filter((x) => x.score !== null).sort((a, b) => b.score - a.score || a.i - b.i);
+    const rest = keepRest ? scored.filter((x) => x.score === null) : [];
+    return { list: [...hits, ...rest].map((x) => x.c), matched: hits.length };
+  };
+  return { ...rank(query || input, !query), typed: !!query, suggested: errorSuggestion(candidates, input) };
 }
 
 function errorOptions(s, input) {
   const chosen = s.error_columns[input] || "";
-  const { list, matched } = errorChoices(s, input);
+  const { list, matched, typed, suggested } = errorChoices(s, input);
   const shown = chosen && !list.includes(chosen) ? [chosen, ...list] : list;
   const options = ["", ...shown]
-    .map((c) => `<option value="${esc(c)}"${c === chosen ? " selected" : ""}>${c ? esc(c) : "Not provided"}</option>`)
+    .map((c) => {
+      const label = c ? esc(c) + (c === suggested ? " \u2014 suggested" : "") : "Not provided";
+      return `<option value="${esc(c)}"${c === suggested ? ' class="suggested"' : ""}${c === chosen ? " selected" : ""}>${label}</option>`;
+    })
     .join("");
-  const note = matched ? `${matched} match${matched === 1 ? "" : "es"}, best first` : "No match: clear or change the search";
+  let note;
+  if (typed) {
+    note = matched ? `${matched} match${matched === 1 ? "" : "es"}` : "No match: change or clear the search";
+  } else if (suggested && suggested !== chosen) {
+    note = `<button type="button" class="suggest-pill" data-use="${esc(suggested)}" data-for="${esc(input)}" title="Choose the suggested column">${PICKER_ICONS.check}Suggested: ${esc(suggested)} \u00b7 use</button>`;
+  } else if (suggested) {
+    note = `<span class="suggest-pill done">${PICKER_ICONS.check}Suggested column chosen</span>`;
+  } else {
+    note = "No suggestion: pick one or search";
+  }
   return { options, note };
 }
 
@@ -1651,12 +1679,12 @@ function drawErrorColumns(s) {
     ? s.inputs
         .map((input) => {
           const { options, note } = errorOptions(s, input);
-          const query = errorQueries[input] ?? input;
           return (
             `<div class="error-pick" data-for="${esc(input)}"><span>Error for <strong>${esc(input)}</strong></span>` +
-            `<input type="search" class="search error-search" data-search="${esc(input)}" value="${esc(query)}" placeholder="Search columns" title="Search the columns for this input's error">` +
-            `<select data-input="${esc(input)}">${options}</select>` +
-            `<small class="muted error-note">${note}</small></div>`
+            `<div class="picker-search">${PICKER_ICONS.search}<input type="search" class="search error-search" data-search="${esc(input)}" ` +
+            `value="${esc(errorQueries[input] || "")}" placeholder="Search error column\u2026" aria-label="Search the error column for ${esc(input)}"></div>` +
+            `<select data-input="${esc(input)}" aria-label="Error column for ${esc(input)}">${options}</select>` +
+            `<div class="error-note">${note}</div></div>`
           );
         })
         .join("")
@@ -1768,7 +1796,16 @@ $("error-columns").addEventListener("input", (event) => {
   const box = event.target.closest(".error-pick");
   const { options, note } = errorOptions(current.state, input);
   box.querySelector("select").innerHTML = options;
-  box.querySelector(".error-note").textContent = note;
+  box.querySelector(".error-note").innerHTML = note;
+});
+
+// "Suggested: … · use" picks the suggested column (saved like a choice).
+$("error-columns").addEventListener("click", (event) => {
+  const pill = event.target.closest(".suggest-pill[data-use]");
+  if (!pill) return;
+  const select = $("error-columns").querySelector(`select[data-input="${CSS.escape(pill.dataset.for)}"]`);
+  select.value = pill.dataset.use;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
 });
 
 $("analyse").onclick = () =>

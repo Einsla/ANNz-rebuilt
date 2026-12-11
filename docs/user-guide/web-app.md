@@ -66,10 +66,11 @@ highlight it, Shift+click another to highlight everything between, Ctrl+click
 to add or remove one, then press Space or **Tick highlighted** (if they are
 all ticked already, this unticks them).
 
-Each input's error choice has its own search box, filled in with the
-input's name, so the likely error columns come first in its list (for
-example zErr for z, or magerr_g, mag_g_err and err_g for mag_g). Change or
-clear the box to see other columns.
+Each input's error choice has its own search box. It starts empty, but the
+likely error columns still come first in its list (for example zErr for z,
+or magerr_g, mag_g_err and err_g for mag_g), and the best one is marked
+"suggested" in green. Press the green **Suggested: … · use** button to pick
+it, or type in the box to search all columns.
 
 Then, optionally, map each input to the column holding its 1-sigma
 measurement error. The same mapping is used for training noise, evaluation
@@ -80,8 +81,8 @@ same units as their input. They are never fed to the network as inputs.
 
 The step reads top to bottom: first choose which rows to use with **row
 filters** (optional), then click **Check data**, then read the data quality
-and correlation tables. **Export catalogue** at the bottom downloads the
-kept rows as a CSV file. With filters applied, the check covers only the
+table. **Export catalogue**, right under that table, downloads the kept
+rows as a CSV file. The correlation table comes last. With filters applied, the check covers only the
 kept rows, so it describes exactly the data you will train on. Changing the
 filters clears an earlier check: click **Check data** again.
 
