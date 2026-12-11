@@ -2501,4 +2501,12 @@ $("include-data").onchange = () => {
 $("job-cancel").onclick = () => api("POST", "/api/job/cancel");
 
 buildSteps();
-refresh().catch((error) => notify(error.message, true));
+// Fade the start-up cover away once the first state is drawn (two frames
+// later, so the browser has painted the finished page underneath).
+refresh()
+  .catch((error) => notify(error.message, true))
+  .finally(() =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => window.finishLoading && window.finishLoading()),
+    ),
+  );

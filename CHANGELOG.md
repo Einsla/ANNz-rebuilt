@@ -33,6 +33,12 @@ The release checklist is in
   the moment it starts, and it switches to the app when the app answers.
   It is a file on the disk (`webapp/static/loading.html`) that asks the app
   for a tiny image, `GET /api/ready`, until it gets one.
+- **Smooth hand-over to the app.** The app page shows the same loading screen
+  (same galaxy, carrying on from the same point, same tip, the bar going on
+  to 100%) until it has loaded the workspace and drawn every step, then fades
+  it away, so the page never appears half built. The galaxy drawing, tips
+  and look are shared files: `galaxy-sky.js`, `loading-tips.js`,
+  `loading.css`.
 
 ## [5.9.0] - 2026-12-11
 

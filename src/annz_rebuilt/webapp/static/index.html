@@ -5,8 +5,64 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Galaxy Neural Network Analysis</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="loading.css">
 </head>
 <body>
+<!-- Start-up cover: the same loading screen as loading.html. It stays over
+     the page until app.js has loaded the workspace and drawn every step, then
+     fades away, so the page never appears half built. -->
+<div class="loading-screen" id="loading-cover">
+  <canvas id="loading-sky" aria-hidden="true"></canvas>
+  <div class="loading-panel" role="status" aria-live="polite">
+    <h1>Galaxy Neural Network Analysis</h1>
+    <p class="loading-sub">ANNzPlus Python</p>
+    <div class="loading-bar"><div class="loading-fill" id="loading-fill"></div></div>
+    <div class="loading-status"><span id="loading-stage">Setting up your workspace...</span><span id="loading-percent"></span></div>
+    <p class="loading-tip" id="loading-tip"></p>
+  </div>
+</div>
+<script src="galaxy-sky.js"></script>
+<script src="loading-tips.js"></script>
+<script>
+"use strict";
+// Carry on from the loading screen (it passes "#loading=seconds,percent,tip").
+(function () {
+  const match = /^#loading=([\d.]+),(\d+),(\d+)/.exec(location.hash);
+  if (match) history.replaceState(null, "", location.pathname + location.search);
+  const sky = GalaxySky.start(document.getElementById("loading-sky"), match ? Number(match[1]) : 0);
+  const from = match ? Number(match[2]) : 0;
+  const tipIndex = match ? Number(match[3]) % LOADING_TIPS.length : Math.floor(Math.random() * LOADING_TIPS.length);
+  const fill = document.getElementById("loading-fill");
+  const percent = document.getElementById("loading-percent");
+  document.getElementById("loading-tip").innerHTML = LOADING_TIPS[tipIndex];
+  const started = performance.now();
+  let shown = from;
+  function show(value) {
+    fill.style.width = value.toFixed(1) + "%";
+    percent.textContent = Math.floor(value) + "%";
+  }
+  show(shown);
+  const timer = setInterval(() => {
+    const t = (performance.now() - started) / 1000;
+    shown = Math.max(shown, from + (97 - from) * (1 - Math.exp(-t / 0.8)));
+    show(shown);
+  }, 100);
+  let finished = false;
+  // app.js calls this once the first state is drawn. A safety timer makes
+  // sure the cover never stays if something goes wrong.
+  window.finishLoading = function () {
+    if (finished) return;
+    finished = true;
+    clearInterval(timer);
+    show(100);
+    document.getElementById("loading-stage").textContent = "Ready!";
+    const cover = document.getElementById("loading-cover");
+    setTimeout(() => cover.classList.add("gone"), 250);
+    setTimeout(() => { sky.stop(); cover.remove(); }, 900);
+  };
+  setTimeout(window.finishLoading, 20000);
+})();
+</script>
 <header class="top">
   <div>
     <h1>Galaxy Neural Network Analysis</h1>
