@@ -119,13 +119,11 @@
         <p class="hint">n<sub>missing</sub>: blank or NaN. n<sub>bad</sub>: every unusable value (missing, non-numeric or infinite). n<sub>good</sub> = rows &minus; n<sub>bad</sub>.</p>
         <p id="quality-stale" class="bad-text" hidden>&#9888; This check was made before the current row filters, so it still covers other rows. Click <strong>Check data</strong> again.</p>
         <div id="quality" class="table-wrap"></div>
-        <div id="quality-details-toggle" class="disclosure-row"><button type="button" class="disclosure" id="quality-details" aria-expanded="false" aria-controls="quality"><span class="disclosure-label">Show details</span><span class="chevron" aria-hidden="true"></span></button> <span class="muted">each cause of bad values, and the range, mean and spread of the good values</span></div>
+        <div id="quality-details-toggle" class="disclosure-row"><button type="button" class="disclosure" id="quality-details" aria-expanded="false" aria-controls="quality"><span class="disclosure-label">Show details</span><span class="chevron" aria-hidden="true"></span></button> <span class="muted">each cause of bad values, and the range, mean and spread of the good values</span>
+          <!-- Export sits at the right of this row: it downloads the rows the
+               filters keep as a CSV file; the original file is not changed. -->
+          <a class="button secondary export-right" id="export-catalogue" href="/api/download/catalogue">Export catalogue</a></div>
       </div>
-
-      <!-- 4. Export, right under the quality table (shown even before a check). -->
-      <h3>4. Export catalogue <span class="badge">Optional</span></h3>
-      <p class="hint" id="export-hint">Downloads the catalogue as a CSV file with only the rows the applied filters keep (all rows when there are no filters). The original file is not changed.</p>
-      <a class="button secondary" id="export-catalogue" href="/api/download/catalogue">Export catalogue</a>
 
       <div id="correlations-box">
         <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>

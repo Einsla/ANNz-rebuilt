@@ -1283,8 +1283,8 @@ function showFilterCounts() {
   $("export-catalogue").title = pending
     ? "Apply the filters first, so the export matches the counts shown"
     : applied
-      ? "Download the catalogue with only the kept rows"
-      : "No filters applied: this downloads the whole catalogue";
+      ? "Download a CSV file with only the rows the filters keep (the original file is not changed)"
+      : "No filters applied: this downloads the whole catalogue as a CSV file";
 }
 
 function schedulePreview() {

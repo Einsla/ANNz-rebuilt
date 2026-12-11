@@ -81,8 +81,8 @@ same units as their input. They are never fed to the network as inputs.
 
 The step reads top to bottom: first choose which rows to use with **row
 filters** (optional), then click **Check data**, then read the data quality
-table. **Export catalogue**, right under that table, downloads the kept
-rows as a CSV file. The correlation table comes last. With filters applied, the check covers only the
+table. **Export catalogue**, at the right of the row under that table,
+downloads the kept rows as a CSV file. The correlation table comes last. With filters applied, the check covers only the
 kept rows, so it describes exactly the data you will train on. Changing the
 filters clears an earlier check: click **Check data** again.
 

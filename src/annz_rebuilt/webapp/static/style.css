@@ -369,3 +369,5 @@ button.disclosure .chevron {
 }
 button.disclosure[aria-expanded="true"] .chevron { transform: rotate(45deg); margin-top: -0.2rem; }
 @media (prefers-reduced-motion: reduce) { button.disclosure .chevron { transition: none; } }
+.disclosure-row { align-items: center; }
+.disclosure-row .export-right { margin-left: auto; }

@@ -49,8 +49,9 @@ The release checklist is in
   quality table and the evaluation table are now a small "Show details ▸"
   button whose arrow turns down (▾, "Hide details") when open.
 - **Check the data, in order.** The step now reads top to bottom: 1. row
-  filters (optional), 2. Check data, 3. the data quality table, 4. Export
-  catalogue (right under the quality table), then the correlations.
+  filters (optional), 2. Check data, 3. the data quality table, with
+  **Export catalogue** at the right of its Show details row, then the
+  correlations.
   With filters applied, the check covers only the rows they keep, and
   changing the filters clears an earlier check. A check made with other
   filters (or before 5.9.0) is marked out of date with a warning.
