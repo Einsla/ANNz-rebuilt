@@ -40,7 +40,8 @@ The release checklist is in
   of the good values. Placeholder values such as -9999 are ordinary numbers
   here; remove them with a row filter.
 - **Check the data, in order.** The step now reads top to bottom: 1. row
-  filters (optional), 2. Check data, 3. the data quality and correlations.
+  filters (optional), 2. Check data, 3. the data quality and correlations,
+  4. Export catalogue.
   With filters applied, the check covers only the rows they keep, and
   changing the filters clears an earlier check. A check made with other
   filters (or before 5.9.0) is marked out of date with a warning.
