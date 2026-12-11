@@ -118,6 +118,7 @@
       <div id="check-results">
         <h3>3. Data quality <span class="muted" id="quality-scope">(whole catalogue)</span></h3>
         <p class="hint">n<sub>missing</sub>: blank or NaN. n<sub>bad</sub>: every unusable value (missing, non-numeric or infinite). n<sub>good</sub> = rows &minus; n<sub>bad</sub>.</p>
+        <p id="quality-stale" class="bad-text" hidden>&#9888; This check was made before the current row filters, so it still covers other rows. Click <strong>Check data</strong> again.</p>
         <div id="quality" class="table-wrap"></div>
         <label id="quality-details-toggle"><input type="checkbox" id="quality-details"> Show details (each cause of bad values, and the range, mean and spread of the good values)</label>
         <h3>Correlations</h3><div id="correlations" class="table-wrap"></div>

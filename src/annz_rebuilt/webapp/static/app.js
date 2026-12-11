@@ -975,7 +975,19 @@ function render() {
   // Check data
   $("check-results").hidden = !current.tables.quality;
   const filtered = (s.row_filters || []).length > 0;
-  $("quality-scope").textContent = filtered ? "(rows kept by the filters)" : "(whole catalogue)";
+  // A check made with other filters (or by an older version) is out of date.
+  const checkedWith = s.quality_row_filters;
+  const stale =
+    !!current.tables.quality &&
+    (checkedWith === null || checkedWith === undefined
+      ? filtered
+      : filterKey(checkedWith) !== filterKey(s.row_filters || []));
+  $("quality-stale").hidden = !stale;
+  $("quality-scope").textContent = stale
+    ? "(out of date)"
+    : filtered
+      ? "(rows kept by the filters)"
+      : "(whole catalogue)";
   $("analyse-scope").textContent = filtered
     ? "Scans the rows the filters keep for missing, non-numeric and infinite values, and works out correlations from a sample of up to 20,000 of them."
     : "Scans every row for missing, non-numeric and infinite values, and works out correlations from a sample of up to 20,000 rows.";

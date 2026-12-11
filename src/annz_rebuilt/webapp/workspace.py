@@ -87,6 +87,9 @@ DEFAULT_STATE: dict[str, Any] = {
     # each column lies in [min, max] go on to the later steps. The catalogue
     # file itself is never changed. [{"column": "z", "min": 0, "max": 1}]
     "row_filters": [],
+    # The filters the last data check used (None = unknown: made before
+    # 5.9.0), so the page can say when the check is out of date.
+    "quality_row_filters": None,
     "uncertainty": {
         "sigma_input_method": "jacobian",
         "mc_draws": 100,

@@ -572,6 +572,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             with ws.lock:
                 ws.write_table("quality", summary)
                 ws.write_table("correlations", correlations)
+                ws.state["quality_row_filters"] = row_filters
+                ws.save()
             return {"rows": rows}
 
         return jobs.start("analyse", work)

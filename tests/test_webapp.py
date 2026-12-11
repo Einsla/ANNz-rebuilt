@@ -709,3 +709,19 @@ def test_split_percentages_below_fifty_are_allowed(client):
     _run(client, "/api/prepare", {"train_percent": 34, "validation_percent": 33})
     prep = client.get("/api/state").json()["preparation"]
     assert prep["split_method"] == "random" and prep["usable_rows"] == 300
+
+
+def test_data_check_records_the_filters_it_used(client):
+    data = _catalogue(rows=200, seed=5)
+    _run(client, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    _run(client, "/api/selection", {"inputs": ["g", "r"], "targets": ["logsigma"]})
+    filters = [{"column": "g", "min": 0.0, "max": 0.5}]
+    _run(client, "/api/filters", {"filters": filters})
+    _run(client, "/api/analyse", {"rows_per_batch": 1000})
+    state = client.get("/api/state").json()
+    assert state["state"]["quality_row_filters"] == filters
+    quality = state["tables"]["quality"]
+    row = next(r for r in quality["rows"] if r[0] == "g")
+    minimum = row[quality["columns"].index("minimum")]
+    maximum = row[quality["columns"].index("maximum")]
+    assert 0.0 <= minimum and maximum <= 0.5

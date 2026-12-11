@@ -42,7 +42,8 @@ The release checklist is in
 - **Check the data, in order.** The step now reads top to bottom: 1. row
   filters (optional), 2. Check data, 3. the data quality and correlations.
   With filters applied, the check covers only the rows they keep, and
-  changing the filters clears an earlier check.
+  changing the filters clears an earlier check. A check made with other
+  filters (or before 5.9.0) is marked out of date with a warning.
 - **Row filters (Check the data).** Keep only rows whose value of any
   column lies between a minimum and a maximum; add as many filters as you
   like. The counts (rows outside each range, rows kept) update as you type.
