@@ -70,9 +70,11 @@
       </div>
       <p class="hint">CSV or TSV with a header row. The file is copied to the workspace folder in pieces, so there is no size limit.</p>
       <div id="preview" class="table-wrap short"></div>
-      <div class="columns two" id="variable-choice">
-        <div><h3>Inputs <span class="muted">(e.g. magnitudes)</span></h3><div id="inputs" class="picker"></div></div>
-        <div><h3>Targets <span class="muted">(e.g. log velocity dispersion)</span></h3><div id="targets" class="picker"></div></div>
+      <!-- Two matching cards: the same header, search, toolbar row and list
+           height on both sides, so the lists line up. -->
+      <div class="columns two picker-cards" id="variable-choice">
+        <div class="picker-card"><div class="picker-head"><h3>Inputs</h3><span class="picker-sub">what the network reads, e.g. magnitudes</span></div><div id="inputs" class="picker"></div></div>
+        <div class="picker-card"><div class="picker-head"><h3>Targets</h3><span class="picker-sub">what it predicts, e.g. log velocity dispersion</span></div><div id="targets" class="picker"></div></div>
       </div>
       <p class="hint" id="picker-help">Tick a box to choose one column. To choose many: click a name to highlight it, <kbd>Shift</kbd>+click another to highlight everything between, <kbd>Ctrl</kbd>+click to add or remove one,
         then press <kbd>Space</kbd> or <strong>Tick highlighted</strong> (if they are all ticked already, this unticks them). The search box narrows the list; in the Inputs list, <strong>Select all</strong> and <strong>Clear</strong> act on the columns it shows.</p>

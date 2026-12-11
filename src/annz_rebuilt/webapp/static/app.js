@@ -296,7 +296,8 @@ class ColumnPicker {
           "</div>" +
           `<button type="button" class="tool primary-tool" data-act="tick" title="Tick or untick the highlighted columns (Space)">${PICKER_ICONS.tick}<span class="tick-label">Tick highlighted</span><kbd>Space</kbd></button>` +
           "</div>"
-        : "") +
+        : // A note in the toolbar's place keeps both lists at the same height.
+          `<div class="picker-tools picker-note">${PICKER_ICONS.tick}<span>Usually one column. Tick it, or highlight several and press <kbd>Space</kbd>.</span></div>`) +
       '<div class="picker-list" tabindex="0" role="listbox" aria-multiselectable="true"></div>' +
       '<div class="picker-count muted"></div>';
     this.search = this.el.querySelector(".search");

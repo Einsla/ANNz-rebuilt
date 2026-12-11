@@ -30,6 +30,9 @@ The release checklist is in
   one pair for the columns shown, and the
   main button names what it will do ("Tick 3 highlighted", or "Untick" when
   they are all ticked). A button that would change nothing is greyed out.
+- **Balanced Inputs and Targets lists.** Both sit in matching cards with
+  the same header, search box, toolbar row (a short tip in the Targets
+  card) and list height, so the two lists line up.
 - **Error-column matching table.** Input | Error column | Status. Every
   input is matched automatically from the names (for z: zErr; for deVAB_u:
   deVABErr_u; for mag_g: mag_g_err, magerr_g, err_g, g_err) and shown as
