@@ -60,8 +60,8 @@ pieces, so there is no size limit. Tick the **inputs** (for example
 magnitudes) and **targets** (for example `logsigma`), then click **Use these
 variables**.
 
-With many columns, type in a list's search box to narrow it. **Select all**
-and **Clear** act on the columns shown. To tick many at once, click a name to
+With many columns, type in a list's search box to narrow it. In the Inputs
+list, **Select all** and **Clear** act on the columns shown. To tick many at once, click a name to
 highlight it, Shift+click another to highlight everything between, Ctrl+click
 to add or remove one, then press Space or **Tick highlighted** (if they are
 all ticked already, this unticks them). The error-column choices below have

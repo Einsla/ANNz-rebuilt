@@ -20,8 +20,9 @@ The release checklist is in
 
 ### Added
 - **Choosing columns (Data and variables).** The Inputs and Targets lists
-  have a search box, **Select all** and **Clear** (both act on the columns
-  the search shows), and Explorer-style highlighting: click a name,
+  have a search box. The Inputs list also has **Select all** and **Clear**
+  (both act on the columns the search shows), and Explorer-style
+  highlighting: click a name,
   Shift+click a range, Ctrl+click to add or remove one, then press Space or
   **Tick highlighted** to tick them (or untick them when all are ticked).
   Arrow keys move the highlight (Shift extends it). The measurement-error

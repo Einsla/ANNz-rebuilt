@@ -262,7 +262,9 @@ function esc(value) {
 // ---------------------------------------------------------------------------
 
 class ColumnPicker {
-  constructor(elementId) {
+  // buttons: false leaves out Select all / Clear / Tick highlighted (the
+  // Targets list, which usually has only one or two ticks).
+  constructor(elementId, { buttons = true } = {}) {
     this.el = $(elementId);
     this.columns = [];
     this.ticked = new Set();
@@ -274,9 +276,11 @@ class ColumnPicker {
     this.el.innerHTML =
       '<div class="picker-tools">' +
       '<input type="search" class="search" placeholder="Search columns">' +
-      '<button type="button" class="secondary small" data-act="all">Select all</button>' +
-      '<button type="button" class="secondary small" data-act="clear">Clear</button>' +
-      '<button type="button" class="secondary small" data-act="tick" title="Tick the highlighted columns (Space)">Tick highlighted</button>' +
+      (buttons
+        ? '<button type="button" class="secondary small" data-act="all">Select all</button>' +
+          '<button type="button" class="secondary small" data-act="clear">Clear</button>' +
+          '<button type="button" class="secondary small" data-act="tick" title="Tick the highlighted columns (Space)">Tick highlighted</button>'
+        : "") +
       "</div>" +
       '<div class="picker-list" tabindex="0" role="listbox" aria-multiselectable="true"></div>' +
       '<div class="picker-count muted"></div>';
@@ -961,7 +965,7 @@ function render() {
   $("save-selection").hidden = !s.columns.length;
   if (!pickers.inputs) {
     pickers.inputs = new ColumnPicker("inputs");
-    pickers.targets = new ColumnPicker("targets");
+    pickers.targets = new ColumnPicker("targets", { buttons: false });
   }
   pickers.inputs.sync(s.columns, s.inputs);
   pickers.targets.sync(s.columns, s.targets);
