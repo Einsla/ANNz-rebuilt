@@ -45,6 +45,9 @@ The release checklist is in
   one cause. **Show details** adds each cause and the range, mean and spread
   of the good values. Placeholder values such as -9999 are ordinary numbers
   here; remove them with a row filter.
+- **Show details toggles.** The "Show details" checkboxes under the data
+  quality table and the evaluation table are now a small "Show details ▸"
+  button whose arrow turns down (▾, "Hide details") when open.
 - **Check the data, in order.** The step now reads top to bottom: 1. row
   filters (optional), 2. Check data, 3. the data quality table, 4. Export
   catalogue (right under the quality table), then the correlations.

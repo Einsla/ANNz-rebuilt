@@ -220,7 +220,7 @@ Click **Evaluate model**. The model is always scored on the **test** split,
 the rows that no earlier step used (training, scaling, early stopping, the
 scheduler and the candidate comparison only use the training and validation
 rows). The table
-first shows N, RMSE, R², ⟨σ_total⟩ and `coverage_68`; tick **Show details** for
+first shows N, RMSE, R², ⟨σ_total⟩ and `coverage_68`; click **Show details ▸** for
 MAE and each part of the uncertainty. You get MAE,
 RMSE and R2 per target, `coverage_68` for Gaussian models, and the three
 ANNz+ photo-z metrics when the target is a redshift column (`z`, `redshift`,

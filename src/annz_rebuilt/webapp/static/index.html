@@ -119,7 +119,7 @@
         <p class="hint">n<sub>missing</sub>: blank or NaN. n<sub>bad</sub>: every unusable value (missing, non-numeric or infinite). n<sub>good</sub> = rows &minus; n<sub>bad</sub>.</p>
         <p id="quality-stale" class="bad-text" hidden>&#9888; This check was made before the current row filters, so it still covers other rows. Click <strong>Check data</strong> again.</p>
         <div id="quality" class="table-wrap"></div>
-        <label id="quality-details-toggle"><input type="checkbox" id="quality-details"> Show details (each cause of bad values, and the range, mean and spread of the good values)</label>
+        <div id="quality-details-toggle" class="disclosure-row"><button type="button" class="disclosure" id="quality-details" aria-expanded="false" aria-controls="quality"><span class="disclosure-label">Show details</span><span class="chevron" aria-hidden="true"></span></button> <span class="muted">each cause of bad values, and the range, mean and spread of the good values</span></div>
       </div>
 
       <!-- 4. Export, right under the quality table (shown even before a check). -->
@@ -281,7 +281,7 @@
       </div>
       <p class="hint">The model is scored on the test split: the rows that no earlier step used for training, scaling, early stopping, the scheduler or the candidate comparison.</p>
       <div id="evaluation" class="table-wrap"></div>
-      <label id="evaluation-details-toggle" hidden><input type="checkbox" id="evaluation-details"> Show details (MAE and each part of the uncertainty)</label>
+      <div id="evaluation-details-toggle" class="disclosure-row" hidden><button type="button" class="disclosure" id="evaluation-details" aria-expanded="false"><span class="disclosure-label">Show details</span><span class="chevron" aria-hidden="true"></span></button> <span class="muted">MAE and each part of the uncertainty</span></div>
       <p class="hint" id="coverage-help" hidden>coverage<sub>68</sub> is the fraction of objects whose true value lies within prediction &plusmn; &sigma;<sub>total</sub>. Honest error bars give about 0.68: lower means they are too small, higher too large.</p>
 
       <details class="advanced" id="evaluate-advanced"><summary>Advanced settings</summary>

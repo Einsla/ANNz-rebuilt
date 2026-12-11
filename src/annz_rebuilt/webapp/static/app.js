@@ -1098,7 +1098,7 @@ function render() {
 
   // Evaluate
   const evaluation = current.tables.evaluation;
-  const details = $("evaluation-details").checked;
+  const details = isOpen($("evaluation-details"));
   const shortTable = evaluation && !details ? keepColumns(evaluation, EVALUATION_SUMMARY) : evaluation;
   drawTable("evaluation", shortTable, -1, 300, true);
   $("evaluation-details-toggle").hidden = !evaluation || keepColumns(evaluation, EVALUATION_SUMMARY).columns.length === evaluation.columns.length;
@@ -1159,7 +1159,7 @@ function drawQuality() {
     $("quality").innerHTML = "";
     return;
   }
-  const details = $("quality-details").checked;
+  const details = isOpen($("quality-details"));
   const at = (row, name) => {
     const i = table.columns.indexOf(name);
     return i >= 0 ? row[i] : undefined;
@@ -1811,7 +1811,19 @@ $("error-columns").addEventListener("click", (event) => {
 $("analyse").onclick = () =>
   act(() => api("POST", "/api/analyse", { rows_per_batch: Number($("analyse-rows").value) }));
 
-$("quality-details").onchange = drawQuality;
+// "Show details" toggles: a button with a chevron (▸ closed, ▾ open).
+function isOpen(button) {
+  return button.getAttribute("aria-expanded") === "true";
+}
+function toggleDisclosure(button) {
+  const open = !isOpen(button);
+  button.setAttribute("aria-expanded", String(open));
+  button.querySelector(".disclosure-label").textContent = open ? "Hide details" : "Show details";
+}
+$("quality-details").onclick = (event) => {
+  toggleDisclosure(event.currentTarget);
+  drawQuality();
+};
 
 $("add-filter").onclick = () => {
   filterRows.push({ column: "", min: "", max: "" });
@@ -1957,7 +1969,10 @@ $("add-candidate").onclick = () => {
   updateSearchCount();
 };
 $("search-rates").onchange = updateSearchCount;
-$("evaluation-details").onchange = () => render();
+$("evaluation-details").onclick = (event) => {
+  toggleDisclosure(event.currentTarget);
+  render();
+};
 $("search-try-rates").onchange = () => {
   $("search-rates-box").hidden = !$("search-try-rates").checked;
   updateSearchCount();
