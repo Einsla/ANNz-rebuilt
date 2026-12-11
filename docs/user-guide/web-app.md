@@ -64,8 +64,12 @@ With many columns, type in a list's search box to narrow it. In the Inputs
 list, **Select all** and **Clear** act on the columns shown. To tick many at once, click a name to
 highlight it, Shift+click another to highlight everything between, Ctrl+click
 to add or remove one, then press Space or **Tick highlighted** (if they are
-all ticked already, this unticks them). The error-column choices below have
-their own search box.
+all ticked already, this unticks them).
+
+Each input's error choice has its own search box, filled in with the
+input's name, so the likely error columns come first in its list (for
+example zErr for z, or magerr_g, mag_g_err and err_g for mag_g). Change or
+clear the box to see other columns.
 
 Then, optionally, map each input to the column holding its 1-sigma
 measurement error. The same mapping is used for training noise, evaluation

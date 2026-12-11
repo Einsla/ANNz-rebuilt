@@ -79,8 +79,8 @@
       <button id="save-selection">Use these variables</button>
       <h3>Measurement-error columns <span class="badge">Optional</span>
         <span class="term" tabindex="0" data-tip="The 1-sigma uncertainty of each input, in the same units. Errors are never network inputs. They give sigma_input (the part of the prediction's uncertainty that comes from the input errors) and can be used as training noise.">?</span></h3>
-      <p class="hint">For each input, pick the column holding its 1-sigma error, or leave it as "Not provided". Saved as soon as you change it.</p>
-      <div class="row"><input type="search" id="error-search" class="search" placeholder="Search error columns (e.g. err)"></div>
+      <p class="hint">For each input, pick the column holding its 1-sigma error, or leave it as "Not provided". Saved as soon as you change it.
+        Each input has its own search box, filled in with the input's name, so the likely error columns (for example magerr_g, mag_g_err or err_g for mag_g) are listed first. Change or clear it to see other columns.</p>
       <div id="error-columns" class="grid-form"></div>
     </section>
 

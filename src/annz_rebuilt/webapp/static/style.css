@@ -296,3 +296,6 @@ output.readout.over { color: var(--bad); border-color: var(--bad); background: #
 table.split-check th { position: static; }
 table.split-check th.group { text-align: center; border-bottom: 2px solid var(--line); }
 table.split-check .left { text-align: left; }
+/* Error columns: label, own search box, then the choice. */
+.error-pick { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.88rem; }
+.error-pick .error-note { font-size: 0.75rem; }

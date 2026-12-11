@@ -25,8 +25,13 @@ The release checklist is in
   highlighting: click a name,
   Shift+click a range, Ctrl+click to add or remove one, then press Space or
   **Tick highlighted** to tick them (or untick them when all are ticked).
-  Arrow keys move the highlight (Shift extends it). The measurement-error
-  columns have a search box too.
+  Arrow keys move the highlight (Shift extends it).
+- **Matching error columns.** Each input's error choice has its own search
+  box, filled in with the input's name, so the likely error columns are
+  listed first (for z: zErr; for deVAB_u: deVABErr_u; for mag_g: mag_g_err,
+  magerr_g, err_g, g_err). Short parts such as a band letter must match
+  exactly; names containing err, sig or unc rank higher. Edit or clear the
+  box to see other columns.
 - **Data report (Check the data).** The quality table now reads
   variable | n<sub>missing</sub> | n<sub>bad</sub> | n<sub>good</sub> | % good.
   n<sub>bad</sub> counts every unusable value (missing, non-numeric,

@@ -1549,21 +1549,77 @@ function plannedCount(plan) {
   return seen.size;
 }
 
+// Error columns: one box per input, each with its own search box that starts
+// with the input's name, so likely error columns come first. Matching is
+// forgiving: short parts such as a band letter (the "g" of mag_g) must be a
+// whole part of the column name; longer parts may appear inside a part
+// ("mag" in magerr_g); names that look like errors (err, sig, unc) rank
+// higher. magerr_g, mag_g_err, err_g and g_err all match "mag_g".
+const errorQueries = {};
+
+function nameParts(text) {
+  return String(text)
+    .replace(/([a-z])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+function errorMatchScore(column, query) {
+  const wanted = nameParts(query);
+  if (!wanted.length) return 0;
+  const parts = nameParts(column);
+  const joined = parts.join("_");
+  let score = 0;
+  for (const word of wanted) {
+    if (word.length < 3) {
+      if (!parts.includes(word)) return null; // the band must match
+      score += 1;
+    } else if (parts.includes(word)) score += 2;
+    else if (joined.includes(word)) score += 1.5;
+  }
+  // Names that look like an error ("err", "sigma", "unc", or a lone "e")
+  // rank higher, but only among columns that match the name.
+  if (score > 0 && parts.some((part) => /err|sig|unc/.test(part) || part === "e")) score += 1;
+  return score > 0 ? score : null;
+}
+
+function errorChoices(s, input) {
+  const candidates = s.columns.filter((c) => !s.inputs.includes(c) && !s.targets.includes(c));
+  const query = (errorQueries[input] ?? input).trim();
+  if (!query) return { list: candidates, matched: candidates.length };
+  const ranked = candidates
+    .map((c, i) => ({ c, i, score: errorMatchScore(c, query) }))
+    .filter((x) => x.score !== null)
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map((x) => x.c);
+  return { list: ranked, matched: ranked.length };
+}
+
+function errorOptions(s, input) {
+  const chosen = s.error_columns[input] || "";
+  const { list, matched } = errorChoices(s, input);
+  const shown = chosen && !list.includes(chosen) ? [chosen, ...list] : list;
+  const options = ["", ...shown]
+    .map((c) => `<option value="${esc(c)}"${c === chosen ? " selected" : ""}>${c ? esc(c) : "Not provided"}</option>`)
+    .join("");
+  const note = matched ? `${matched} match${matched === 1 ? "" : "es"}, best first` : "No match: clear or change the search";
+  return { options, note };
+}
+
 function drawErrorColumns(s) {
   if ($("error-columns").contains(document.activeElement)) return;
-  const query = $("error-search").value.trim().toLowerCase();
-  $("error-search").hidden = !s.inputs.length;
-  const options = s.columns.filter(
-    (c) => !s.inputs.includes(c) && !s.targets.includes(c) && (!query || c.toLowerCase().includes(query) || Object.values(s.error_columns).includes(c)),
-  );
   $("error-columns").innerHTML = s.inputs.length
     ? s.inputs
         .map((input) => {
-          const chosen = s.error_columns[input] || "";
-          const choices = ["", ...(options.length ? options : chosen ? [chosen] : [])]
-            .map((c) => `<option value="${c}" ${c === chosen ? "selected" : ""}>${c || "Not provided"}</option>`)
-            .join("");
-          return `<label>Error for ${input}<select data-input="${input}">${choices}</select></label>`;
+          const { options, note } = errorOptions(s, input);
+          const query = errorQueries[input] ?? input;
+          return (
+            `<div class="error-pick" data-for="${esc(input)}"><span>Error for <strong>${esc(input)}</strong></span>` +
+            `<input type="search" class="search error-search" data-search="${esc(input)}" value="${esc(query)}" placeholder="Search columns" title="Search the columns for this input's error">` +
+            `<select data-input="${esc(input)}">${options}</select>` +
+            `<small class="muted error-note">${note}</small></div>`
+          );
         })
         .join("")
     : '<p class="muted">Choose the inputs above first.</p>';
@@ -1666,7 +1722,16 @@ $("upload-catalogue").onclick = () => act(() => api("POST", "/api/catalogue", up
 $("save-selection").onclick = () =>
   act(() => api("POST", "/api/selection", { inputs: pickers.inputs.values(), targets: pickers.targets.values() }));
 
-$("error-search").oninput = () => drawErrorColumns(current.state);
+// Typing in an input's search box narrows only that input's choices.
+$("error-columns").addEventListener("input", (event) => {
+  const input = event.target.dataset && event.target.dataset.search;
+  if (input === undefined) return;
+  errorQueries[input] = event.target.value;
+  const box = event.target.closest(".error-pick");
+  const { options, note } = errorOptions(current.state, input);
+  box.querySelector("select").innerHTML = options;
+  box.querySelector(".error-note").textContent = note;
+});
 
 $("analyse").onclick = () =>
   act(() => {
@@ -1864,7 +1929,8 @@ $("save-network").onclick = () => {
 };
 
 // Error columns are saved as soon as a choice changes.
-$("error-columns").onchange = () => {
+$("error-columns").onchange = (event) => {
+  if (event.target.tagName !== "SELECT") return; // a search box, not a choice
   const mapping = {};
   $("error-columns")
     .querySelectorAll("select")
