@@ -33,7 +33,12 @@ from typing import Any
 
 import pandas as pd
 
-from ..architecture import DEFAULT_SIGMA_FLOOR, Architecture, NetworkStructure
+from ..architecture import (
+    DEFAULT_MIXTURE_COMPONENTS,
+    DEFAULT_SIGMA_FLOOR,
+    Architecture,
+    NetworkStructure,
+)
 from ..data_preparation import DataPreparation
 from ..neural_network import DEFAULT_GAUSSIAN_CLIP_NORM, DEFAULT_LR_SCHEDULER
 
@@ -59,11 +64,16 @@ DEFAULT_STATE: dict[str, Any] = {
     # decided automatically from the model, so the key is dropped on loading;
     # 4 = no "Auto" activations (5.7.1): older Auto layers are migrated.
     "state_version": 4,
-    # "gaussian" (default) or "point" (baseline). With Gaussian output every
+    # "gaussian" (default), "mixture" (several Gaussians per target, combined
+    # like Gaussian) or "point" (baseline). With Gaussian output every
     # model is a modern committee (1 member = a single Gaussian network); with
     # point output, 1 member is a single network and more use the legacy
     # ANNzPlus committee rules.
     "output_mode": "gaussian",
+    # Gaussians per target, used with mixture output only.
+    "n_components": DEFAULT_MIXTURE_COMPONENTS,
+    # A few evaluated objects with several peaks, drawn in Evaluate.
+    "density_examples": [],
     "safeguards": {
         "sigma_floor": DEFAULT_SIGMA_FLOOR,
         "mse_warmup_epochs": 0,
@@ -316,6 +326,7 @@ class Workspace:
                 self.write_table(name, None)
             self.state["training_config"] = {}
             self.state["comparison_warnings"] = []
+            self.state["density_examples"] = []
             self.state["training_notes"] = []
 
     # -- objects used by the ML code ------------------------------------------
@@ -343,4 +354,5 @@ class Workspace:
             activations,
             self.state["output_mode"],
             sigma_floor=self.state["safeguards"]["sigma_floor"],
+            n_components=self.state["n_components"],
         )

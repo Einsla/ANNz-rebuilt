@@ -28,6 +28,7 @@ The test suite needs PyTorch. Tests live in `tests/`:
 | `test_committee.py` | legacy committee maths and saving |
 | `test_uncertainty.py` | modern committee, Jacobian and Monte Carlo sigma_input, coverage |
 | `test_gaussian_default.py` | Gaussian output, safeguards, health check |
+| `test_mixture.py` | mixture output: density maths, peaks, committee, web app |
 | `test_lr_scheduler.py` | the learning-rate scheduler |
 | `test_webapp.py` | the web API end to end |
 | `test_installer.py` | the Windows installer script |

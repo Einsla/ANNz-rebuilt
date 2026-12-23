@@ -4,6 +4,7 @@ Reading guide (see docs/learn/ml-guide.md for the ideas behind each step):
 
 * build_network        - stack of layers: inputs -> hidden layers -> outputs.
 * split_output         - for Gaussian networks, split raw output into mean and width.
+* split_mixture        - for mixture networks, weights, means and widths.
 * train_model          - entry point: checks the settings, then trains with Adam.
     _train_adam        - the epoch loop for Adam, built from the helpers below:
       _start_or_resume_adam, _run_one_adam_epoch, _BestModelTracker
@@ -106,7 +107,7 @@ def _device(torch, requested: str):
 
 def build_network(architecture: Architecture):
     """Make a fully connected regression network from the saved layer settings."""
-    _, nn = _torch()
+    torch, nn = _torch()
     activations = {
         "leaky_relu": lambda: nn.LeakyReLU(0.01),
         "relu": nn.ReLU,
@@ -128,7 +129,16 @@ def build_network(architecture: Architecture):
         width = next_width
     # Point networks output one value per target. Gaussian networks output two:
     # the first block is the mean, the second becomes the learned width.
+    # Mixture networks output a weight, mean and width for every Gaussian.
     layers.append(nn.Linear(width, architecture.n_network_outputs))
+    if architecture.is_mixture:
+        # Start the Gaussians of each target at different places (-1 to 1
+        # training standard deviations); from identical starts they tend to
+        # stay together and behave like one Gaussian.
+        n = architecture.n_outputs * architecture.n_components
+        starts = torch.linspace(-1.0, 1.0, architecture.n_components)
+        with torch.no_grad():
+            layers[-1].bias[n : 2 * n] = starts.repeat(architecture.n_outputs)
     # Sequential chains the layer objects in order to form the network forward pass.
     return nn.Sequential(*layers)
 
@@ -137,14 +147,50 @@ def split_output(raw, architecture: Architecture):
     """Return (mean, learned sigma) from raw network output, in scaled units.
 
     For point networks sigma is None. For Gaussian networks softplus keeps the
-    width positive and architecture.sigma_floor keeps it away from zero.
+    width positive and architecture.sigma_floor keeps it away from zero. For
+    mixture networks these are the mean and standard deviation of the whole
+    mixture; use split_mixture for the separate Gaussians.
     """
     if not architecture.is_probabilistic:
         return raw, None
+    if architecture.is_mixture:
+        log_weights, means, sigmas = split_mixture(raw, architecture)
+        weights = log_weights.exp()
+        mean = (weights * means).sum(dim=2)
+        spread = sigmas.square() + (means - mean.unsqueeze(2)).square()
+        return mean, (weights * spread).sum(dim=2).sqrt()
     _, nn = _torch()
     n = architecture.n_outputs
     sigma = nn.functional.softplus(raw[:, n:]) + architecture.sigma_floor
     return raw[:, :n], sigma
+
+
+def split_mixture(raw, architecture: Architecture):
+    """Return (log weights, means, sigmas) of a mixture network, scaled units.
+
+    Each has shape (rows, targets, Gaussians). log_softmax makes the weights
+    of every target positive with sum 1; the widths work as in split_output.
+    """
+    _, nn = _torch()
+    shape = (-1, 3, architecture.n_outputs, architecture.n_components)
+    logits, means, widths = raw.reshape(shape).unbind(dim=1)
+    sigmas = nn.functional.softplus(widths) + architecture.sigma_floor
+    return nn.functional.log_softmax(logits, dim=2), means, sigmas
+
+
+def _mixture_nll(raw, target, architecture: Architecture, reduction: str = "mean"):
+    """Mixture negative log-likelihood without the constant log(2*pi) term.
+
+    -log of the sum over Gaussians of weight * N(target; mean, sigma). The
+    dropped constant is the same as in _gaussian_nll, so the validation losses
+    of Gaussian and mixture networks can be compared directly.
+    """
+    torch, _ = _torch()
+    log_weights, means, sigmas = split_mixture(raw, architecture)
+    z = (target.unsqueeze(2) - means) / sigmas
+    # logsumexp adds the Gaussians without underflow far from every peak.
+    loss = -torch.logsumexp(log_weights - sigmas.log() - 0.5 * z.square(), dim=2)
+    return loss.sum() if reduction == "sum" else loss.mean()
 
 
 def _gaussian_nll(mu, target, sigma, reduction: str = "mean", beta: float = 0.0):
@@ -258,7 +304,7 @@ def _restore_model(blob: bytes, architecture, preparation, torch, device):
 def _validation_losses(
     model, source, preparation, separator, torch, device, architecture=None
 ) -> tuple[float | None, float | None]:
-    """Return validation (MSE of the mean, Gaussian NLL or None)."""
+    """Return validation (MSE of the mean, Gaussian/mixture NLL or None)."""
     probabilistic = architecture is not None and architecture.is_probabilistic
     total = 0.0
     nll_total = 0.0
@@ -276,7 +322,11 @@ def _validation_losses(
             raw = model(x)
             if probabilistic:
                 mu, sigma = split_output(raw, architecture)
-                nll_total += _gaussian_nll(mu, y, sigma, reduction="sum").item()
+                nll_total += (
+                    _mixture_nll(raw, y, architecture, reduction="sum")
+                    if architecture.is_mixture
+                    else _gaussian_nll(mu, y, sigma, reduction="sum")
+                ).item()
             else:
                 mu = raw
             total += torch.square(mu - y).sum().item()
@@ -324,6 +374,7 @@ def train_model(
         the run history; these epochs are never chosen as the best epoch and
         do not count towards early stopping. Default 0 (off).
     beta_nll - 0 is the ordinary Gaussian NLL; 0.5 is the usual beta-NLL.
+        Not defined for mixture networks.
     gradient_clip_norm - largest allowed gradient norm per update. None uses
         the default for the output mode (5.0 for Gaussian, off for point);
         0 turns clipping off.
@@ -356,6 +407,8 @@ def train_model(
         raise ValueError("beta-NLL must be between 0 and 1.")
     if not architecture.is_probabilistic and (mse_warmup_epochs or beta_nll):
         raise ValueError("MSE warm-start and beta-NLL only apply to Gaussian networks.")
+    if architecture.is_mixture and beta_nll:
+        raise ValueError("beta-NLL is not available for mixture networks; use 0.")
     if gradient_clip_norm is None:
         gradient_clip_norm = (
             DEFAULT_GAUSSIAN_CLIP_NORM if architecture.is_probabilistic else 0.0
@@ -558,6 +611,9 @@ def _run_one_adam_epoch(
             # Warm-start: fit the mean first, before learning the width.
             mu, _ = split_output(model(x), architecture)
             loss = nn.functional.mse_loss(mu, y)
+        elif architecture.is_mixture:
+            # Mixture NLL trains the weights, means and widths together.
+            loss = _mixture_nll(model(x), y, architecture)
         elif architecture.is_probabilistic:
             # Gaussian NLL trains both the mean and the learned width.
             mu, sigma = split_output(model(x), architecture)
@@ -628,7 +684,7 @@ def _train_adam(
     With the optional scheduler, step (2) is also used to lower the learning
     rate when the validation score stops improving.
 
-    Point networks minimise MSE. Gaussian networks minimise the Gaussian
+    Point networks minimise MSE. Gaussian and mixture networks minimise their
     negative log-likelihood, and the best epoch is chosen by validation NLL.
     The returned checkpoint holds the best weights but the full history.
     """
@@ -726,6 +782,8 @@ def _train_adam(
             record["loss_type"] = (
                 "mse_warmup"
                 if is_warmup(epoch)
+                else "mixture_nll"
+                if architecture.is_mixture
                 else ("beta_nll" if beta_nll else "gaussian_nll")
             )
             record["validation_mse"] = validation_mse
@@ -793,6 +851,9 @@ def _train_adam(
         "training_notes": training_notes,
         "training_settings": {
             "output_mode": architecture.output_mode,
+            "n_components": architecture.n_components
+            if architecture.is_mixture
+            else None,
             "sigma_floor": architecture.sigma_floor
             if architecture.is_probabilistic
             else None,

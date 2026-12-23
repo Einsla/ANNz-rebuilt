@@ -21,7 +21,8 @@ reading-order introduction see the [code reading guide](../learn/code-reading-gu
 | `data_analysis.py` | `analyze_catalogue_csv` | chunked quality scan and correlation sample |
 | `data_preparation.py` | `DataPreparation`, `fit_data_preparation`, `iter_prepared_batches` | deterministic split from a seed; training-only scaling; mini-batches |
 | `architecture.py` | `NetworkStructure`, `Architecture`, `architecture_from_selections` | frozen dataclasses; `hidden_activations` has one entry per layer |
-| `neural_network.py` | `build_network`, `train_model`, `evaluate_model`, `predict_single`, `write_predictions_csv` | Adam training loop, Gaussian NLL, safeguards, scheduler, checkpoints |
+| `neural_network.py` | `build_network`, `train_model`, `evaluate_model`, `predict_single`, `write_predictions_csv` | Adam training loop, Gaussian and mixture NLL, safeguards, scheduler, checkpoints |
+| `mixture.py` | `find_peaks`, `mixture_moments`, `mixture_quantiles`, `density_curve` | NumPy maths of the pooled density for mixture output |
 | `committee.py` | `train_committee`, legacy `predict_committee` / `evaluate_committee`, modern `combine_modern_committee` / `predict_modern_committee` / `evaluate_modern_committee` | committee type follows the output mode |
 | `optimisation.py` | `plan_candidate_search`, `run_candidate_search`; older `plan_activation_search`, `run_activation_search` | ranks candidate networks by validation loss; one JSON result per candidate, reused on an exact identity match |
 | `baseline.py` | `compare_point_and_gaussian` | the health check |

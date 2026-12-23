@@ -84,6 +84,45 @@ reproducible stream seeded by the member seed and the epoch. Validation inputs
 are never perturbed. Missing, non-finite or negative error values give that
 input zero noise; rows are not dropped, so splits do not change.
 
+## Mixture members: several peaks
+
+One Gaussian can only give one answer. When the inputs fit two (the same
+colours at redshift 0.3 and 2.0), it puts its mean between them, at a value
+that is almost certainly wrong. A **mixture density network** (Bishop 1994)
+predicts K Gaussians per target (default 3), each with a weight `w`, a mean
+`mu` and a width `sigma`:
+
+`p(y) = sum_k w_k * N(y; mu_k, sigma_k)`, with the weights adding up to 1
+
+It is trained with `NLL = -log p(y)`. The same constant is left out as in the
+Gaussian NLL, so the validation losses of the two outputs can be compared
+directly. The means start spread over -1 to 1 (scaled units), because
+Gaussians that start together tend to stay together.
+
+**Committee.** The Gaussians of all M members are pooled into one density,
+each weight divided by M, so every member counts equally.
+
+**Input errors.** Each Gaussian is widened: `sigma_k^2 + sigma_input,k^2`,
+where `sigma_input,k` is how far the errors move that Gaussian's mean
+(Jacobian or Monte Carlo, below). The weights are not changed, so errors large
+enough to move an object between a one-answer and a two-answer region are only
+partly described.
+
+**Peaks.** The density is cut at the dips between its peaks. Each piece gives
+a centre (its mean), a width (its standard deviation) and a probability. Two
+bumps count as one peak when the dip between them stays above 80% of the lower
+bump, and peaks holding less than 5% of the probability are not reported.
+
+| Quantity | Meaning for mixture models |
+|---|---|
+| `prediction` | centre of the most probable peak |
+| `mean` | mean of the whole density (can lie between peaks) |
+| `lower_68`, `upper_68` | 16th and 84th percentiles; with two peaks the range includes the gap |
+| `sigma_model` | standard deviation of the members' means |
+| `sigma_learned` | `sqrt(mean of member variances)`; includes the distance between a member's peaks |
+| `sigma_input` | `sqrt(weighted mean of sigma_input,k^2)` |
+| `sigma_total` | standard deviation of the whole density: large when there are two peaks. For one peak use `peak1_sigma` |
+
 ## Input-error propagation: sigma_input
 
 `sigma_input` propagates the mapped 1-sigma input measurement errors to the
@@ -129,7 +168,8 @@ Evaluating a modern committee reports `coverage_68`: the fraction of
 evaluated objects whose true value lies within `prediction +/- sigma_total`.
 If the uncertainties are well sized and roughly Gaussian, this is about 0.68.
 Lower values mean `sigma_total` is too small; higher values mean it is too
-large. `sigma_input` in the evaluation needs error columns in the evaluated
+large. For mixture models it is the fraction between `lower_68` and
+`upper_68`. `sigma_input` in the evaluation needs error columns in the evaluated
 catalogue; without them it is zero and the report says so.
 
 This is a single global check. Calibration, PIT/CRPS, binned coverage and
@@ -139,6 +179,8 @@ out-of-distribution flags are not implemented yet.
 
 Gaussian models write, for each target `t`: `t_prediction, t_sigma_input,
 t_sigma_model, t_sigma_learned, t_sigma_total, t_lower_68, t_upper_68`.
+Mixture models add `t_mean`, `t_n_peaks` and, for peaks 1 to 3, `t_peak1`,
+`t_peak1_probability` and `t_peak1_sigma` (blank when there is no such peak).
 The columns written for point networks and the legacy committee are listed in
 [saved files](saved-files.md#prediction-csv).
 

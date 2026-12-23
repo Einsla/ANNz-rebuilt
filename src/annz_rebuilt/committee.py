@@ -8,6 +8,8 @@ Two committee types are available:
   prediction = mean of member mu, sigma_model = std of member mu,
   sigma_learned = sqrt(mean of member sigma^2), and sigma_input from either
   the averaged Jacobian or Monte Carlo perturbation of the inputs.
+  Members with mixture output (several Gaussians per target) are pooled into
+  one density instead, which can have several peaks; see _predict_mixture.
 """
 
 from __future__ import annotations
@@ -23,10 +25,19 @@ import pandas as pd
 
 from .architecture import Architecture
 from .data_preparation import DataPreparation, iter_prepared_batches
+from .mixture import (
+    MAX_REPORTED_PEAKS,
+    density_curve,
+    find_peaks,
+    mixture_log_pdf,
+    mixture_moments,
+    mixture_quantiles,
+)
 from .neural_network import (
     _device,
     _restore_model,
     _torch,
+    split_mixture,
     split_output,
     train_model,
 )
@@ -126,13 +137,13 @@ def train_committee(
     if committee_type == "modern":
         if not architecture.is_probabilistic:
             raise ValueError(
-                "A modern committee needs Gaussian (mean + learned width) members."
+                "A modern committee needs Gaussian or mixture members."
             )
     else:
         if architecture.is_probabilistic:
             raise ValueError(
                 "The legacy committee uses point-output members. Choose the modern "
-                "committee for Gaussian members."
+                "committee for Gaussian or mixture members."
             )
         if noise_columns:
             raise ValueError("Training-input noise is only used by modern committees.")
@@ -542,7 +553,9 @@ def _load_modern_members(checkpoint_bytes, architecture, preparation, torch, dev
     if metadata.get("committee_type") != "modern":
         raise ValueError("This checkpoint is not a modern committee.")
     if not architecture.is_probabilistic:
-        raise ValueError("A modern committee needs a Gaussian-output architecture.")
+        raise ValueError(
+            "A modern committee needs a Gaussian or mixture architecture."
+        )
     return [
         _restore_model(member, architecture, preparation, torch, device)[0]
         for member in members
@@ -594,6 +607,161 @@ def _monte_carlo_sigma_input(
     return result
 
 
+def _mixture_input_sigmas(
+    model, x_values, errors, architecture, *, method, draws, rng, torch, device
+) -> np.ndarray:
+    """How far input errors move the mean of each Gaussian of one member.
+
+    x_values and errors are in scaled input units; the result (rows, targets,
+    Gaussians) is in scaled target units. "jacobian" uses the slope of every
+    mean, "monte_carlo" the spread of every mean over perturbed inputs. A
+    member's Gaussians keep their identity while its inputs move, so the k-th
+    mean can be followed from one input to the next.
+    """
+    rows, n_inputs = x_values.shape
+    shape = (rows, architecture.n_outputs, architecture.n_components)
+    if method == "jacobian":
+        x = torch.as_tensor(x_values, dtype=torch.float32, device=device)
+        x = x.detach().requires_grad_(True)
+        means = split_mixture(model(x), architecture)[1].reshape(rows, -1)
+        variance = np.empty((rows, means.shape[1]))
+        for index in range(means.shape[1]):
+            gradient = torch.autograd.grad(
+                means[:, index].sum(), x, retain_graph=index < means.shape[1] - 1
+            )[0]
+            slope = gradient.cpu().numpy().astype(np.float64)
+            variance[:, index] = np.sum(np.square(slope * errors), axis=1)
+        return np.sqrt(variance).reshape(shape)
+    result = np.empty(shape)
+    block = max(1, MONTE_CARLO_BLOCK_ELEMENTS // draws)
+    for start in range(0, rows, block):
+        stop = min(start + block, rows)
+        count = stop - start
+        noise = rng.standard_normal((count, draws, n_inputs)) * errors[start:stop, None]
+        x = torch.as_tensor(
+            (x_values[start:stop, None, :] + noise).reshape(count * draws, n_inputs),
+            dtype=torch.float32,
+            device=device,
+        )
+        with torch.no_grad():
+            means = split_mixture(model(x), architecture)[1]
+        means = means.cpu().numpy().astype(np.float64)
+        result[start:stop] = means.reshape(count, draws, *shape[1:]).std(axis=1, ddof=1)
+    return result
+
+
+def _predict_mixture(
+    models,
+    architecture,
+    preparation,
+    values,
+    errors,
+    *,
+    sigma_input_method,
+    mc_draws,
+    include_sigma_input,
+    rng,
+    torch,
+    device,
+) -> dict[str, np.ndarray]:
+    """Pool the Gaussians of all mixture members into one density per target.
+
+    Every member counts equally: its weights are divided by the number of
+    members, and all M x K Gaussians together are the committee's density
+    p(target). Input errors widen each Gaussian, sigma_k^2 + sigma_input,k^2,
+    because they blur where its mean lies (the weights are kept as they are).
+
+    prediction is the centre of the most probable peak, not the mean of the
+    whole density, which can fall between two peaks; "mean" holds that value.
+    The widths split exactly: sigma_total^2 = sigma_model^2 + sigma_learned^2
+    + sigma_input^2 is the variance of the density.
+    """
+    x_mean = np.asarray(preparation.input_mean, dtype=np.float64)
+    x_scale = np.asarray(preparation.input_scale, dtype=np.float64)
+    y_mean = np.asarray(preparation.target_mean, dtype=np.float64)
+    y_scale = np.asarray(preparation.target_scale, dtype=np.float64)
+    rows, n_outputs = len(values), architecture.n_outputs
+    k, members = architecture.n_components, len(models)
+    # (rows, targets, members, Gaussians), in original target units.
+    weights = np.empty((rows, n_outputs, members, k))
+    means, sigmas = np.empty_like(weights), np.empty_like(weights)
+    input_sigmas = np.zeros_like(weights)
+    has_errors = bool(np.any(errors > 0))
+    normalized = (values - x_mean) / x_scale
+    scaled_errors = errors / x_scale
+    unit = y_scale[None, :, None]
+    for index, model in enumerate(models):
+        for start in range(0, rows, preparation.batch_size):
+            part = slice(start, min(start + preparation.batch_size, rows))
+            x = torch.as_tensor(normalized[part], dtype=torch.float32, device=device)
+            with torch.no_grad():
+                log_w, mu, sigma = (
+                    a.cpu().numpy().astype(np.float64)
+                    for a in split_mixture(model(x), architecture)
+                )
+            member_weights = np.exp(log_w)
+            weights[part, :, index] = member_weights / member_weights.sum(
+                axis=2, keepdims=True
+            )
+            means[part, :, index] = mu * unit + y_mean[None, :, None]
+            sigmas[part, :, index] = sigma * unit
+            if has_errors:
+                input_sigmas[part, :, index] = unit * _mixture_input_sigmas(
+                    model,
+                    normalized[part],
+                    scaled_errors[part],
+                    architecture,
+                    method=sigma_input_method,
+                    draws=int(mc_draws),
+                    rng=rng,
+                    torch=torch,
+                    device=device,
+                )
+
+    member_mean = np.sum(weights * means, axis=3)
+    member_variance = np.sum(
+        weights * (np.square(sigmas) + np.square(means - member_mean[..., None])),
+        axis=3,
+    )
+    sigma_input = np.sqrt(np.sum(weights * np.square(input_sigmas), axis=(2, 3)) / members)
+    if include_sigma_input:
+        sigmas = np.sqrt(np.square(sigmas) + np.square(input_sigmas))
+    pooled = (rows, n_outputs, members * k)
+    weights = weights.reshape(pooled) / members
+    means, sigmas = means.reshape(pooled), sigmas.reshape(pooled)
+
+    result = {
+        "sigma_input": sigma_input,
+        "sigma_model": member_mean.std(axis=2, ddof=0),
+        "sigma_learned": np.sqrt(member_variance.mean(axis=2)),
+        "weights": weights,
+        "means": means,
+        "sigmas": sigmas,
+    }
+    columns: dict[str, list] = {
+        name: []
+        for name in ("mean", "sigma_total", "lower_68", "upper_68", "n_peaks")
+    }
+    peaks = {name: [] for name in ("centre", "probability", "sigma")}
+    for target in range(n_outputs):
+        density = weights[:, target], means[:, target], sigmas[:, target]
+        mean, spread = mixture_moments(*density)
+        columns["mean"].append(mean)
+        columns["sigma_total"].append(spread)
+        columns["lower_68"].append(mixture_quantiles(0.16, *density))
+        columns["upper_68"].append(mixture_quantiles(0.84, *density))
+        found = find_peaks(*density)
+        columns["n_peaks"].append(found["count"])
+        for name, values_by_target in peaks.items():
+            values_by_target.append(found[name])
+    result.update({name: np.stack(parts, axis=1) for name, parts in columns.items()})
+    # Shape (rows, targets, MAX_REPORTED_PEAKS), most probable peak first.
+    for name, parts in peaks.items():
+        result[f"peak_{name}"] = np.stack(parts, axis=1)
+    result["prediction"] = result["peak_centre"][:, :, 0]
+    return result
+
+
 def _predict_modern(
     models,
     architecture,
@@ -608,6 +776,20 @@ def _predict_modern(
     torch,
     device,
 ) -> dict[str, np.ndarray]:
+    if architecture.is_mixture:
+        return _predict_mixture(
+            models,
+            architecture,
+            preparation,
+            values,
+            errors,
+            sigma_input_method=sigma_input_method,
+            mc_draws=mc_draws,
+            include_sigma_input=include_sigma_input,
+            rng=rng,
+            torch=torch,
+            device=device,
+        )
     x_mean = np.asarray(preparation.input_mean, dtype=np.float64)
     x_scale = np.asarray(preparation.input_scale, dtype=np.float64)
     y_mean = np.asarray(preparation.target_mean, dtype=np.float64)
@@ -713,6 +895,13 @@ def predict_modern_committee(
     (rows, targets): prediction, sigma_input, sigma_model, sigma_learned,
     sigma_total, lower_68 and upper_68. random_seed makes Monte Carlo draws
     reproducible; it defaults to the data-preparation seed.
+
+    For mixture networks prediction is the centre of the most probable peak
+    and lower_68/upper_68 are the 16th and 84th percentiles of the pooled
+    density. Extra arrays: mean and n_peaks (rows, targets); peak_centre,
+    peak_probability and peak_sigma (rows, targets, peaks), NaN where an
+    object has fewer peaks; and the pooled density itself as weights, means
+    and sigmas (rows, targets, members x Gaussians).
     """
     values, errors = _validated_inputs(inputs, input_errors, architecture)
     if not len(values):
@@ -752,6 +941,30 @@ MODERN_OUTPUT_SUFFIXES = (
 )
 
 
+def modern_output_columns(architecture: Architecture) -> list[str]:
+    """The endings of the prediction CSV columns written for every target."""
+    if not architecture.is_mixture:
+        return list(MODERN_OUTPUT_SUFFIXES)
+    return [
+        *MODERN_OUTPUT_SUFFIXES,
+        "mean",
+        "n_peaks",
+        *(
+            f"peak{number}{part}"
+            for number in range(1, MAX_REPORTED_PEAKS + 1)
+            for part in ("", "_probability", "_sigma")
+        ),
+    ]
+
+
+def _output_column(result: dict, suffix: str, target: int) -> np.ndarray:
+    """One prediction CSV column, by its modern_output_columns ending."""
+    if suffix.startswith("peak"):
+        number, _, part = suffix.removeprefix("peak").partition("_")
+        return result[f"peak_{part or 'centre'}"][:, target, int(number) - 1]
+    return result[suffix][:, target]
+
+
 def write_modern_predictions_csv(
     source: str | Path | BinaryIO,
     output_path: str | Path,
@@ -772,6 +985,9 @@ def write_modern_predictions_csv(
     Columns: source_row, then for each target <target>_prediction,
     _sigma_input, _sigma_model, _sigma_learned, _sigma_total, _lower_68 and
     _upper_68. Rows with invalid inputs or invalid mapped errors are skipped.
+    Mixture networks add <target>_mean, _n_peaks and, for up to three peaks,
+    _peak1, _peak1_probability, _peak1_sigma and so on (blank when absent);
+    the returned "multi_peak_rows" counts rows with more than one peak.
     """
     method = _check_uncertainty_options(sigma_input_method, mc_draws)
     error_columns = dict(error_columns or {})
@@ -794,6 +1010,8 @@ def write_modern_predictions_csv(
     output.parent.mkdir(parents=True, exist_ok=True)
     written = skipped = offset = 0
     header = True
+    suffixes = modern_output_columns(architecture)
+    multi_peak_rows = 0
     try:
         with output.open("w", encoding="utf-8", newline="") as handle:
             for chunk_index, chunk in enumerate(reader):
@@ -844,8 +1062,12 @@ def write_modern_predictions_csv(
                 )
                 frame = pd.DataFrame({"source_row": row_numbers})
                 for target_index, target in enumerate(architecture.target_columns):
-                    for suffix in MODERN_OUTPUT_SUFFIXES:
-                        frame[f"{target}_{suffix}"] = result[suffix][:, target_index]
+                    for suffix in suffixes:
+                        frame[f"{target}_{suffix}"] = _output_column(
+                            result, suffix, target_index
+                        )
+                if architecture.is_mixture:
+                    multi_peak_rows += int((result["n_peaks"] > 1).any(axis=1).sum())
                 frame.to_csv(handle, index=False, header=header, lineterminator="\n")
                 header = False
                 written += len(frame)
@@ -860,7 +1082,54 @@ def write_modern_predictions_csv(
         "path": str(output.resolve()),
         "predicted_rows": written,
         "skipped_rows": skipped,
+        **({"multi_peak_rows": multi_peak_rows} if architecture.is_mixture else {}),
     }
+
+
+MAX_DENSITY_EXAMPLES = 4
+
+
+def _add_mixture_scores(sums: dict, result: dict, actual: np.ndarray) -> None:
+    """Add one batch to the scores that only mixture networks have."""
+    sums["mean_sqerr"] += np.square(result["mean"] - actual).sum(axis=0)
+    sums["multi_peak"] += (result["n_peaks"] > 1).sum(axis=0)
+    z = (actual - result["mean"]) / result["sigma_total"]
+    sums["nll_one_gaussian"] += (
+        0.5 * np.square(z) + np.log(result["sigma_total"]) + 0.5 * np.log(2 * np.pi)
+    ).sum(axis=0)
+    for target in range(actual.shape[1]):
+        density = [result[name][:, target] for name in ("weights", "means", "sigmas")]
+        sums["nll"][target] -= mixture_log_pdf(actual[:, target], *density).sum()
+
+
+def _collect_density_examples(examples, result, actual, architecture) -> None:
+    """Keep the first evaluated objects with several peaks, for drawing.
+
+    They are taken in catalogue order, not picked by how well they turned out.
+    """
+    for row, target in np.argwhere(result["n_peaks"] > 1):
+        if len(examples) >= MAX_DENSITY_EXAMPLES:
+            return
+        x, density = density_curve(
+            *(result[name][row, target] for name in ("weights", "means", "sigmas"))
+        )
+        shown = min(int(result["n_peaks"][row, target]), MAX_REPORTED_PEAKS)
+        examples.append(
+            {
+                "target": architecture.target_columns[target],
+                "truth": float(actual[row, target]),
+                "mean": float(result["mean"][row, target]),
+                "x": x.tolist(),
+                "density": density.tolist(),
+                "peaks": [
+                    {
+                        name: float(result[f"peak_{name}"][row, target, i])
+                        for name in ("centre", "probability", "sigma")
+                    }
+                    for i in range(shown)
+                ],
+            }
+        )
 
 
 def evaluate_modern_committee(
@@ -884,6 +1153,15 @@ def evaluate_modern_committee(
     prediction +/- sigma_total; it should be close to 0.68 when the
     uncertainties are well sized. sigma_input needs mapped error columns in
     the evaluated catalogue; without them it is zero.
+
+    For mixture networks MAE, RMSE and R2 use the prediction (the most
+    probable peak) and coverage_68 the 16th to 84th percentiles. Added:
+    RMSE_of_mean (error of the mean of the whole density), multi_peak_percent
+    (objects with more than one peak), NLL (minus the mean log density at the
+    true value, lower is better) and NLL_one_gaussian (the same with one
+    Gaussian of equal mean and sigma_total: what the peaks add). A few of the
+    evaluated objects with several peaks are kept for drawing in the table's
+    ``attrs["density_examples"]``.
     """
     if split not in {"train", "validation", "test"}:
         raise ValueError("Choose train, validation, or test.")
@@ -913,8 +1191,13 @@ def evaluate_modern_committee(
             "sigma_model",
             "sigma_learned",
             "sigma_total",
+            "mean_sqerr",
+            "multi_peak",
+            "nll",
+            "nll_one_gaussian",
         )
     }
+    examples: list[dict] = []
     for batch_index, batch in enumerate(
         iter_prepared_batches(
             source,
@@ -949,7 +1232,13 @@ def evaluate_modern_committee(
         sums["y2"] += np.square(actual).sum(axis=0)
         sums["abs"] += np.abs(error).sum(axis=0)
         sums["sqerr"] += np.square(error).sum(axis=0)
-        sums["covered"] += (np.abs(error) <= result["sigma_total"]).sum(axis=0)
+        if architecture.is_mixture:
+            inside = (actual >= result["lower_68"]) & (actual <= result["upper_68"])
+            sums["covered"] += inside.sum(axis=0)
+            _add_mixture_scores(sums, result, actual)
+            _collect_density_examples(examples, result, actual, architecture)
+        else:
+            sums["covered"] += (np.abs(error) <= result["sigma_total"]).sum(axis=0)
         for name in ("sigma_input", "sigma_model", "sigma_learned", "sigma_total"):
             sums[name] += result[name].sum(axis=0)
     if not count:
@@ -971,10 +1260,23 @@ def evaluate_modern_committee(
                 "mean_sigma_learned": sums["sigma_learned"][i] / count,
                 "mean_sigma_total": sums["sigma_total"][i] / count,
                 "coverage_68": sums["covered"][i] / count,
+                **(
+                    {
+                        "multi_peak_percent": 100.0 * sums["multi_peak"][i] / count,
+                        "RMSE_of_mean": float(np.sqrt(sums["mean_sqerr"][i] / count)),
+                        "NLL": sums["nll"][i] / count,
+                        "NLL_one_gaussian": sums["nll_one_gaussian"][i] / count,
+                    }
+                    if architecture.is_mixture
+                    else {}
+                ),
                 "sigma_input_method": method
                 if error_columns
                 else "none (no errors mapped)",
                 "sigma_input_in_total": bool(include_sigma_input),
             }
         )
-    return pd.DataFrame(rows)
+    report = pd.DataFrame(rows)
+    if architecture.is_mixture:
+        report.attrs["density_examples"] = examples
+    return report

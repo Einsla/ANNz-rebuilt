@@ -226,6 +226,15 @@ td:first-child, th:first-child { text-align: left; }
 .chart .train { stroke: var(--train); }
 .chart .valid { stroke: var(--valid); }
 .chart .lr { stroke: var(--lr); }
+.density-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.8rem; }
+.density-grid figure { margin: 0; padding: 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.density-grid svg { width: 100%; height: auto; display: block; }
+.density-grid text { font-size: 11px; fill: var(--muted); }
+.density-grid figcaption { font-size: 0.82rem; margin-top: 0.3rem; }
+.density-fill { fill: var(--accent-soft); }
+.density-line { fill: none; stroke: var(--train); stroke-width: 2; }
+.density-axis { stroke: var(--line); }
+.density-truth { stroke: var(--valid); stroke-width: 2; stroke-dasharray: 5 4; }
 .legend span { margin-right: 1rem; font-size: 0.8rem; }
 
 .notice {

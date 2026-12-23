@@ -21,14 +21,20 @@ SUPPORTED_ACTIVATIONS = {
 }
 
 # "gaussian" (default): a mean and a learned width per target, Gaussian NLL.
+# "mixture": n_components Gaussians per target, each with a weight, mean and
+# width, for objects that fit more than one answer (mixture NLL).
 # "point" (baseline): one value per target, trained with MSE. Kept for
 # comparison and health checks.
-OUTPUT_MODES = ("gaussian", "point")
+OUTPUT_MODES = ("gaussian", "mixture", "point")
 DEFAULT_OUTPUT_MODE = "gaussian"
 # Smallest learned width a Gaussian network can output, in scaled target units
 # (1e-3 = 0.1% of the target's training standard deviation). It stops the
 # width collapsing towards zero during training.
 DEFAULT_SIGMA_FLOOR = 1e-3
+# Gaussians per target of a mixture network: enough for two separate answers
+# plus one spare for an uneven or wide shape.
+DEFAULT_MIXTURE_COMPONENTS = 3
+MAX_MIXTURE_COMPONENTS = 10
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,7 @@ class NetworkStructure:
         activations: Sequence[str],
         output_mode: str = DEFAULT_OUTPUT_MODE,
         sigma_floor: float = DEFAULT_SIGMA_FLOOR,
+        n_components: int = DEFAULT_MIXTURE_COMPONENTS,
     ) -> "Architecture":
         """Create a trainable architecture after activation choices are known."""
         return Architecture(
@@ -79,6 +86,7 @@ class NetworkStructure:
             hidden_activations=tuple(activations),
             output_mode=output_mode,
             sigma_floor=sigma_floor,
+            n_components=n_components,
         )
 
 
@@ -87,7 +95,8 @@ class Architecture:
     """A trainable network configuration: topology plus one activation per layer.
 
     hidden_activations[i] is the activation function of hidden layer i, so it
-    must have exactly one entry per hidden layer.
+    must have exactly one entry per hidden layer. n_components, the number of
+    Gaussians per target, is only used by mixture networks.
     """
 
     input_columns: tuple[str, ...]
@@ -96,6 +105,7 @@ class Architecture:
     hidden_activations: tuple[str, ...]
     output_mode: str = DEFAULT_OUTPUT_MODE
     sigma_floor: float = DEFAULT_SIGMA_FLOOR
+    n_components: int = DEFAULT_MIXTURE_COMPONENTS
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "input_columns", tuple(self.input_columns))
@@ -118,6 +128,7 @@ class Architecture:
             str(self.output_mode or DEFAULT_OUTPUT_MODE).strip().lower(),
         )
         object.__setattr__(self, "sigma_floor", float(self.sigma_floor))
+        object.__setattr__(self, "n_components", int(self.n_components))
         self.validate()
 
     @property
@@ -130,12 +141,23 @@ class Architecture:
 
     @property
     def is_probabilistic(self) -> bool:
-        """True when the network predicts a mean and a learned width per target."""
-        return self.output_mode == "gaussian"
+        """True when the network predicts a density (Gaussian or mixture)."""
+        return self.output_mode in ("gaussian", "mixture")
+
+    @property
+    def is_mixture(self) -> bool:
+        """True when the network predicts several Gaussians per target."""
+        return self.output_mode == "mixture"
 
     @property
     def n_network_outputs(self) -> int:
-        """Width of the final linear layer (two values per target if Gaussian)."""
+        """Width of the final linear layer.
+
+        Per target: 1 value (point), 2 (Gaussian: mean and width) or
+        3 x n_components (mixture: weight, mean and width of each Gaussian).
+        """
+        if self.is_mixture:
+            return self.n_outputs * 3 * self.n_components
         return self.n_outputs * (2 if self.is_probabilistic else 1)
 
     def validate(self) -> None:
@@ -151,6 +173,11 @@ class Architecture:
             raise ValueError(f"Unsupported output mode: {self.output_mode}")
         if not 0 < self.sigma_floor < 1:
             raise ValueError("The sigma floor must be between 0 and 1 (scaled units).")
+        if self.is_mixture and not 2 <= self.n_components <= MAX_MIXTURE_COMPONENTS:
+            raise ValueError(
+                "A mixture network needs 2 to "
+                f"{MAX_MIXTURE_COMPONENTS} Gaussians per target."
+            )
         if len(self.hidden_activations) != len(self.hidden_layers):
             raise ValueError(
                 "Provide exactly one activation function per hidden layer."
@@ -225,6 +252,8 @@ class Architecture:
         }
         if self.is_probabilistic:
             config["sigma_floor"] = self.sigma_floor
+        if self.is_mixture:
+            config["n_components"] = self.n_components
         return config
 
     @classmethod
@@ -257,6 +286,7 @@ class Architecture:
             hidden_activations=config["hidden_activations"],
             output_mode=config["output_mode"],
             sigma_floor=config.get("sigma_floor", DEFAULT_SIGMA_FLOOR),
+            n_components=config.get("n_components", DEFAULT_MIXTURE_COMPONENTS),
         )
 
     def to_export_config_dict(self) -> dict[str, Any]:
@@ -279,6 +309,7 @@ def architecture_from_selections(
     hidden_activations: Sequence[str],
     output_mode: str = DEFAULT_OUTPUT_MODE,
     sigma_floor: float = DEFAULT_SIGMA_FLOOR,
+    n_components: int = DEFAULT_MIXTURE_COMPONENTS,
 ) -> Architecture:
     """Create a validated architecture from UI selections."""
     return Architecture(
@@ -288,4 +319,5 @@ def architecture_from_selections(
         hidden_activations=hidden_activations,
         output_mode=output_mode,
         sigma_floor=sigma_floor,
+        n_components=n_components,
     )

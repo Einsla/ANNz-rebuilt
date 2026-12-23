@@ -18,6 +18,8 @@ The release checklist is in
 
 ## [Unreleased]
 
+## [5.10.0] - 2026-12-24
+
 ### Changed
 - **Faster start.** The page no longer waits for PyTorch to load: the app
   loads it in the background once the page is up, and Train > Advanced
@@ -28,6 +30,25 @@ The release checklist is in
   1.5 second wait.
 
 ### Added
+- **Mixture output (several peaks).** A third choice under Output in the
+  Network step, for objects that fit more than one answer, such as a
+  redshift of about 0.3 or about 2.0. Each network predicts several Gaussians
+  per target (3 by default, 2 to 10), each with a weight, a mean and a width,
+  trained with the mixture negative log-likelihood. Gaussian stays the
+  default, and Gaussian and point models are unchanged.
+  - A committee pools the Gaussians of all members into one density, every
+    member counting equally. Mapped input errors widen each Gaussian.
+  - `prediction` is the most probable peak, not the mean, which can fall
+    between two peaks. The prediction file also has the mean, the number of
+    peaks, and the position, probability and width of up to three peaks.
+  - Evaluate adds the share of objects with several peaks, the NLL of the
+    whole density, the same for a single Gaussian, and small plots of the
+    first test objects with several peaks.
+  - New module `mixture.py`; `Architecture(output_mode="mixture",
+    n_components=3)` in scripts.
+- beta-NLL has no mixture version, so it is hidden and not used there.
+- Versions before 5.10.0 cannot open mixture models or projects, and the
+  optional Streamlit page refuses them with a message.
 - **Loading screen.** `Run_ANNzPlus.bat` opens an animated loading screen
   (a turning galaxy with a small neural network, a progress bar and tips)
   the moment it starts, and it switches to the app when the app answers.
