@@ -3,7 +3,7 @@
 How ANNzPlus Python turns a catalogue into predictions with uncertainties:
 the statistical model, the network, the training procedure, the committee, the
 error propagation and the evaluation. It is written for researchers who want
-to understand, check or cite the method. It describes version 5.9.0, with the
+to understand, check or cite the method. It describes version 5.10.0, with the
 defaults of the web app.
 
 New to machine learning? Start with the [ML guide](../learn/ml-guide.md).
@@ -20,11 +20,12 @@ Every setting and its limits are in the
 [7 Committee](#7-the-committee) ·
 [8 Input errors](#8-propagating-input-errors) ·
 [9 Total uncertainty](#9-total-uncertainty) ·
-[10 Evaluation](#10-evaluation) ·
-[11 Worked example](#11-worked-example) ·
-[12 Assumptions and limits](#12-assumptions-and-limits) ·
-[13 Reproducibility](#13-reproducibility) ·
-[14 Code map](#14-where-each-step-is-in-the-code) ·
+[10 Mixture output](#10-mixture-output-several-peaks) ·
+[11 Evaluation](#11-evaluation) ·
+[12 Worked examples](#12-worked-examples) ·
+[13 Assumptions and limits](#13-assumptions-and-limits) ·
+[14 Reproducibility](#14-reproducibility) ·
+[15 Code map](#15-where-each-step-is-in-the-code) ·
 [References](#references)
 
 ## 1. Summary
@@ -35,6 +36,10 @@ not (for example log velocity dispersion or redshift). By default each network
 predicts a Gaussian for every galaxy, a mean and a width. Five such networks,
 started from different random weights, form a committee. Their average is the
 prediction, and three separate uncertainty terms are reported with it.
+
+Where the same inputs can belong to galaxies with different targets, a
+[mixture output](#10-mixture-output-several-peaks) can be chosen instead. It can
+predict several separate values, each with its own probability.
 
 ```mermaid
 flowchart TD
@@ -54,7 +59,7 @@ flowchart TD
 | Component | Default choice |
 |---|---|
 | Network | fully connected, one hidden layer of 10 neurons, tanh, linear output |
-| Output | Gaussian: mean and width per target |
+| Output | Gaussian: mean and width per target; mixture of several Gaussians optional |
 | Loss | Gaussian negative log-likelihood |
 | Optimiser | Adam, starting learning rate 0.001, mini-batches of 512 |
 | Learning-rate schedule | halved when the validation loss stops improving |
@@ -78,8 +83,11 @@ to the next. This is mean-variance estimation, or heteroscedastic regression
 (Nix & Weigend 1994). With several targets, each gets its own mean and width.
 They share the hidden layers, but no covariance between targets is modelled.
 
-A **point** output, one value per target, is also available. It is the baseline
-for comparison and the member type of the legacy committee.
+Two other outputs are available. A **mixture** of Gaussians can describe several
+separate answers ([section 10](#10-mixture-output-several-peaks)). A **point**
+output, one value per target, is the baseline for comparison and the member type
+of the legacy committee. Sections 4 to 9 describe the default Gaussian output
+unless they say otherwise.
 
 ## 3. Data preparation
 
@@ -186,7 +194,7 @@ Validation always uses the ordinary likelihood, whatever β is.
 
 ### Training with input noise (optional)
 
-Gaussian networks can be trained on inputs perturbed by
+Gaussian and mixture networks can be trained on inputs perturbed by
 $\mathcal{N}(0, \epsilon^2)$, redrawn every epoch, using the catalogue's error
 columns. This teaches the network the response averaged over the measurement
 errors. The catalogue inputs already contain one realisation of those errors,
@@ -276,11 +284,85 @@ trained with input noise, the app therefore leaves $\sigma_{\mathrm{input}}$ out
 of the total automatically, and still reports it in its own column. For a model
 trained without added noise it is included. The training inputs are themselves
 measured values, so the total can then be somewhat too large. Coverage on the
-test set ([section 10](#10-evaluation)) is the check.
+test set ([section 11](#11-evaluation)) is the check.
 
 More detail is in [prediction uncertainty](../user-guide/uncertainty.md).
 
-## 10. Evaluation
+## 10. Mixture output: several peaks
+
+A single Gaussian has one peak. If galaxies with the same inputs can have two
+quite different targets, minimising the loss of [section 5](#5-training) puts the
+mean between them, where there may be no galaxies at all. More members do not
+help, because every member does the same. The mixture output replaces the
+Gaussian by a mixture density network (Bishop 1994).
+
+**Model.** Each network predicts $K$ Gaussians per target (default 3, from 2 to
+10), with weights that are positive and add up to 1 (a softmax):
+
+```math
+p(y \mid x, \theta) = \sum_{k=1}^{K} w_k\ \mathcal{N}\big(y;\ \mu_k,\ \sigma_k^2\big), \qquad \sum_k w_k = 1
+```
+
+Weights, means and widths all depend on $x$. The widths use the same softplus
+and floor as before. With three inputs and one target, the default network has
+139 parameters instead of 62.
+
+**Training.** The loss is the negative log-likelihood of the mixture, with the
+same constant omitted as in the Gaussian loss:
+
+```math
+\mathcal{L} = \left\langle -\ln \sum_k \frac{w_k}{\sigma_k} \exp\left[-\frac{(y-\mu_k)^2}{2\sigma_k^2}\right] \right\rangle
+```
+
+The **validation losses of the two outputs are therefore directly comparable**,
+which is the fair way to choose between them. The offsets of the $K$ means start
+evenly spread from $-1$ to $1$ in scaled units, because Gaussians that start
+together tend to stay together. β-NLL is not used. Everything else in training
+is as in [section 5](#5-training).
+
+**Committee.** The Gaussians of all $M$ members are pooled into one density in
+which each member counts equally:
+
+```math
+p(y \mid x) = \frac{1}{M}\sum_{m}\sum_k w_{mk}\ \mathcal{N}\big(y;\ \mu_{mk},\ \sigma_{mk}^2 + \sigma_{\mathrm{input},mk}^2\big)
+```
+
+**Input errors** widen each Gaussian by the scatter they cause in its own mean,
+found with the Jacobian or Monte Carlo as in
+[section 8](#8-propagating-input-errors). Here the propagation is done per
+Gaussian and not on the committee average. The weights are not changed, so errors
+large enough to move a galaxy between a one-answer and a two-answer region are
+only partly described. As in [section 9](#9-total-uncertainty), the widening is
+left out for models trained with input noise.
+
+**Peaks.** The pooled density is cut at the dips between its peaks. Each piece
+gives a centre (its mean), a width (its standard deviation) and a probability
+(its area). Two bumps count as one peak if the dip between them stays above 80%
+of the lower bump. Peaks with less than 5% of the probability are not reported,
+and at most three are written. The 80% and 5% limits are practical choices, not
+derived ones.
+
+| Quantity | Meaning for the mixture output |
+|---|---|
+| Prediction | centre of the **most probable** peak |
+| Mean | mean of the whole density; can lie between peaks |
+| 68% interval | 16th to 84th percentile of the density; with two peaks it includes the gap |
+| $\sigma_{\mathrm{model}}$ | standard deviation of the members' means |
+| $\sigma_{\mathrm{learned}}$ | root mean square of the members' widths, including the distance between a member's own peaks |
+| $\sigma_{\mathrm{input}}$ | weighted root mean square of $\sigma_{\mathrm{input},mk}$ |
+| $\sigma_{\mathrm{total}}$ | standard deviation of the whole density; for one peak use that peak's width |
+
+The three terms still add in quadrature to $\sigma_{\mathrm{total}}$, exactly.
+For a galaxy with two peaks, though, $\sigma_{\mathrm{total}}$ mostly measures the
+distance between them and is not an error bar on the prediction.
+
+**Extra scores on the test set:** the percentage of galaxies with more than one
+peak, the RMSE of the mean, and the negative log-likelihood (NLL) of the whole
+density, in original units and with the constant included. The NLL is also given
+for a single Gaussian with the same mean and $\sigma_{\mathrm{total}}$. If the two
+are close, the extra peaks add little.
+
+## 11. Evaluation
 
 These are computed on the test rows, in the target's original units:
 
@@ -300,12 +382,19 @@ $\delta_z = (z_{\mathrm{phot}} - z_{\mathrm{spec}})/(1+z_{\mathrm{spec}})$:
 $\sigma_{\mathrm{RMS}}$, $\sigma_{68}$ (half the width of the central 68%) and
 the percentage of outliers with $\lvert\delta_z\rvert \ge 0.15$.
 
+For the mixture output, MAE, RMSE and $R^2$ use the most probable peak, and
+`coverage_68` is the fraction of galaxies between the 16th and 84th percentiles
+of the density. Extra scores are listed in
+[section 10](#10-mixture-output-several-peaks).
+
 **Health check (optional).** A point and a Gaussian network of the same shape
 are trained from the same seed and compared on the validation set. A warning
 appears if the Gaussian RMSE is more than 10% worse, or if the fraction of
 galaxies within $\pm\sigma_{\mathrm{learned}}$ is outside 0.60 to 0.76.
 
-## 11. Worked example
+## 12. Worked examples
+
+### One answer per galaxy
 
 `examples/sample_catalogue.csv` holds 3,000 **synthetic** galaxies whose
 `logsigma` was generated from `g`, `r` and `i` with a random scatter of 0.035.
@@ -332,13 +421,61 @@ These numbers were obtained on a CPU with PyTorch 2.9.1. Small differences are
 expected elsewhere. The example shows that the method works as intended on
 simple data; it says nothing about performance on real galaxies.
 
-## 12. Assumptions and limits
+### Two answers per galaxy
 
-- **One peak per target.** The output is a single Gaussian. If the same inputs
-  are compatible with two different answers, as in a colour-redshift
-  degeneracy, the prediction falls between them with a large width. A
-  mixture-density output (Bishop 1994), which can represent several peaks, is
-  planned but is **not part of the version described here**.
+This test has a known answer. For 3,000 synthetic objects with one input $x$,
+uniform from 0 to 1, the target is $1+x$ with probability 0.7 and $-(1+x)$ with
+probability 0.3, plus Gaussian scatter of 0.1. For $x = 0.5$ the truth is
+therefore two peaks, at 1.5 and $-1.5$. With default settings:
+
+| At $x = 0.5$ | Truth | Gaussian output | Mixture output |
+|---|---|---|---|
+| Prediction | 1.5 or −1.5 | 0.60 | 1.50 |
+| Peak 1: centre, probability, width | 1.5, 0.70, 0.10 | none | 1.50, 0.69, 0.10 |
+| Peak 2: centre, probability, width | −1.5, 0.30, 0.10 | none | −1.51, 0.31, 0.11 |
+| $\sigma_{\mathrm{total}}$ | 1.38 | 1.44 | 1.40 |
+
+| On the 460 test objects | Gaussian output | Mixture output |
+|---|---|---|
+| Best validation loss (mean of 5 members; lower is better) | 0.49 | −1.55 |
+| RMSE | 1.43 | 1.73 |
+| `coverage_68` | 0.676 | 0.670 |
+
+The mixture recovers both peaks, and its validation loss is far better. Two
+warnings follow from the same table:
+
+- The Gaussian's `coverage_68` looks right although its prediction, 0.60, is a
+  value that no object has.
+- The mixture's RMSE is **worse**, because the most probable peak is the wrong one
+  for about 30% of the objects. RMSE is not a fair way to compare the two outputs.
+
+On the one-answer sample catalogue above, the mixture output finds no galaxy with
+several peaks and gives the same RMSE as the Gaussian (0.0351 against 0.0352), so
+the default is enough there.
+
+<details>
+<summary>Code that makes this catalogue</summary>
+
+```python
+import numpy as np
+import pandas as pd
+
+rng = np.random.default_rng(1)
+x = rng.uniform(0, 1, 3000)
+first = rng.random(3000) < 0.7
+y = np.where(first, 1 + x, -1 - x) + rng.normal(0, 0.1, 3000)
+pd.DataFrame({"x": x, "y": y}).to_csv("two_answers.csv", index=False)
+```
+
+</details>
+
+## 13. Assumptions and limits
+
+- **One peak per target by default.** If the same inputs are compatible with two
+  different answers, as in a colour-redshift degeneracy, the Gaussian prediction
+  falls between them with a large width. The
+  [mixture output](#10-mixture-output-several-peaks) is meant for this case, but
+  it has to be chosen: the app does not detect the problem by itself.
 - **Representative training data.** Predictions are reliable only for galaxies
   like those in the training set. The app does not flag inputs outside the
   training range, and row filters used in training are not applied to a new
@@ -352,13 +489,14 @@ simple data; it says nothing about performance on real galaxies.
   selection.
 - **Global calibration only.** `coverage_68` is one number for the whole test
   set. It can look right while the uncertainties are too small for some galaxies
-  and too large for others. Binned coverage, PIT and CRPS are not implemented.
+  and too large for others, or while the prediction itself is of no use (see the
+  [two-answer example](#two-answers-per-galaxy)). Binned coverage, PIT and CRPS are not implemented.
 - **One split.** There is no cross-validation. Repeat with other seeds to see
   how much a result depends on the split.
 - **Not compared with C++.** Predictions have not been checked against the C++
   ANNzPlus on the same catalogue.
 
-## 13. Reproducibility
+## 14. Reproducibility
 
 - One seed (42) fixes the split, the shuffling and the starting weights. Member
   $m = 0, 1, \dots$ starts from seed $42 + 104729 \times m$.
@@ -369,11 +507,11 @@ simple data; it says nothing about performance on real galaxies.
   slightly.
 
 When reporting a result, give the app version, the inputs and target, any row
-filters, the split and seed, the network layout and activations, the committee
-size, the propagation method, whether input noise was used, and the test
+filters, the split and seed, the network layout and activations, the output (and
+the number of Gaussians for a mixture), the committee size, the propagation method, whether input noise was used, and the test
 metrics with the number of test galaxies.
 
-## 14. Where each step is in the code
+## 15. Where each step is in the code
 
 All files are in `src/annz_rebuilt/`. The web app adds no calculations of its
 own to these steps. How the app itself is built is in
@@ -386,6 +524,7 @@ own to these steps. How the app itself is built is in
 | Loss and training | `neural_network.py` | `_gaussian_nll`, `train_model`, `_train_adam` |
 | Candidate comparison | `optimisation.py` | `run_candidate_search` |
 | Committee | `committee.py` | `train_committee`, `combine_modern_committee` |
+| Mixture output | `neural_network.py`, `committee.py`, `mixture.py` | `split_mixture`, `_mixture_nll`; `_predict_mixture`; `find_peaks` |
 | Input errors | `committee.py` | `_predict_modern` (Jacobian), `_monte_carlo_sigma_input` |
 | Total uncertainty | `committee.py` | `total_uncertainty` |
 | Evaluation | `committee.py`, `neural_network.py` | `evaluate_modern_committee`, `evaluate_committee`, `evaluate_model` |

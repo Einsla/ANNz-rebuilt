@@ -74,7 +74,7 @@ PyTorch stores numbers in **tensors**, which are like NumPy arrays that can
 also live on a GPU and remember how they were computed (needed for
 gradients, below). `torch.as_tensor(array)` converts a NumPy array.
 
-### Point and Gaussian networks
+### Gaussian, mixture and point networks
 
 - A **Gaussian** network (the default) outputs two numbers per target: the
   guess `mu` and a width `sigma` saying how uncertain it is for this galaxy.
@@ -82,6 +82,9 @@ gradients, below). `torch.as_tensor(array)` converts a NumPy array.
   through `softplus`, a smooth function that is always positive, then adds
   a small minimum (`sigma_floor`, default 0.001 in scaled units) so the
   width can never shrink to zero.
+- A **mixture** network outputs several Gaussians per target, each with a
+  weight, for galaxies that fit more than one answer. See
+  [several peaks](../user-guide/uncertainty.md#mixture-members-several-peaks).
 - A **point** network outputs one number per target: its best guess. It is
   kept as a **baseline**: if a Gaussian network predicts clearly worse than
   a point network of the same shape, something in the Gaussian training
@@ -157,8 +160,8 @@ the web page):
 ### Learning-rate scheduler
 
 The **learning rate** is the size of each step Adam takes. Large steps
-make fast progress early on but can keep "jumping over" the best weights later; small steps settle more precisely but are slow. A
-**scheduler** starts large and makes the steps smaller once progress stalls.
+make fast progress early on but can keep "jumping over" the best weights later;
+small steps settle more precisely but are slow. A **scheduler** starts large and makes the steps smaller once progress stalls.
 
 This project uses PyTorch's `ReduceLROnPlateau`. It is **on by default in the
 web app** (since 5.5.0) and off in the library unless you ask for it:
