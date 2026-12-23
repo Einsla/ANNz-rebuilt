@@ -154,14 +154,14 @@ the web page):
 - **Early stopping** (optional `patience`) ends training when the validation
   loss has not improved for that many epochs.
 
-### Learning-rate scheduler (optional)
+### Learning-rate scheduler
 
-The **learning rate** is the size of each step Adam takes. By default it stays
-constant. Large steps make fast progress early on but can keep "jumping over"
-the best weights later; small steps settle more precisely but are slow. A
+The **learning rate** is the size of each step Adam takes. Large steps
+make fast progress early on but can keep "jumping over" the best weights later; small steps settle more precisely but are slow. A
 **scheduler** starts large and makes the steps smaller once progress stalls.
 
-This project offers PyTorch's `ReduceLROnPlateau`, **off by default**:
+This project uses PyTorch's `ReduceLROnPlateau`. It is **on by default in the
+web app** (since 5.5.0) and off in the library unless you ask for it:
 
 ```python
 result = train_model(

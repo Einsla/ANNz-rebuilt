@@ -40,6 +40,13 @@ The release checklist is in
   and look are shared files: `galaxy-sky.js`, `loading-tips.js`,
   `loading.css`.
 
+### Documentation
+- **Methodology for researchers** (`docs/research/methodology.md`): the
+  statistical model, network, training, committee, error propagation,
+  evaluation, a worked example, limits and references in one page.
+- The ML guide now says the learning-rate scheduler is on by default in the
+  web app; two references were corrected.
+
 ## [5.9.0] - 2026-12-11
 
 ### Added

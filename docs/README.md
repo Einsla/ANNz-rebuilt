@@ -20,6 +20,12 @@ Pick the line that matches what you want to do.
 | know what is inside a `.annzmodel`, a project ZIP or a prediction CSV | [Saved files](user-guide/saved-files.md) |
 | fix a problem | [Troubleshooting](user-guide/troubleshooting.md) |
 
+## For researchers
+
+| I want to… | Read |
+|---|---|
+| understand the whole method: model, training, committee, error propagation and limits | [Methodology](research/methodology.md) |
+
 ## Learning
 
 | I want to… | Read |

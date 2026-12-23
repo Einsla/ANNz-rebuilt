@@ -42,7 +42,7 @@ using Adam. The best epoch is chosen by **validation NLL** (validation MSE of
 |---|---|---|
 | `sigma_floor` (part of the architecture) | 0.001 | smallest possible width, in scaled target units |
 | `mse_warmup_epochs` | 0 | first N epochs fit `mu` with MSE; never selected as the best epoch and not counted for early stopping |
-| `beta_nll` | 0 | beta-NLL (Seitz et al. 2022): each value's NLL is weighted by `sigma^(2*beta)`, held constant for the gradient; 0.5 is typical |
+| `beta_nll` | 0 | beta-NLL (Seitzer et al. 2022): each value's NLL is weighted by `sigma^(2*beta)`, held constant for the gradient; 0.5 is typical |
 | `gradient_clip_norm` | 5.0 (Gaussian), off (point) | largest allowed gradient norm per update; 0 turns it off |
 
 Validation selection always uses the ordinary NLL, whatever `beta_nll` is.

@@ -42,6 +42,8 @@ Manual installation, GPU notes and other options are in the
 - Try it with the included sample data: [quick start](docs/getting-started/quick-start.md).
 - Learn the app step by step: [using the web app](docs/user-guide/web-app.md).
 - New to machine learning? Read the [ML guide](docs/learn/ml-guide.md).
+- Researcher? The full method, with equations and references, is in the
+  [methodology](docs/research/methodology.md).
 - All documentation: [docs/README.md](docs/README.md).
 
 ## What the app does
@@ -98,5 +100,5 @@ See [contributing](docs/development/contributing.md) and
 ## References
 
 - Legacy software: [imdadmpt/ANNzPlus](https://github.com/imdadmpt/ANNzPlus)
-- Collister & Lahav (2004), [The Astronomical Journal](https://iopscience.iop.org/article/10.1086/383254)
+- Collister & Lahav (2004), [PASP 116, 345](https://iopscience.iop.org/article/10.1086/383254)
 - Mahmud Pathi et al. (2025), [JCAP](https://iopscience.iop.org/article/10.1088/1475-7516/2025/01/097/meta)
