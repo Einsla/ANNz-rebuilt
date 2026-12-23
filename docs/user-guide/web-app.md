@@ -136,6 +136,9 @@ Choose the **output**:
 
 - **Gaussian** (default, recommended): each network predicts a value and its
   own uncertainty (`sigma_learned`).
+- **Mixture**: each network predicts several Gaussians per target, for
+  objects that fit more than one answer (such as a redshift of 0.3 or 2.0).
+  See [several peaks](uncertainty.md#mixture-members-several-peaks).
 - **Point (baseline)**: one value per target, as in legacy ANNzPlus.
 
 Then describe the hidden layers. Each candidate is drawn as a network, left
@@ -170,7 +173,7 @@ The button below the candidates follows what you set:
 - **Use this network**: one candidate. The network is taken as it is.
 - **Compare candidates**: several candidates (or one candidate with several
   learning rates, see Advanced settings). Each is trained briefly from fresh
-  weights and ranked by validation loss (NLL for Gaussian, MSE for point; at
+  weights and ranked by validation loss (NLL for Gaussian and mixture, MSE for point; at
   most 24 networks). The winner's layers and activations become the network,
   and the results table shows every candidate. The test split is never used.
 
@@ -204,6 +207,7 @@ learning rates, the box shows the winner.
 |---|---|---|
 | Gaussian | 1 | one Gaussian network |
 | Gaussian | 2 or more | a modern committee (deep ensemble) |
+| Mixture | 1 or more | mixture networks whose Gaussians are pooled |
 | Point | 1 | one point network; training again continues it |
 | Point | 2 or more | a legacy ANNzPlus committee |
 
@@ -227,7 +231,8 @@ first shows N, RMSE, R², ⟨σ_total⟩ and `coverage_68`; click **Show details
 MAE and each part of the uncertainty. You get MAE,
 RMSE and R2 per target, `coverage_68` for Gaussian models, and the three
 ANNz+ photo-z metrics when the target is a redshift column (`z`, `redshift`,
-`z_spec`, `zspec`, `specz`, `spec_z`).
+`z_spec`, `zspec`, `specz`, `spec_z`). Mixture models also show the share of
+test objects with several peaks, and small plots of the first four of them.
 
 The optional **Health check**, under **Advanced settings**, trains one point
 and one Gaussian network the same way and compares them on the validation

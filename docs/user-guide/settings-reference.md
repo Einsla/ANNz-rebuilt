@@ -35,7 +35,8 @@ The order inside each block is random but fixed by the seed.
 
 | Setting | Default | Change it when |
 |---|---|---|
-| Output | Gaussian | you want the point baseline for comparison |
+| Output | Gaussian | mixture: some objects fit more than one answer; point: you want the baseline for comparison |
+| Gaussians per target (mixture only) | 3 (2 to 10) | you expect more than two separate answers; changing it clears the trained model |
 | Hidden layers (per candidate) | one layer of 10 | 1 or 2 layers of 5 to 20 neurons suit a few inputs; edit them in the candidate's diagram (click a number to change it, **+** adds a layer, **×** removes one; 1 to 10 layers of 1 to 4096 neurons) |
 | Activation per layer | tanh | picked on the arrow into each hidden layer; the legacy README recommends `tanh`, `leaky_relu` or `relu`; to compare activations, add candidates that differ only in them |
 | Candidates | 1 | add more with **+ Add candidate** to compare layer sizes and depths |
@@ -59,14 +60,14 @@ same comparison runs again with the same data and settings.
 | Max epochs | 2000 | 1 to 20,000 | only an upper limit when early stopping is on |
 | Early-stopping patience *(Advanced)* | 30 | 0 to 1000; 0 = off | small data sets can use 50 to 100 |
 | Starting learning rate *(Advanced)* | 0.001 | above 0, up to 1 | loss jumps about (lower it) or falls very slowly (raise it); the scheduler lowers it during training |
-| Training-input noise *(Advanced)* | off | Gaussian only | your inputs have significant errors; see [uncertainty](uncertainty.md#optional-training-input-noise) |
+| Training-input noise *(Advanced)* | off | Gaussian and mixture | your inputs have significant errors; see [uncertainty](uncertainty.md#optional-training-input-noise) |
 
 ### Gaussian training safeguards (Advanced)
 
 | Setting | Default | What it does | Try it when |
 |---|---|---|---|
 | MSE warm-start epochs | 0 (off) | fits only the mean for the first N epochs; those epochs are never kept | the Gaussian predicts worse than the point baseline |
-| beta-NLL | 0 (off) | stops the network hiding a poor mean behind large widths; 0.5 is typical | same as above |
+| beta-NLL (Gaussian only) | 0 (off) | stops the network hiding a poor mean behind large widths; 0.5 is typical | same as above |
 | Gradient clipping norm | 5.0 (0 = off) | limits the size of each update | training is unstable at the start |
 
 ### Learning-rate scheduler (Advanced)

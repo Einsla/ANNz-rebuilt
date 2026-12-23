@@ -28,7 +28,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .. import __version__
-from ..architecture import SUPPORTED_ACTIVATIONS, Architecture, NetworkStructure
+from ..architecture import (
+    MAX_MIXTURE_COMPONENTS,
+    OUTPUT_MODES,
+    SUPPORTED_ACTIVATIONS,
+    Architecture,
+    NetworkStructure,
+)
 from ..baseline import compare_point_and_gaussian
 from ..committee import (
     evaluate_committee,
@@ -163,6 +169,7 @@ class DeviceBody(BaseModel):
 class SettingsBody(BaseModel):
     output_mode: Optional[str] = None
     sigma_floor: Optional[float] = Field(None, gt=0, lt=1)
+    n_components: Optional[int] = Field(None, ge=2, le=MAX_MIXTURE_COMPONENTS)
     mse_warmup_epochs: Optional[int] = Field(None, ge=0, le=1000)
     beta_nll: Optional[float] = Field(None, ge=0, le=1)
     gradient_clip_norm: Optional[float] = Field(None, ge=0, le=1000)
@@ -789,18 +796,21 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     def set_settings(body: SettingsBody):
         require_idle()
         with ws.lock:
-            # Output mode and sigma floor change the network itself, so a
-            # trained model no longer fits and is cleared.
+            # Output mode, sigma floor and the number of Gaussians change the
+            # network itself, so a trained model no longer fits and is cleared.
             changes_network = {}
             if body.output_mode is not None:
-                if body.output_mode not in ("gaussian", "point"):
-                    fail("Output must be gaussian or point.")
+                if body.output_mode not in OUTPUT_MODES:
+                    fail("Output must be gaussian, mixture or point.")
                 changes_network["output_mode"] = body.output_mode
             if body.sigma_floor is not None:
                 changes_network["sigma_floor"] = body.sigma_floor
+            if body.n_components is not None:
+                changes_network["n_components"] = body.n_components
             current = {
                 "output_mode": ws.state["output_mode"],
                 "sigma_floor": ws.state["safeguards"]["sigma_floor"],
+                "n_components": ws.state["n_components"],
             }
             if any(current[k] != v for k, v in changes_network.items()):
                 if ws.state["model_loaded"]:
@@ -811,6 +821,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     ws.state["safeguards"]["sigma_floor"] = changes_network[
                         "sigma_floor"
                     ]
+                if "n_components" in changes_network:
+                    ws.state["n_components"] = changes_network["n_components"]
                 ws.clear_model()
             for key in ("mse_warmup_epochs", "beta_nll", "gradient_clip_norm"):
                 value = getattr(body, key)
@@ -848,13 +860,17 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     # -- step 4 (continued): comparing candidate networks ----------------------------
 
     def training_options() -> dict:
-        """Gaussian safeguards for train_model (point networks use none)."""
-        if ws.state["output_mode"] != "gaussian":
+        """Gaussian safeguards for train_model (point networks use none).
+
+        beta-NLL has no mixture version, so it is 0 for mixture networks.
+        """
+        mode = ws.state["output_mode"]
+        if mode == "point":
             return {}
         safeguards = ws.state["safeguards"]
         return {
             "mse_warmup_epochs": int(safeguards["mse_warmup_epochs"]),
-            "beta_nll": float(safeguards["beta_nll"]),
+            "beta_nll": 0.0 if mode == "mixture" else float(safeguards["beta_nll"]),
             "gradient_clip_norm": float(safeguards["gradient_clip_norm"]),
         }
 
@@ -977,6 +993,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             )
         output_mode = ws.state["output_mode"]
         sigma_floor = ws.state["safeguards"]["sigma_floor"]
+        n_components = ws.state["n_components"]
         search_scheduler = scheduler_settings(body.learning_rates, for_search=True)
         identity = candidate_identity(preparation)
         if body.network_candidates is not None:
@@ -1016,6 +1033,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 learning_rates=body.learning_rates,
                 output_mode=output_mode,
                 sigma_floor=sigma_floor,
+                n_components=n_components,
                 max_epochs=body.max_epochs,
                 patience=body.patience,
                 separator=ws.separator,
@@ -1064,14 +1082,14 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         path = require_catalogue()
         preparation = require_preparation()
         architecture = require_architecture()
-        gaussian = architecture.is_probabilistic
-        # Gaussian: always a modern committee (1 member = one Gaussian network).
+        gaussian = architecture.is_probabilistic  # Gaussian or mixture
+        # Gaussian and mixture: always a modern committee, even with 1 member.
         # Point: one member = a single network (can continue training); more
         # members = the legacy ANNzPlus committee.
         mode = "modern" if gaussian else ("single" if body.members == 1 else "legacy")
         noise = dict(ws.state["error_columns"]) if body.input_noise else {}
         if body.input_noise and not gaussian:
-            fail("Training-input noise is used with Gaussian output only.")
+            fail("Training-input noise is used with Gaussian or mixture output only.")
         if body.input_noise and not noise:
             fail("Map at least one error column before using training noise.")
         options = training_options()
@@ -1126,6 +1144,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.checkpoint = result["checkpoint_bytes"]
                 ws.write_table("history", result["history"])
                 ws.write_table("evaluation", None)
+                ws.state["density_examples"] = []
                 ws.state["training_config"] = {
                     **ws.state["training_config"],
                     "learning_rate": body.learning_rate,
@@ -1250,6 +1269,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 report = evaluate_model(*source, **common)
             with ws.lock:
                 ws.write_table("evaluation", report)
+                ws.state["density_examples"] = clean_json(
+                    report.attrs.get("density_examples", [])
+                )
+                ws.save()
             return {"rows": int(report["rows"].iloc[0])}
 
         return jobs.start("evaluate", work)
@@ -1447,6 +1470,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         ws.state["training_config"] = training_config
         restored = Architecture.from_config_dict(architecture)
         ws.state["output_mode"] = restored.output_mode
+        ws.state["n_components"] = restored.n_components
         ws.state["safeguards"]["sigma_floor"] = restored.sigma_floor
         for key, value in (training_config.get("safeguards") or {}).items():
             if key in ws.state["safeguards"] and value is not None:

@@ -228,16 +228,21 @@
       <h3>Output</h3>
       <div class="row" id="output-choice">
         <label><input type="radio" name="output" value="gaussian"> Gaussian: mean + learned width (recommended)</label>
+        <label><input type="radio" name="output" value="mixture"> Mixture: several peaks</label>
         <label><input type="radio" name="output" value="point"> Point (baseline)</label>
       </div>
       <p class="hint" id="output-help"></p>
+      <div class="row mixture-only">
+        <label>Gaussians per target <span class="term" tabindex="0" data-tip="How many Gaussians each network may combine for one target. 3 covers two separate answers plus one spare for an uneven shape; unused ones get a weight near 0. Changing it clears any trained model.">?</span>
+          <input type="number" id="n-components" min="2" max="10" step="1"></label>
+      </div>
       <h3>Hidden layers and activations
         <span class="term" tabindex="0" data-tip="Each hidden layer has a number of neurons: one layer of 10 is a small network, two layers of 10 a deeper one. The activation is the function each hidden neuron applies to its weighted inputs (for example tanh); it decides what kind of curves the network can fit.">?</span></h3>
       <p class="hint">Each candidate is drawn as a network: inputs on the left, one box per hidden layer with its number of neurons (click the number to change it), and the outputs on the right.
         Pick each layer's activation on the blue arrow into it (tanh by default); the grey arrow into the outputs is linear. <strong>+</strong> adds a layer and <strong>×</strong> removes one. A long network scrolls sideways.
         Add more candidates (other layer sizes, depths or activations) to compare them.
         With one candidate, <strong>Use this network</strong> takes it as it is. With several, <strong>Compare candidates</strong> trains each one briefly,
-        and the lowest validation loss wins (NLL <span class="term" tabindex="0" data-tip="Negative log-likelihood: the Gaussian network's loss. It rewards a correct mean and an honest width. Lower is better, and it can be negative.">?</span> for Gaussian,
+        and the lowest validation loss wins (NLL <span class="term" tabindex="0" data-tip="Negative log-likelihood: the loss of Gaussian and mixture networks. It rewards a correct mean and an honest width. Lower is better, and it can be negative.">?</span> for Gaussian and mixture,
         MSE <span class="term" tabindex="0" data-tip="Mean squared error: the point network's loss.">?</span> for point). The test split is never used.</p>
       <div id="candidates"></div>
       <div class="row">
@@ -291,7 +296,7 @@
           <h3>Gaussian training safeguards</h3>
           <div class="row" id="safeguards">
             <label>MSE warm-start epochs <input type="number" id="mse-warmup" min="0" max="1000" step="1"></label>
-            <label>beta-NLL (0 = off, 0.5 typical) <span class="term" tabindex="0" data-tip="A variant of NLL that weights each row by its predicted variance to the power beta, so a large learned width cannot hide a poor mean. 0 = ordinary NLL.">?</span>
+            <label class="beta-nll-field">beta-NLL (0 = off, 0.5 typical) <span class="term" tabindex="0" data-tip="A variant of NLL that weights each row by its predicted variance to the power beta, so a large learned width cannot hide a poor mean. 0 = ordinary NLL.">?</span>
               <input type="number" id="beta-nll" min="0" max="1" step="0.1"></label>
             <label>Gradient clipping norm (0 = off) <input type="number" id="clip-norm" min="0" max="1000" step="0.5"></label>
           </div>
@@ -334,7 +339,12 @@
       <p class="hint">The model is scored on the test split: the rows that no earlier step used for training, scaling, early stopping, the scheduler or the candidate comparison.</p>
       <div id="evaluation" class="table-wrap"></div>
       <div id="evaluation-details-toggle" class="disclosure-row" hidden><button type="button" class="disclosure" id="evaluation-details" aria-expanded="false"><span class="disclosure-label">Show details</span><span class="chevron" aria-hidden="true"></span></button> <span class="muted">MAE and each part of the uncertainty</span></div>
-      <p class="hint" id="coverage-help" hidden>coverage<sub>68</sub> is the fraction of objects whose true value lies within prediction &plusmn; &sigma;<sub>total</sub>. Honest error bars give about 0.68: lower means they are too small, higher too large.</p>
+      <p class="hint" id="coverage-help" hidden></p>
+      <div id="density-box" hidden>
+        <h3>Objects with several peaks</h3>
+        <p class="hint" id="density-help"></p>
+        <div id="density-examples" class="density-grid"></div>
+      </div>
 
       <details class="advanced" id="evaluate-advanced"><summary>Advanced settings</summary>
       <details class="optional-block" id="health-check">

@@ -48,8 +48,8 @@ archive and open the same way.
 ## Architecture JSON
 
 The input and target columns, the hidden-layer sizes, `hidden_activations`
-(one activation per hidden layer, in order), the output mode and the minimum
-sigma.
+(one activation per hidden layer, in order), the output mode, the minimum
+sigma and, for mixture output, the number of Gaussians (`n_components`).
 
 ## Prediction CSV
 
@@ -60,6 +60,7 @@ for each target `t`:
 | Model | Columns |
 |---|---|
 | Gaussian (one network or a modern committee) | `t_prediction`, `t_sigma_input`, `t_sigma_model`, `t_sigma_learned`, `t_sigma_total`, `t_lower_68`, `t_upper_68` |
+| Mixture | the Gaussian columns, then `t_mean`, `t_n_peaks`, and `t_peak1`, `t_peak1_probability`, `t_peak1_sigma` (the same for peaks 2 and 3; blank when absent) |
 | One point network | `t`; plus `t_input_error_std` if error columns are mapped |
 | Legacy committee (point, 2 or more members) | `t`, `t_committee_std`, `t_input_error_std`, `t_total_std` |
 

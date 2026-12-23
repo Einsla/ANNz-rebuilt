@@ -20,11 +20,20 @@ from typing import BinaryIO, Callable, Sequence
 import pandas as pd
 
 from . import __version__
-from .architecture import DEFAULT_SIGMA_FLOOR, NetworkStructure
+from .architecture import (
+    DEFAULT_MIXTURE_COMPONENTS,
+    DEFAULT_SIGMA_FLOOR,
+    NetworkStructure,
+)
 from .data_preparation import DataPreparation
 from .neural_network import train_model
 
 MAX_SEARCH_CANDIDATES = 24
+SELECTION_METRICS = {
+    "gaussian": "validation_gaussian_nll",
+    "mixture": "validation_mixture_nll",
+    "point": "validation_mean_squared_error",
+}
 
 
 def plan_activation_search(
@@ -53,6 +62,7 @@ def run_activation_search(
     learning_rates: Sequence[float],
     output_mode: str = "gaussian",
     sigma_floor: float = DEFAULT_SIGMA_FLOOR,
+    n_components: int = DEFAULT_MIXTURE_COMPONENTS,
     max_epochs: int = 80,
     patience: int | None = 10,
     separator: str = ",",
@@ -93,7 +103,10 @@ def run_activation_search(
         if on_candidate:
             on_candidate(index, len(candidates), activations, rate)
         architecture = network_structure.with_activations(
-            activations, output_mode, sigma_floor=sigma_floor
+            activations,
+            output_mode,
+            sigma_floor=sigma_floor,
+            n_components=n_components,
         )
 
         def candidate_epoch(event, index=index):
@@ -148,9 +161,7 @@ def run_activation_search(
         "output_mode": winner.output_mode,
         "max_epochs": int(max_epochs),
         "patience": int(patience) if patience is not None else None,
-        "selection_metric": "validation_gaussian_nll"
-        if winner.is_probabilistic
-        else "validation_mean_squared_error",
+        "selection_metric": SELECTION_METRICS[winner.output_mode],
         "best_validation_loss": float(best_score),
         "best_epoch": int(best["training"]["best_epoch"]),
         "best_learning_rate": float(best["rate"]),
@@ -274,6 +285,7 @@ def run_candidate_search(
     learning_rates: Sequence[float],
     output_mode: str = "gaussian",
     sigma_floor: float = DEFAULT_SIGMA_FLOOR,
+    n_components: int = DEFAULT_MIXTURE_COMPONENTS,
     max_epochs: int = 80,
     patience: int | None = 10,
     separator: str = ",",
@@ -319,6 +331,9 @@ def run_candidate_search(
         "lr_scheduler": json.loads(_canonical(search_scheduler)),
         "training_options": json.loads(_canonical(training_options)),
     }
+    if output_mode == "mixture":
+        # Only added for mixtures, so results saved before still match.
+        full_identity["n_components"] = int(n_components)
     folder = Path(results_folder) if results_folder is not None else None
     rows = []
     best = None
@@ -338,7 +353,10 @@ def run_candidate_search(
                 tuple(input_columns), tuple(target_columns), tuple(layers)
             )
             architecture = structure.with_activations(
-                activations, output_mode, sigma_floor=sigma_floor
+                activations,
+                output_mode,
+                sigma_floor=sigma_floor,
+                n_components=n_components,
             )
 
             def candidate_epoch(event, index=index):
@@ -412,7 +430,6 @@ def run_candidate_search(
         raise ValueError(
             "No candidate produced a validation score. Check the validation split."
         )
-    probabilistic = output_mode == "gaussian"
     config = {
         "completed": True,
         "mode": "candidate_comparison",
@@ -427,9 +444,7 @@ def run_candidate_search(
         "output_mode": output_mode,
         "max_epochs": int(max_epochs),
         "patience": int(patience) if patience is not None else None,
-        "selection_metric": "validation_gaussian_nll"
-        if probabilistic
-        else "validation_mean_squared_error",
+        "selection_metric": SELECTION_METRICS[output_mode],
         "best_validation_loss": float(best["score"]),
         "best_epoch": int(best["outcome"]["best_epoch"]),
         "best_learning_rate": float(best["rate"]),

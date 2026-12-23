@@ -48,6 +48,21 @@ This is one number for the whole split. Coverage can still be wrong for
 particular kinds of galaxy (for example the faintest ones); that is not
 checked yet.
 
+## Mixture models: several peaks
+
+- **RMSE uses the most probable peak.** When an object has two answers, the
+  chosen one is sometimes the wrong one, so this RMSE can be larger than that
+  of a Gaussian model or than `RMSE_of_mean`. That does not make the mixture
+  worse: its answers are values the target can really have.
+- **NLL** judges the whole density (lower is better). Compare it with
+  `NLL_one_gaussian`, the score of a single Gaussian with the same mean and
+  `sigma_total`. If the two are close, the peaks add little and the Gaussian
+  output is enough.
+- To choose between the Gaussian and mixture outputs, train both and compare
+  their **validation loss** in the training history; it uses the same scale.
+- In the prediction file, filter on `t_n_peaks` greater than 1 to find the
+  objects with more than one answer.
+
 ## The health check
 
 The **Health check** (under Advanced settings in the Evaluate step) trains a

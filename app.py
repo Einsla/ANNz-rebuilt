@@ -148,9 +148,19 @@ def _model_signature(architecture: dict, preparation: DataPreparation) -> str:
     )
 
 
+def _refuse_mixture(architecture_config: dict) -> None:
+    """This optional page has no mixture output; the main web app does."""
+    if architecture_config.get("output_mode") == "mixture":
+        raise ValueError(
+            "This file holds a mixture (several peaks) network. Open it in the "
+            "main app (Run_ANNzPlus.bat); this Streamlit page does not support it."
+        )
+
+
 def restore_project(zip_bytes: bytes) -> None:
     """Restore app settings, source data, reports, split settings, and checkpoint."""
     project = open_project_zip(zip_bytes)
+    _refuse_mixture(project.architecture)
     st.session_state.pop("auto_tuned_architecture", None)
     st.session_state.pop("auto_tuning_results", None)
     config = project.architecture
@@ -250,6 +260,7 @@ if model_upload is not None:
         try:
             bundle = open_model_bundle(model_blob)
             config = bundle.architecture
+            _refuse_mixture(config)
             preparation = DataPreparation.from_config_dict(bundle.data_preparation)
             st.session_state["inputs"] = config["input_columns"]
             st.session_state["targets"] = config["target_columns"]

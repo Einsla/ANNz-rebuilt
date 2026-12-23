@@ -120,7 +120,12 @@ function describeResult(job) {
       ` ${r.trained} trained, ${r.reused} reused from saved results. Train it in the next step.`
     );
   }
-  if (job.kind === "predict") return ` ${r.predicted_rows} rows written, ${r.skipped_rows} skipped.`;
+  if (job.kind === "predict") {
+    return (
+      ` ${r.predicted_rows} rows written, ${r.skipped_rows} skipped.` +
+      (r.multi_peak_rows === undefined ? "" : ` ${r.multi_peak_rows} rows have more than one peak.`)
+    );
+  }
   if (job.kind === "analyse") return ` ${r.rows} rows scanned.`;
   if (job.kind === "prepare") return ` ${r.usable_rows} usable rows.`;
   if (job.kind === "compare") return r.warnings ? ` ${r.warnings} warning(s) - see the health check below.` : " No warnings.";
@@ -162,6 +167,9 @@ const MATH_HEADERS = {
   mean_sigma_total: `⟨${SIGMA("total")}⟩`,
   rms_sigma_learned: `RMS ${SIGMA("learned")}`,
   coverage_68: "coverage<sub>68</sub>",
+  multi_peak_percent: "several peaks (%)",
+  RMSE_of_mean: "RMSE of the mean",
+  NLL_one_gaussian: "NLL, one Gaussian",
   sigma_input_method: `${SIGMA("input")} method`,
   sigma_input_in_total: `${SIGMA("input")} in ${SIGMA("total")}`,
   sigma_RMS: SIGMA("RMS"),
@@ -180,6 +188,7 @@ const EVALUATION_SUMMARY = [
   "R2",
   "mean_sigma_total",
   "coverage_68",
+  "multi_peak_percent",
   "sigma_RMS",
   "sigma_68",
   "outlier_fraction_percent",
@@ -579,6 +588,56 @@ function drawLossChart(history) {
     `<span style="color:var(--valid)">&#9644; validation loss</span>${lrLegend}</div>`;
 }
 
+function coverageHelp(isMixture) {
+  const range = isMixture
+    ? "the 16th and 84th percentiles of the predicted density"
+    : "prediction &plusmn; &sigma;<sub>total</sub>";
+  return (
+    `coverage<sub>68</sub> is the fraction of objects whose true value lies within ${range}. ` +
+    "Honest error bars give about 0.68: lower means they are too small, higher too large." +
+    (isMixture
+      ? " RMSE uses the most probable peak. It can be larger than the RMSE of the mean (Show details): " +
+        "when an object has two answers, a definite answer is sometimes the wrong one, while the mean lies between them. " +
+        "The NLL scores the whole density (lower is better)."
+      : "")
+  );
+}
+
+// One small chart per example object: its predicted density, a dashed line at
+// the true value, and its peaks with their probabilities underneath.
+function drawDensityExamples(isMixture, examples) {
+  $("density-box").hidden = !isMixture;
+  if (!isMixture) return;
+  $("density-help").innerHTML = examples.length
+    ? "The first objects of the test split with more than one peak, in catalogue order. " +
+      "The curve is the predicted density; the dashed line is the true value."
+    : "No object in the test split has more than one peak.";
+  const W = 320, H = 130, pad = 12, base = H - 22;
+  $("density-examples").innerHTML = examples
+    .map((e) => {
+      const [xMin, xMax] = [Math.min(...e.x, e.truth), Math.max(...e.x, e.truth)];
+      const top = Math.max(...e.density);
+      const x = (v) => pad + ((v - xMin) / (xMax - xMin || 1)) * (W - 2 * pad);
+      const y = (v) => base - (v / top) * (base - pad);
+      const points = e.x.map((v, i) => `${x(v).toFixed(1)},${y(e.density[i]).toFixed(1)}`);
+      const short = (v) => Number(v.toPrecision(3));
+      const peaks = e.peaks
+        .map((p) => `${short(p.centre)} &plusmn; ${short(p.sigma)} (${Math.round(100 * p.probability)}%)`)
+        .join(", ");
+      return (
+        `<figure><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Predicted density of ${attribute(e.target)} with ${e.peaks.length} peaks; true value ${short(e.truth)}">` +
+        `<polygon class="density-fill" points="${x(e.x[0])},${base} ${points.join(" ")} ${x(e.x[e.x.length - 1])},${base}"/>` +
+        `<polyline class="density-line" points="${points.join(" ")}"/>` +
+        `<line class="density-axis" x1="${pad}" y1="${base}" x2="${W - pad}" y2="${base}"/>` +
+        `<line class="density-truth" x1="${x(e.truth)}" y1="${pad / 2}" x2="${x(e.truth)}" y2="${base}"/>` +
+        `<text x="${pad}" y="${H - 6}">${short(xMin)}</text>` +
+        `<text x="${W - pad}" y="${H - 6}" text-anchor="end">${short(xMax)}</text></svg>` +
+        `<figcaption><strong>${mathName(esc(e.target))}</strong> peaks: ${peaks}<br>true value ${short(e.truth)}, mean ${short(e.mean)}</figcaption></figure>`
+      );
+    })
+    .join("");
+}
+
 // ---------------------------------------------------------------------------
 // The step-by-step wizard
 // ---------------------------------------------------------------------------
@@ -723,7 +782,7 @@ function summary(step) {
       if (!arch) return "";
       const members = tc.committee_size || 1;
       return `${arch.input_columns.join(", ")} → ${arch.target_columns.join(", ")}; ${members} ${
-        arch.output_mode === "gaussian" ? "Gaussian" : "point"
+        OUTPUT_NAMES[arch.output_mode]
       } network${members > 1 ? "s" : ""}`;
     }
     case "data": {
@@ -751,7 +810,7 @@ function summary(step) {
     }
     case "train": {
       const members = tc.committee_size || 1;
-      return `${members} ${tc.output_mode === "point" ? "point" : "Gaussian"} network${
+      return `${members} ${OUTPUT_NAMES[tc.output_mode] || "Gaussian"} network${
         members > 1 ? "s" : ""
       } trained (learning rate ${tc.learning_rate}${
         tc.early_stopping_patience ? `, early stopping after ${tc.early_stopping_patience} epochs` : ""
@@ -791,7 +850,10 @@ function networkText() {
           })`,
       )
       .join(" → ")} → ${arch.target_columns.length} output(s)` +
-    (arch.output_mode === "gaussian" ? " × 2 (mean and width)" : "")
+    (arch.output_mode === "gaussian" ? " × 2 (mean and width)" : "") +
+    (arch.output_mode === "mixture"
+      ? ` × ${arch.n_components} Gaussians (weight, mean and width)`
+      : "")
   );
 }
 
@@ -918,7 +980,7 @@ function drawWizard() {
   const panel = $("uncertainty-panel");
   const slot = section(active).querySelector(".uncertainty-slot");
   const showPanel =
-    !!slot && (current.trained_mode === "modern" || current.state.output_mode === "gaussian");
+    !!slot && (current.trained_mode === "modern" || current.state.output_mode !== "point");
   if (slot && panel.parentElement !== slot) slot.appendChild(panel);
   panel.hidden = !showPanel;
 
@@ -967,10 +1029,16 @@ function newPredictions() {
 // Redraw everything from the server's state
 // ---------------------------------------------------------------------------
 
+const OUTPUT_NAMES = { gaussian: "Gaussian", mixture: "mixture", point: "point" };
+
 const OUTPUT_HELP = {
   gaussian:
     "Each network predicts a mean and a learned width (sigma_learned), trained with the Gaussian " +
     "negative log-likelihood (NLL). Predictions report sigma_model, sigma_learned, sigma_input and sigma_total.",
+  mixture:
+    "For objects that fit more than one answer, such as a redshift of 0.3 or 2.0. Each network predicts " +
+    "several Gaussians per target, each with a weight, trained with the mixture NLL. The prediction is the " +
+    "most probable peak, and every peak is listed with its probability.",
   point:
     "Baseline: each network predicts one value, trained with mean squared error (MSE). Use it for " +
     "comparison and health checks.",
@@ -981,6 +1049,11 @@ function membersHelp(output, members) {
     return members === 1
       ? "One Gaussian network (sigma_model is 0 with a single member)."
       : `A modern committee (deep ensemble) of ${members} Gaussian networks.`;
+  }
+  if (output === "mixture") {
+    return members === 1
+      ? "One mixture network (sigma_model is 0 with a single member)."
+      : `A committee of ${members} mixture networks. Their Gaussians are pooled, every member counting equally.`;
   }
   return members === 1
     ? "One point network. Training again continues from the current model."
@@ -1072,7 +1145,10 @@ function render() {
     r.checked = r.value === s.output_mode;
   });
   $("output-help").textContent = OUTPUT_HELP[s.output_mode];
-  showWhen(".gaussian-only", s.output_mode === "gaussian");
+  showWhen(".gaussian-only", s.output_mode !== "point");
+  showWhen(".mixture-only", s.output_mode === "mixture");
+  showWhen(".beta-nll-field", s.output_mode === "gaussian");
+  $("n-components").value = s.n_components;
   const g = s.safeguards;
   $("sigma-floor").value = g.sigma_floor;
   $("mse-warmup").value = g.mse_warmup_epochs;
@@ -1125,6 +1201,9 @@ function render() {
   $("coverage-help").hidden = !(
     current.tables.evaluation && current.tables.evaluation.columns.includes("coverage_68")
   );
+  const isMixture = !!evaluation && evaluation.columns.includes("multi_peak_percent");
+  $("coverage-help").innerHTML = coverageHelp(isMixture);
+  drawDensityExamples(isMixture, s.density_examples || []);
   drawTable("comparison", current.tables.comparison, -1, 300, true);
   const warnings = s.comparison_warnings || [];
   $("comparison-warnings").className = warnings.length ? "warnings" : "warnings ok";
@@ -1649,6 +1728,7 @@ function candidateDiagram(r) {
   const inputs = s.inputs || [];
   const targets = s.targets || [];
   const gaussian = s.output_mode === "gaussian";
+  const mixture = s.output_mode === "mixture";
   let html =
     `<div class="net-cell"><div class="net-pill net-io" title="Inputs: ${attribute(inputs.join(", ") || "none chosen yet")}">` +
     `<small>input</small><strong>${inputs.length}</strong></div><span class="net-caption net-fixed-tag">read only</span></div>`;
@@ -1668,8 +1748,10 @@ function candidateDiagram(r) {
       `</div><span class="net-caption">hidden ${i + 1}</span></div></div>`;
   });
   // Each target by name, followed by its output symbols in maths notation
-  // (MathML, drawn by the browser itself): μ, σ for Gaussian, ŷ for point.
-  const symbols = gaussian
+  // (MathML, drawn by the browser itself): μ, σ for Gaussian, w, μ, σ per Gaussian for mixture, ŷ for point.
+  const symbols = mixture
+    ? `<math><mi>w</mi><mo>,</mo><mspace width="0.3em"></mspace><mi>μ</mi><mo>,</mo><mspace width="0.3em"></mspace><mi>σ</mi></math> × ${s.n_components}`
+    : gaussian
     ? '<math><mi>μ</mi><mo>,</mo><mspace width="0.3em"></mspace><mi>σ</mi></math>'
     : '<math><mover accent="true"><mi>y</mi><mo>^</mo></mover></math>';
   const outputs = targets.length
@@ -1683,10 +1765,12 @@ function candidateDiagram(r) {
       : "") +
     `<div class="net-link"><div class="net-arrow net-fixed" title="The output layer is linear: no activation"><span>linear</span></div>` +
     `<div class="net-cell"><div class="net-pill net-io net-out" title="${
-      gaussian
+      mixture
+        ? `Mixture output: ${s.n_components} Gaussians per target, each with a weight (w), a mean (μ) and a width (σ)`
+        : gaussian
         ? "Gaussian output: a mean (μ) and a width (σ) per target; σ is kept positive by softplus plus the minimum sigma"
         : "Point output: one value per target"
-    }. Targets: ${attribute(targets.join(", ") || "none chosen yet")}"><small>output (${gaussian ? "Gaussian" : "point"})</small>${outputs}</div><span class="net-caption net-fixed-tag">read only</span></div></div>`;
+    }. Targets: ${attribute(targets.join(", ") || "none chosen yet")}"><small>output (${OUTPUT_NAMES[s.output_mode]})</small>${outputs}</div><span class="net-caption net-fixed-tag">read only</span></div></div>`;
   return html;
 }
 
@@ -2360,6 +2444,8 @@ $("save-network").onclick = () => {
 document.querySelectorAll('input[name="output"]').forEach((radio) => {
   radio.onchange = () => act(() => api("POST", "/api/settings", { output_mode: radio.value }));
 });
+$("n-components").onchange = () =>
+  act(() => api("POST", "/api/settings", { n_components: Number($("n-components").value) }));
 $("sigma-floor").onchange = () =>
   act(() => api("POST", "/api/settings", { sigma_floor: Number($("sigma-floor").value) }));
 $("safeguards").onchange = () =>
@@ -2446,7 +2532,7 @@ $("train").onclick = () =>
       learning_rate: Number($("learning-rate").value),
       members: Number($("members").value),
       early_stopping_patience: Number($("early-stopping").value),
-      input_noise: current.state.output_mode === "gaussian" && $("input-noise").checked,
+      input_noise: current.state.output_mode !== "point" && $("input-noise").checked,
     }),
   );
 
