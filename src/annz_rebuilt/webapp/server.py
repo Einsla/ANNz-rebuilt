@@ -14,6 +14,7 @@ import json
 import math
 import os
 import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -67,6 +68,7 @@ from ..optimisation import (
     run_candidate_search,
 )
 from ..project import create_project_zip, open_project_zip
+from . import light_csv
 from .jobs import JobRunner
 from .workspace import TABLE_FILES, Workspace, training_mode_from_config
 
@@ -253,6 +255,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     jobs = JobRunner()
     app.state.workspace = ws
     app.state.jobs = jobs
+    # Set after the first GET /api/state: the page is showing, so __main__
+    # can start loading pandas and PyTorch in the background.
+    app.state.page_shown = threading.Event()
 
     def run_device() -> str:
         """The device setting to use now. "auto" means the GPU when one is
@@ -409,19 +414,21 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
     @app.get("/api/state")
     def get_state():
+        # This answer is built without pandas (light_csv), so the page can
+        # show before pandas has finished loading in the background.
         preview = None
         path = ws.catalogue_path
         if path is not None:
-            try:
-                frame = pd.read_csv(path, sep=ws.separator, nrows=10)
-                frame.columns = [str(c).lstrip("#").strip() for c in frame.columns]
-                preview = table_json(frame)
-            except Exception:  # an unreadable file is reported at upload time
-                preview = None
+            # An unreadable file gives None; it is reported at upload time.
+            preview = light_csv.read_table(path, sep=ws.separator, nrows=10)
+            if preview is not None:
+                preview["columns"] = [c.lstrip("#").strip() for c in preview["columns"]]
         preparation = ws.preparation
+        has_model = ws.has_checkpoint
         architecture = ws.architecture()
         trained_mode = training_mode_from_config(ws.state["training_config"])
         predictions_folder = ws.folder / "predictions"
+        app.state.page_shown.set()
         return JSONResponse(
             clean_json(
                 {
@@ -444,33 +451,32 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                         "split_method": preparation.split_method,
                         "stratify_column": preparation.stratify_column,
                         "split_check": list(preparation.split_check),
-                        "scaling": table_json(
-                            pd.DataFrame(
-                                [
-                                    {
-                                        "variable": name,
-                                        "role": role,
-                                        "training_mean": mean,
-                                        "training_scale": scale,
-                                    }
-                                    for role, names, means, scales in (
-                                        (
-                                            "input",
-                                            preparation.input_columns,
-                                            preparation.input_mean,
-                                            preparation.input_scale,
-                                        ),
-                                        (
-                                            "target",
-                                            preparation.target_columns,
-                                            preparation.target_mean,
-                                            preparation.target_scale,
-                                        ),
-                                    )
-                                    for name, mean, scale in zip(names, means, scales)
-                                ]
-                            )
-                        ),
+                        "scaling": {
+                            "columns": [
+                                "variable",
+                                "role",
+                                "training_mean",
+                                "training_scale",
+                            ],
+                            "rows": [
+                                [name, role, float(mean), float(scale)]
+                                for role, names, means, scales in (
+                                    (
+                                        "input",
+                                        preparation.input_columns,
+                                        preparation.input_mean,
+                                        preparation.input_scale,
+                                    ),
+                                    (
+                                        "target",
+                                        preparation.target_columns,
+                                        preparation.target_mean,
+                                        preparation.target_scale,
+                                    ),
+                                )
+                                for name, mean, scale in zip(names, means, scales)
+                            ],
+                        },
                     },
                     "architecture": None
                     if architecture is None
@@ -478,13 +484,15 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "activations": sorted(SUPPORTED_ACTIVATIONS),
                     "max_search_candidates": MAX_SEARCH_CANDIDATES,
                     "training_defaults": DEFAULT_TRAINING,
-                    "has_model": ws.checkpoint is not None,
-                    "trained_mode": trained_mode if ws.checkpoint else None,
+                    "has_model": has_model,
+                    "trained_mode": trained_mode if has_model else None,
                     "tables": {
-                        name: table_json(
-                            ws.read_table(name), keep_index=(name == "correlations")
+                        name: light_csv.read_table(
+                            ws.folder / file_name, index_first=(name == "correlations")
                         )
-                        for name in TABLE_FILES
+                        if (ws.folder / file_name).exists()
+                        else None
+                        for name, file_name in TABLE_FILES.items()
                     },
                     "predictions": sorted(
                         (p.name for p in predictions_folder.glob("predictions_*.csv")),

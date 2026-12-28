@@ -18,6 +18,18 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Changed
+- **Faster start, again.** The page now appears before pandas has loaded:
+  the first page answer (`GET /api/state`) reads the catalogue preview and
+  the result tables with Python's own csv module (`webapp/light_csv.py`, same
+  answer as before), and pandas loads in the background once the page is
+  showing, followed by PyTorch (`webapp/lazy_import.py`). `import annz_rebuilt`
+  no longer loads every module straight away; each public name loads its
+  module on first use.
+- The page's state no longer reads the whole saved model file just to see
+  whether there is one, which also makes every refresh quicker with a large
+  committee.
+
 ## [5.10.0] - 2026-12-24
 
 ### Changed
