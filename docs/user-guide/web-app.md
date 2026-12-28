@@ -132,8 +132,8 @@ end; nothing in the app uses them to make a choice.
 
 ### 4. Describe the network
 
-Choose the **output** with the three tabs at the top of the step. The open tab
-is the output that is trained. If you already have a trained model, the app
+Choose the **output** with the three coloured bookmarks beside the network settings
+(above them in a narrow window). The open bookmark is the output that is trained. If you already have a trained model, the app
 asks before changing the output, because the model is then cleared.
 
 - **Gaussian** (default, simplest): each network predicts one peak, a value

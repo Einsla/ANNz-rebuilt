@@ -2906,7 +2906,7 @@ $("save-network").onclick = () => {
 // clears any trained model; the other safeguards only affect future training.
 document.querySelectorAll('input[name="output"]').forEach((radio) => {
   radio.onchange = () => {
-    // The choices look like tabs, so a click may only be meant as a look: ask
+    // The choices look like bookmarks, so a click may only be meant as a look: ask
     // before it costs a trained model.
     if (
       current.has_model &&
