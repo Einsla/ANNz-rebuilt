@@ -289,19 +289,6 @@
       </fieldset>
       <label class="notify-choice"><input type="checkbox" id="notify-done"> Notify me when training finishes</label>
       <p class="hint" id="notify-help" hidden></p>
-      <details id="live-training" class="live" open hidden>
-        <summary>Training now
-          <span class="live-short"><span id="live-short"></span> <progress id="live-progress" max="1" value="0"></progress></span></summary>
-        <dl class="live-figures">
-          <div><dt>Network</dt><dd id="live-network"></dd></div>
-          <div><dt>Epoch</dt><dd id="live-epoch"></dd></div>
-          <div><dt>Time left</dt><dd id="live-left"></dd></div>
-          <div><dt>Time so far</dt><dd id="live-elapsed"></dd></div>
-          <div><dt>Lowest validation loss</dt><dd id="live-best"></dd></div>
-        </dl>
-        <div id="live-chart" class="chart"></div>
-        <p class="hint" id="live-hint"></p>
-      </details>
       <fieldset class="step-fields">
       <details class="advanced"><summary>Advanced settings</summary>
         <div class="row">
@@ -429,10 +416,32 @@
   </div>
 </div>
 
+<!-- The live training curve: a pop-up over the darkened page. Collapsed, only
+     the progress bar below is left and the page is bright again. -->
+<div id="live-shade" class="live-shade"></div>
+<dialog id="live-training" class="live" aria-labelledby="live-title" tabindex="-1">
+  <header>
+    <h2 id="live-title"></h2>
+    <button id="live-stop" class="secondary">Stop</button>
+    <button id="live-collapse" class="primary"></button>
+  </header>
+  <progress id="live-progress" max="1" value="0" aria-label="Training progress"></progress>
+  <dl class="live-figures">
+    <div><dt>Network</dt><dd id="live-network"></dd></div>
+    <div><dt>Epoch</dt><dd id="live-epoch"></dd></div>
+    <div><dt>Time left</dt><dd id="live-left"></dd></div>
+    <div><dt>Time so far</dt><dd id="live-elapsed"></dd></div>
+    <div><dt>Lowest validation loss</dt><dd id="live-best"></dd></div>
+  </dl>
+  <div id="live-chart" class="chart"></div>
+  <p class="hint" id="live-hint"></p>
+</dialog>
+
 <footer class="job" id="job" hidden>
   <div class="job-text"><strong id="job-kind"></strong> <span id="job-message"></span></div>
   <span id="job-left" class="job-left"></span>
   <progress id="job-progress" max="1" value="0"></progress>
+  <button id="live-expand" class="secondary" hidden>Show live chart</button>
   <button id="job-cancel" class="secondary">Stop</button>
 </footer>
 

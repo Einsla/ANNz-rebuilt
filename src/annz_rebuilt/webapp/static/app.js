@@ -148,20 +148,15 @@ const live = { jobId: null, rows: [] }; // points of the running training job
 // Add the new points of a training job to the page. Returns false when the
 // points on the page belong to another job, so they must be fetched again.
 function followTraining(job) {
-  const training = job.status === "running" && job.live;
-  $("live-training").hidden = !training;
-  if (!training) {
-    if (live.jobId) document.title = PAGE_TITLE;
-    live.jobId = null;
-    live.rows = [];
-    $("job-left").textContent = "";
+  const running = job.status === "running";
+  if (!job.live || (!running && live.jobId !== job.id)) {
+    forgetLive();
     return true;
   }
   const t = job.live;
   if (live.jobId !== job.id) {
     live.jobId = job.id;
     live.rows = [];
-    live.shown = false;
     $("live-chart").innerHTML = "";
     $("live-best").textContent = "not yet";
     $("live-hint").textContent = "";
@@ -169,35 +164,96 @@ function followTraining(job) {
     if (t.since > 0) return false;
   }
   live.rows = live.rows.concat(t.points);
-  const left = timeLeftText(t);
-  $("training-results").hidden = true; // the chart of the previous model
   $("live-network").textContent = `${t.member} of ${t.members}`;
   $("live-epoch").textContent = `${t.epoch} of ${t.can_stop_early ? "up to " : ""}${t.epochs}`;
-  $("live-left").textContent = left;
   $("live-elapsed").textContent = durationText(t.elapsed);
-  $("live-short").textContent =
-    `Network ${t.member} of ${t.members} · ${left}${t.seconds_left === null ? "" : " left"}`;
   $("live-progress").value = job.progress || 0;
+  if (!running) {
+    finishLive(job);
+    return true;
+  }
+  const left = timeLeftText(t);
+  $("training-results").hidden = true; // the chart of the previous model
+  $("live-left").textContent = left;
   $("job-left").textContent = t.seconds_left === null ? "" : `${left} left`;
   document.title = `${Math.floor((job.progress || 0) * 100)}% trained - ${PAGE_TITLE}`;
   if (t.points.length) drawLiveChart(t);
-  if (!live.shown) {
-    // Bring the whole panel above the progress bar when training has just begun.
-    live.shown = true;
-    if (t.elapsed < 5) $("live-training").scrollIntoView({ block: "nearest" });
+  if (live.shown !== job.id) {
+    // Every new run opens the pop-up; a reload keeps it collapsed if it was.
+    live.shown = job.id;
+    if (remember.get("live-collapsed") !== job.id) openLive();
   }
+  $("live-expand").hidden = $("live-training").open;
   return true;
 }
 
-function drawLiveChart(t) {
+function forgetLive() {
+  if (live.jobId) document.title = PAGE_TITLE;
+  live.jobId = null;
+  live.rows = [];
+  $("job-left").textContent = "";
+  $("live-expand").hidden = true;
+}
+
+// Darken the page behind the pop-up and keep it out of reach, or undo that.
+function shadePage(on) {
+  $("live-shade").classList.toggle("on", on);
+  document.querySelectorAll("body > .top, body > main, #start, #wizard, #job").forEach((e) => (e.inert = on));
+}
+
+function openLive() {
+  const pop = $("live-training");
+  pop.classList.remove("finished");
+  $("live-title").textContent = "Training now";
+  $("live-collapse").textContent = "Collapse";
+  $("live-stop").hidden = false;
+  shadePage(true);
+  if (!pop.open) pop.show();
+  pop.focus();
+  remember.set("live-collapsed", null);
+  $("live-expand").hidden = true;
+}
+
+// Collapse the pop-up to the progress bar, or close it once training is over.
+function closeLive() {
+  shadePage(false);
+  if ($("live-training").open) $("live-training").close();
+  if (!live.jobId) return;
+  remember.set("live-collapsed", live.jobId);
+  $("live-expand").hidden = false;
+  $("live-expand").focus();
+}
+
+// The run is over: the page brightens. An open pop-up stays with the final
+// curve of a finished run; it closes when the run was stopped or failed.
+function finishLive(job) {
+  const pop = $("live-training");
+  if (job.status === "done" && pop.open) {
+    pop.classList.add("finished");
+    $("live-title").textContent = "✓ Training finished";
+    $("live-collapse").textContent = "Close";
+    $("live-stop").hidden = true;
+    $("live-left").textContent = "none";
+    drawLiveChart(job.live, true);
+    $("live-hint").textContent = describeResult(job).trim();
+    forgetLive();
+    shadePage(false);
+  } else {
+    forgetLive();
+    closeLive();
+  }
+}
+
+// With finished, every network counts and is drawn alike.
+function drawLiveChart(t, finished = false) {
   const [epoch, validation, warmup] = ["epoch", "validation_loss", "warmup"].map((c) => t.columns.indexOf(c));
   // Warm-start epochs use another loss (MSE) and can never be the best epoch.
-  const scored = live.rows.filter((row) => row[0] === t.member && row[validation] !== null && !row[warmup]);
+  const scored = live.rows.filter((row) => (finished || row[0] === t.member) && row[validation] !== null && !row[warmup]);
   let best = null;
   for (const row of scored) if (!best || row[validation] < best[validation]) best = row;
   const hasValidation = live.rows.some((row) => row[validation] !== null);
   $("live-best").textContent = best
-    ? `${Number(best[validation].toPrecision(4))} at epoch ${best[epoch]}`
+    ? `${Number(best[validation].toPrecision(4))} at epoch ${best[epoch]}` + (finished && t.members > 1 ? ` (network ${best[0]})` : "")
     : hasValidation
       ? "not yet"
       : "no validation rows";
@@ -213,7 +269,7 @@ function drawLiveChart(t) {
   // twice a second stays light.
   const every = Math.ceil(live.rows.length / 3000);
   const rows = live.rows.filter((_, i) => i % every === 0 || i === live.rows.length - 1);
-  drawLossChart({ columns: t.columns, rows }, $("live-chart"), t.member);
+  drawLossChart({ columns: t.columns, rows }, $("live-chart"), finished ? null : t.member);
 }
 
 function durationText(seconds) {
@@ -2803,10 +2859,19 @@ $("include-data").onchange = () => {
   $("download-project").href = `/api/download/project?include_data=${$("include-data").checked}`;
 };
 $("job-cancel").onclick = stopJob;
-$("live-training").addEventListener("toggle", () => {
-  remember.set("live-panel", $("live-training").open ? null : "closed");
+$("live-stop").onclick = stopJob;
+$("live-collapse").onclick = closeLive;
+$("live-expand").onclick = openLive;
+$("live-shade").onclick = closeLive;
+$("live-shade").addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && $("live-training").open) closeLive();
 });
-$("live-training").open = remember.get("live-panel") !== "closed";
+document.addEventListener("mousedown", (event) => {
+  // A finished pop-up floats over the usable page: a click beside it closes it.
+  const pop = $("live-training");
+  if (pop.open && !live.jobId && !pop.contains(event.target)) closeLive();
+});
 
 buildSteps();
 // Fade the start-up cover away once the first state is drawn (two frames

@@ -217,14 +217,18 @@ training says whether it stopped early and which epoch was kept. The chart
 shows training and validation loss per epoch, and the learning rate on a
 log axis when the scheduler is on.
 
-While training runs, **Training now** draws the same chart live, for the
-network being trained (earlier ones are faint), with the network and epoch
-number, the lowest validation loss so far and the time left. Nobody can know
-when early stopping will end a network, so the time left says "at most" until
-the first network has finished, then "about", based on how many epochs the
-finished networks needed. You can reload the page or open another step; the
-panel and the training carry on. Click the panel's title to fold it to a slim
-bar with the progress and the time left.
+When training starts, **Training now** opens as a pop-up and the page behind it
+goes dark. It draws the same chart live for the network being trained (earlier
+ones are faint), with the network and epoch number, the lowest validation loss
+so far and the time left. Nobody can know when early stopping will end a
+network, so the time left says "at most" until the first network has finished,
+then "about", based on how many epochs the finished networks needed.
+
+**Collapse** (or Escape, or a click on the dark page) brightens the page and
+leaves the slim progress bar at the bottom; **Show live chart** there opens the
+pop-up again. When training finishes, the page brightens by itself and the
+pop-up stays with the final curve until you close it. If you had collapsed it,
+it stays collapsed. You can reload the page at any time; training carries on.
 
 The settings of every step are locked while training runs, because the run uses
 the settings it started with. You can still open the steps and read them. To
