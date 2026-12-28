@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -70,6 +70,7 @@ from ..optimisation import (
 from ..project import create_project_zip, open_project_zip
 from . import light_csv
 from .jobs import JobRunner
+from .live import TrainingProgress
 from .workspace import TABLE_FILES, Workspace, training_mode_from_config
 
 STATIC_FOLDER = Path(__file__).parent / "static"
@@ -505,8 +506,14 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         )
 
     @app.get("/api/job")
-    def get_job():
-        return JSONResponse(clean_json(jobs.snapshot()))
+    def get_job(since: int = Query(0, ge=0)):
+        """Progress of the current job. A training job adds "live" with the
+        loss curve; ``since`` is how many of its points the page already has."""
+        job = jobs.snapshot()
+        live = jobs.live
+        if job is not None and live is not None:
+            job["live"] = live.snapshot(since)
+        return JSONResponse(clean_json(job))
 
     @app.post("/api/job/cancel")
     def cancel_job():
@@ -913,12 +920,17 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         rate = event.get("learning_rate")
         return f"{separator}learning rate {rate:.3g}" if rate is not None else ""
 
-    def report_epoch(runner, total_steps):
-        """A progress callback that counts epochs across members or models."""
+    def report_epoch(runner, total_steps, live=None):
+        """A progress callback that counts epochs across members or models.
+
+        ``live`` (training jobs) also collects the figures for the live chart.
+        """
         done = {"steps": 0}
 
         def on_epoch(event):
             done["steps"] += 1
+            if live is not None:
+                live.add_epoch(event)
             prefix = ""
             if "member" in event:
                 prefix = f"Member {event['member']}/{event['committee_size']} - "
@@ -934,7 +946,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 + (f"{loss:.6g}" if loss is not None else "n/a")
                 + learning_rate_text(event)
                 + f" ({event['device']})",
-                done["steps"] / total_steps,
+                done["steps"] / total_steps if live is None else live.fraction,
             )
 
         return on_epoch
@@ -1113,7 +1125,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             )
 
         def work(runner):
-            on_epoch = report_epoch(runner, body.epochs * body.members)
+            runner.live = TrainingProgress(
+                body.members, body.epochs, can_stop_early=patience is not None
+            )
+            on_epoch = report_epoch(runner, body.epochs * body.members, runner.live)
             if mode == "single":
                 result = train_model(
                     path,

@@ -760,3 +760,23 @@ def test_error_status_is_saved_checked_and_trimmed(client):
     # Dropping an input drops its status too.
     _run(client, "/api/selection", {"inputs": ["g"], "targets": ["logsigma"]})
     assert client.get("/api/state").json()["state"]["error_status"] == {"g": "suggested"}
+
+
+def test_training_job_reports_a_live_loss_curve(client):
+    _prepare(client)
+    assert "live" not in client.get("/api/job").json()  # the split job has none
+    job = _run(client, "/api/train", {"epochs": 3, "members": 2})
+    live = job["live"]
+    points = [dict(zip(live["columns"], row)) for row in live["points"]]
+    assert [(p["member"], p["epoch"]) for p in points] == [
+        (m, e) for m in (1, 2) for e in (1, 2, 3)
+    ]
+    # The live curve is the history that is kept afterwards.
+    history = client.get("/api/state").json()["tables"]["history"]
+    column = history["columns"].index("validation_loss")
+    assert [p["validation_loss"] for p in points] == pytest.approx(
+        [row[column] for row in history["rows"]]
+    )
+    assert len(client.get("/api/job?since=5").json()["live"]["points"]) == 1
+    _run(client, "/api/evaluate", {"split": "test"})
+    assert "live" not in client.get("/api/job").json()

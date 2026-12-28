@@ -81,12 +81,17 @@ const JOB_NAMES = {
 };
 
 async function watchJob() {
-  const job = await api("GET", "/api/job");
+  const job = await api("GET", `/api/job?since=${live.jobId ? live.rows.length : 0}`);
   if (!job) return;
+  if (!followTraining(job)) {
+    watchJob(); // a different job than the one on the page: ask for all its points
+    return;
+  }
   const bar = $("job");
   bar.hidden = false;
   $("job-kind").textContent = JOB_NAMES[job.kind] || job.kind;
   $("job-progress").value = job.progress || 0;
+  lockedBy = job.status === "running" && LOCKING_JOBS.includes(job.kind) ? job.kind : null;
   setBusy(job.status === "running");
   if (job.status === "running") {
     $("job-message").textContent = job.message;
@@ -94,6 +99,7 @@ async function watchJob() {
     return;
   }
   bar.hidden = true;
+  if (job.kind === "train") announceTraining(job);
   if (job.status === "done") {
     notify(`${JOB_NAMES[job.kind] || job.kind} finished.` + describeResult(job));
   } else {
@@ -130,6 +136,241 @@ function describeResult(job) {
   if (job.kind === "prepare") return ` ${r.usable_rows} usable rows.`;
   if (job.kind === "compare") return r.warnings ? ` ${r.warnings} warning(s) - see the health check below.` : " No warnings.";
   return "";
+}
+
+// ---------------------------------------------------------------------------
+// Live training: loss curve, time left and the "finished" notification
+// ---------------------------------------------------------------------------
+
+const PAGE_TITLE = document.title;
+const live = { jobId: null, rows: [] }; // points of the running training job
+
+// Add the new points of a training job to the page. Returns false when the
+// points on the page belong to another job, so they must be fetched again.
+function followTraining(job) {
+  const running = job.status === "running";
+  if (!job.live || (!running && live.jobId !== job.id)) {
+    forgetLive();
+    return true;
+  }
+  const t = job.live;
+  if (live.jobId !== job.id) {
+    live.jobId = job.id;
+    live.rows = [];
+    $("live-chart").innerHTML = "";
+    $("live-best").textContent = "not yet";
+    $("live-hint").textContent = "";
+    keepTabAwake();
+    if (t.since > 0) return false;
+  }
+  live.rows = live.rows.concat(t.points);
+  $("live-network").textContent = `${t.member} of ${t.members}`;
+  $("live-epoch").textContent = `${t.epoch} of ${t.can_stop_early ? "up to " : ""}${t.epochs}`;
+  $("live-elapsed").textContent = durationText(t.elapsed);
+  $("live-progress").value = job.progress || 0;
+  if (!running) {
+    finishLive(job);
+    return true;
+  }
+  const left = timeLeftText(t);
+  $("training-results").hidden = true; // the chart of the previous model
+  $("live-left").textContent = left;
+  $("job-left").textContent = t.seconds_left === null ? "" : `${left} left`;
+  document.title = `${Math.floor((job.progress || 0) * 100)}% trained - ${PAGE_TITLE}`;
+  if (t.points.length) drawLiveChart(t);
+  if (live.shown !== job.id) {
+    // Every new run opens the pop-up; a reload keeps it collapsed if it was.
+    live.shown = job.id;
+    if (remember.get("live-collapsed") !== job.id) openLive();
+  }
+  $("live-expand").hidden = $("live-training").open;
+  return true;
+}
+
+function forgetLive() {
+  if (live.jobId) document.title = PAGE_TITLE;
+  live.jobId = null;
+  live.rows = [];
+  $("job-left").textContent = "";
+  $("live-expand").hidden = true;
+}
+
+// Darken the page behind the pop-up and keep it out of reach, or undo that.
+function shadePage(on) {
+  $("live-shade").classList.toggle("on", on);
+  document.querySelectorAll("body > .top, body > main, #start, #wizard, #job").forEach((e) => (e.inert = on));
+}
+
+function openLive() {
+  const pop = $("live-training");
+  pop.classList.remove("finished");
+  $("live-title").textContent = "Training now";
+  $("live-collapse").textContent = "Collapse";
+  $("live-stop").hidden = false;
+  shadePage(true);
+  if (!pop.open) pop.show();
+  pop.focus();
+  remember.set("live-collapsed", null);
+  $("live-expand").hidden = true;
+}
+
+// Collapse the pop-up to the progress bar, or close it once training is over.
+function closeLive() {
+  shadePage(false);
+  if ($("live-training").open) $("live-training").close();
+  if (!live.jobId) return;
+  remember.set("live-collapsed", live.jobId);
+  $("live-expand").hidden = false;
+  $("live-expand").focus();
+}
+
+// The run is over: the page brightens. An open pop-up stays with the final
+// curve of a finished run; it closes when the run was stopped or failed.
+function finishLive(job) {
+  const pop = $("live-training");
+  if (job.status === "done" && pop.open) {
+    pop.classList.add("finished");
+    $("live-title").textContent = "✓ Training finished";
+    $("live-collapse").textContent = "Close";
+    $("live-stop").hidden = true;
+    $("live-left").textContent = "none";
+    drawLiveChart(job.live, true);
+    $("live-hint").textContent = describeResult(job).trim();
+    forgetLive();
+    shadePage(false);
+  } else {
+    forgetLive();
+    closeLive();
+  }
+}
+
+// With finished, every network counts and is drawn alike.
+function drawLiveChart(t, finished = false) {
+  const [epoch, validation, warmup] = ["epoch", "validation_loss", "warmup"].map((c) => t.columns.indexOf(c));
+  // Warm-start epochs use another loss (MSE) and can never be the best epoch.
+  const scored = live.rows.filter((row) => (finished || row[0] === t.member) && row[validation] !== null && !row[warmup]);
+  let best = null;
+  for (const row of scored) if (!best || row[validation] < best[validation]) best = row;
+  const hasValidation = live.rows.some((row) => row[validation] !== null);
+  $("live-best").textContent = best
+    ? `${Number(best[validation].toPrecision(4))} at epoch ${best[epoch]}` + (finished && t.members > 1 ? ` (network ${best[0]})` : "")
+    : hasValidation
+      ? "not yet"
+      : "no validation rows";
+  $("live-hint").textContent =
+    (hasValidation
+      ? "Both lines should fall and then level off. If the validation loss climbs while the training loss " +
+        "keeps falling, the network is overfitting." +
+        (t.can_stop_early ? " Early stopping then ends this network and keeps its best epoch." : "")
+      : "The line should fall and then level off. This split has no validation rows, so overfitting cannot be seen here.") +
+    " The scale follows the later epochs, so the first ones can run off the top." +
+    (t.member > 1 ? " Faint lines are the networks already trained." : "");
+  // A few thousand points are as many as the chart can show, and drawing them
+  // twice a second stays light.
+  const every = Math.ceil(live.rows.length / 3000);
+  const rows = live.rows.filter((_, i) => i % every === 0 || i === live.rows.length - 1);
+  drawLossChart({ columns: t.columns, rows }, $("live-chart"), finished ? null : t.member);
+}
+
+function durationText(seconds) {
+  const s = Math.round(seconds);
+  if (s < 60) return `${s} s`;
+  const minutes = Math.round(s / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+function timeLeftText(t) {
+  if (t.seconds_left === null) return "working it out";
+  if (t.seconds_left < 5) return "a few seconds";
+  return (t.is_limit ? "at most " : "about ") + durationText(t.seconds_left);
+}
+
+// Training can take a while, so people switch to another window. The choice is
+// remembered in this browser; the browser itself asks for permission once.
+function wantsNotification() {
+  return $("notify-done").checked && "Notification" in window && Notification.permission === "granted";
+}
+
+function showNotifyHelp() {
+  const blocked = "Notification" in window && Notification.permission === "denied";
+  const text = !("Notification" in window)
+    ? "This browser cannot show notifications. The tab title shows the progress instead."
+    : blocked
+      ? "Notifications are blocked for this page. Allow them from the icon at the left of the address bar. " +
+        "Until then, the tab title shows the progress."
+      : "";
+  $("notify-help").textContent = text;
+  $("notify-help").hidden = !text || !$("notify-done").checked;
+}
+
+function askToNotify() {
+  if ($("notify-done").checked && "Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission().then(showNotifyHelp);
+  }
+  showNotifyHelp();
+}
+
+function announceTraining(job) {
+  releaseTab();
+  if (job.status === "cancelled") return; // the user pressed Stop and knows
+  const done = job.status === "done";
+  if (document.hidden) {
+    // Keep the news in the tab title until the user comes back.
+    document.title = `${done ? "✓ Training finished" : "⚠ Training stopped"} - ${PAGE_TITLE}`;
+    document.addEventListener("visibilitychange", () => (document.title = PAGE_TITLE), { once: true });
+  }
+  if (!wantsNotification() || document.hasFocus()) return;
+  const note = new Notification(done ? "Training finished" : "Training did not finish", {
+    body: done ? describeResult(job).trim() : job.error,
+    tag: job.id, // one notification, even with the page open in two tabs
+  });
+  note.onclick = () => {
+    window.focus();
+    note.close();
+  };
+}
+
+// Chrome and Edge put unused tabs to sleep, which would delay the
+// notification. A tab that holds a Web Lock is left awake.
+let releaseTab = () => {};
+function keepTabAwake() {
+  if (!navigator.locks) return;
+  releaseTab();
+  navigator.locks.request("annz-training", { mode: "shared" }, () => new Promise((resolve) => (releaseTab = resolve)));
+}
+
+// Jobs that train networks can take long, and they use the settings as they
+// were at the start. The inputs of every step are locked meanwhile, so the page
+// always shows what is really being trained; Stop unlocks them.
+const LOCKING_JOBS = ["train", "optimise", "compare"];
+let lockedBy = null; // the kind of the job that locks the inputs, or null
+
+function drawLock() {
+  document.querySelectorAll(".step-fields").forEach((fields) => (fields.disabled = !!lockedBy));
+  document.querySelectorAll(".lock-note").forEach((note) => {
+    note.hidden = !lockedBy;
+    note.querySelector("span").textContent =
+      `🔒 ${JOB_NAMES[lockedBy]} is running, so these settings are locked. You can read them; press Stop to change them.`;
+  });
+}
+
+// A stopped training run keeps nothing, so ask first. (A stopped candidate
+// comparison keeps the result of every candidate it finished.)
+async function stopJob() {
+  const job = await api("GET", "/api/job?since=1000000000");
+  if (!job || job.status !== "running") return;
+  if (job.kind === "train") {
+    const finished = job.live ? job.live.member - 1 : 0;
+    const ok = confirm(
+      "Stop training? Nothing from this run is kept" +
+        (finished ? `, including the ${finished} network${finished > 1 ? "s" : ""} already trained.` : ".") +
+        (current.has_model ? " The model you had before it stays." : "") +
+        "\n\nThe settings unlock once it has stopped.",
+    );
+    if (!ok) return;
+  }
+  await api("POST", "/api/job/cancel");
 }
 
 // While a job runs, every button except Stop is disabled.
@@ -415,6 +656,7 @@ class ColumnPicker {
   }
 
   onClick(event) {
+    if (lockedBy) return;
     const item = event.target.closest(".picker-item");
     if (!item) {
       this.clearHighlight(); // the empty space below the names
@@ -470,6 +712,7 @@ class ColumnPicker {
   }
 
   onKey(event) {
+    if (lockedBy) return;
     if (event.key === "Escape") {
       this.clearHighlight();
     } else if (event.key === " " || event.key === "Spacebar") {
@@ -506,9 +749,11 @@ function showWhen(selector, visible) {
 }
 
 // A small hand-drawn SVG line chart of training and validation loss, with the
-// learning rate on a second (logarithmic) axis on the right.
-function drawLossChart(history) {
-  const element = $("loss-chart");
+// learning rate on a second (logarithmic) axis on the right. With
+// currentMember (the live chart), the lines of the other committee members are
+// drawn faintly and the vertical scale leaves out the first tenth of the
+// epochs, whose steep fall would flatten everything after it.
+function drawLossChart(history, element = $("loss-chart"), currentMember = null) {
   if (!history || !history.rows.length) {
     element.innerHTML = "";
     return;
@@ -516,6 +761,7 @@ function drawLossChart(history) {
   const col = (name) => history.columns.indexOf(name);
   const epochCol = col("epoch");
   const memberCol = col("member");
+  const fade = (member) => (currentMember === null || Number(member) === currentMember ? "" : " earlier");
   const series = [];
   for (const [name, cls] of [["training_loss", "train"], ["validation_loss", "valid"]]) {
     const groups = {};
@@ -525,12 +771,14 @@ function drawLossChart(history) {
       if (value === null) continue;
       (groups[member] = groups[member] || []).push([row[epochCol], value]);
     }
-    for (const points of Object.values(groups)) series.push({ cls, points });
+    for (const [member, points] of Object.entries(groups)) series.push({ cls: cls + fade(member), points });
   }
   const all = series.flatMap((s) => s.points);
   if (!all.length) return;
   const [xMin, xMax] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))];
-  const [yMin, yMax] = [Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[1]))];
+  const settled = xMin + (xMax - xMin) / 10;
+  const scaled = currentMember === null || xMax - xMin < 20 ? all : all.filter((p) => p[0] >= settled);
+  const [yMin, yMax] = [Math.min(...scaled.map((p) => p[1])), Math.max(...scaled.map((p) => p[1]))];
   const W = 1000, H = 240, pad = 40;
   const x = (v) => pad + ((v - xMin) / (xMax - xMin || 1)) * (W - 2 * pad);
   const y = (v) => H - pad - ((v - yMin) / (yMax - yMin || 1)) * (H - 2 * pad);
@@ -538,7 +786,7 @@ function drawLossChart(history) {
     .map(
       (s) =>
         `<polyline class="${s.cls}" fill="none" stroke-width="2" opacity="${
-          series.length > 2 ? 0.6 : 1
+          series.length > 2 && currentMember === null ? 0.6 : 1
         }" points="${s.points.map((p) => `${x(p[0])},${y(p[1])}`).join(" ")}"/>`,
     )
     .join("");
@@ -559,10 +807,10 @@ function drawLossChart(history) {
       let [lMin, lMax] = [Math.min(...lrAll.map((p) => p[1])), Math.max(...lrAll.map((p) => p[1]))];
       if (lMax - lMin < 1e-9) [lMin, lMax] = [lMin - 0.5, lMax + 0.5]; // constant LR: flat line in the middle
       const ly = (v) => H - pad - ((v - lMin) / (lMax - lMin)) * (H - 2 * pad);
-      lrLines = Object.values(groups)
+      lrLines = Object.entries(groups)
         .map(
-          (points) =>
-            `<polyline class="lr" fill="none" stroke-width="1.5" stroke-dasharray="6 4" points="${points
+          ([member, points]) =>
+            `<polyline class="lr${fade(member)}" fill="none" stroke-width="1.5" stroke-dasharray="6 4" points="${points
               .map((p) => `${x(p[0])},${ly(p[1])}`)
               .join(" ")}"/>`,
         )
@@ -576,13 +824,13 @@ function drawLossChart(history) {
   }
   element.innerHTML =
     `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
+    `<clipPath id="${element.id}-area"><rect x="0" y="${pad - 2}" width="${W}" height="${H - 2 * pad + 4}"/></clipPath>` +
     `<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="#ccc"/>` +
     `<text x="${pad}" y="${H - 10}" font-size="12">epoch ${xMin}</text>` +
     `<text x="${W - pad - 60}" y="${H - 10}" font-size="12">epoch ${xMax}</text>` +
     `<text x="4" y="${pad}" font-size="12">${Number(yMax.toPrecision(3))}</text>` +
     `<text x="4" y="${H - pad}" font-size="12">${Number(yMin.toPrecision(3))}</text>` +
-    lines +
-    lrLines +
+    `<g clip-path="url(#${element.id}-area)">${lines}${lrLines}</g>` +
     lrLabels +
     `</svg><div class="legend"><span style="color:var(--train)">&#9644; training loss</span>` +
     `<span style="color:var(--valid)">&#9644; validation loss</span>${lrLegend}</div>`;
@@ -864,6 +1112,18 @@ function buildSteps() {
     const body = document.createElement("div");
     body.className = "step-body";
     while (sec.firstChild) body.appendChild(sec.firstChild);
+    if (!body.querySelector(".step-fields")) {
+      const fields = document.createElement("fieldset");
+      fields.className = "step-fields";
+      while (body.firstChild) fields.appendChild(body.firstChild);
+      body.appendChild(fields);
+    }
+    const note = document.createElement("div");
+    note.className = "lock-note";
+    note.hidden = true;
+    note.innerHTML = `<span></span><button class="secondary">Stop</button>`;
+    note.querySelector("button").onclick = stopJob;
+    body.prepend(note);
     const head = document.createElement("header");
     head.className = "step-head";
     head.innerHTML =
@@ -943,8 +1203,9 @@ function drawWizard() {
     nextButton.hidden = !next;
     if (next) nextButton.innerHTML = `Next: ${title(next)} &rarr;`;
     const ready = done || optional;
-    if (!busy) nextButton.disabled = !ready;
-    why.textContent = next && !ready ? `Finish this step first: ${todo(step)}` : "";
+    if (!busy || lockedBy) nextButton.disabled = !ready;
+    const training = step === "train" && live.jobId;
+    why.textContent = training ? "Training is running." : next && !ready ? `Finish this step first: ${todo(step)}` : "";
   });
 
   // Progress pills at the top.
@@ -969,7 +1230,9 @@ function drawWizard() {
   // "What to do now" banner.
   const index = steps.indexOf(active);
   const next = nextStep(active);
-  $("next-banner").innerHTML = isDone(active)
+  $("next-banner").innerHTML = live.jobId
+    ? "<strong>Training is running.</strong> Its settings are locked until it finishes or you press Stop."
+    : isDone(active)
     ? `<strong>Step ${index + 1} of ${steps.length}: ${title(active)}</strong> is done.` +
       (next ? ` Click <em>Next</em> to go on to ${title(next)}${isOptional(next) ? " (optional)" : ""}.` : " All steps are finished.")
     : `<strong>Step ${index + 1} of ${steps.length}: ${title(active)}</strong>${
@@ -984,8 +1247,11 @@ function drawWizard() {
   if (slot && panel.parentElement !== slot) slot.appendChild(panel);
   panel.hidden = !showPanel;
 
+  drawLock();
   if (busy) {
-    document.querySelectorAll("#wizard button, .top-actions button").forEach((b) => {
+    // Locked inputs are disabled by drawLock; Back, Next and Stop stay usable.
+    const buttons = lockedBy ? ".top-actions button, .step-skip" : "#wizard button, .top-actions button";
+    document.querySelectorAll(buttons).forEach((b) => {
       b.disabled = true;
     });
   }
@@ -1179,7 +1445,7 @@ function render() {
   updateMembersHelp();
   const notes = s.training_notes || [];
   $("training-notes").innerHTML = notes.map((n) => `<li>${n}</li>`).join("");
-  $("training-results").hidden = !current.tables.history;
+  $("training-results").hidden = !current.tables.history || !!live.jobId;
   drawLossChart(current.tables.history);
   drawTable("history", current.tables.history);
 
@@ -2525,8 +2791,15 @@ $("lr-scheduler").onchange = saveScheduler;
 $("lr-in-search").onchange = saveScheduler;
 $("members").oninput = updateMembersHelp;
 
-$("train").onclick = () =>
-  act(() =>
+$("notify-done").checked = remember.get("notify") !== "no";
+showNotifyHelp();
+$("notify-done").onchange = () => {
+  remember.set("notify", $("notify-done").checked ? "yes" : "no");
+  askToNotify();
+};
+$("train").onclick = () => {
+  askToNotify();
+  return act(() =>
     api("POST", "/api/train", {
       epochs: Number($("epochs").value),
       learning_rate: Number($("learning-rate").value),
@@ -2535,6 +2808,7 @@ $("train").onclick = () =>
       input_noise: current.state.output_mode !== "point" && $("input-noise").checked,
     }),
   );
+};
 
 // The number of Monte Carlo draws only matters for the Monte Carlo method.
 function showMcDraws() {
@@ -2584,7 +2858,20 @@ for (const id of ["download-model", "download-project"]) {
 $("include-data").onchange = () => {
   $("download-project").href = `/api/download/project?include_data=${$("include-data").checked}`;
 };
-$("job-cancel").onclick = () => api("POST", "/api/job/cancel");
+$("job-cancel").onclick = stopJob;
+$("live-stop").onclick = stopJob;
+$("live-collapse").onclick = closeLive;
+$("live-expand").onclick = openLive;
+$("live-shade").onclick = closeLive;
+$("live-shade").addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && $("live-training").open) closeLive();
+});
+document.addEventListener("mousedown", (event) => {
+  // A finished pop-up floats over the usable page: a click beside it closes it.
+  const pop = $("live-training");
+  if (pop.open && !live.jobId && !pop.contains(event.target)) closeLive();
+});
 
 buildSteps();
 // Fade the start-up cover away once the first state is drawn (two frames

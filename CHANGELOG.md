@@ -18,6 +18,19 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Added
+- **Live training pop-up** over a darkened page. While training runs it draws the
+  training and validation loss (and the learning rate) epoch by epoch, with
+  the networks already trained as faint lines, so overfitting or a stuck run
+  shows early. Reloading the page brings the whole curve back. **Collapse**
+  leaves the slim progress bar and brightens the page again; so does the end of
+  training, with the final curve still open.
+- **Time left**, in the pop-up and in the progress bar. With early stopping it
+  reads "at most" until the first network has finished, and "about" once the
+  length of a finished network is known.
+- **Notify me when training finishes** (on by default; the browser asks for
+  permission once). The browser tab's title also shows the progress.
+
 ### Changed
 - **Faster start, again.** The page now appears before pandas has loaded:
   the first page answer (`GET /api/state`) reads the catalogue preview and
@@ -29,6 +42,15 @@ The release checklist is in
 - The page's state no longer reads the whole saved model file just to see
   whether there is one, which also makes every refresh quicker with a large
   committee.
+- **Settings are locked while networks are trained** (Train, Compare
+  candidates and the health check). Before, the boxes of every step could
+  still be edited, but the run had already taken its settings, so the page
+  could show values the model was not trained with. Every step stays
+  readable; Stop unlocks them.
+- **Stop asks first** when a training run would be lost, and says how many
+  networks are already trained. The model from before the run stays.
+- The training progress bar counts networks: one that stops early counts as
+  finished, so the bar no longer lags behind.
 
 ## [5.10.0] - 2026-12-24
 

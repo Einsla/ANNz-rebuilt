@@ -1,0 +1,121 @@
+"""Live figures shown on the Train step while a training job runs.
+
+The library calls ``on_epoch`` once per epoch. This class turns those calls
+into what the page draws: the loss curve so far, which network and epoch is
+running, how much of the job is finished and an estimate of the time left.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import deque
+from typing import Any, Callable
+
+POINT_COLUMNS = [
+    "member",
+    "epoch",
+    "training_loss",
+    "validation_loss",
+    "learning_rate",
+    "warmup",
+]
+# The speed is averaged over this many recent epochs.
+SPEED_WINDOW = 50
+
+
+class TrainingProgress:
+    """Follow ``members`` networks of at most ``epochs`` epochs each.
+
+    ``can_stop_early`` says whether early stopping is on. Without it, every
+    epoch runs and the time left is known from the first few epochs. With it,
+    nobody knows in advance when a network stops, so the time left is an upper
+    limit until one network has finished; after that, the remaining networks
+    are assumed to need as many epochs as the finished ones did on average.
+    """
+
+    def __init__(
+        self,
+        members: int,
+        epochs: int,
+        *,
+        can_stop_early: bool = False,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._lock = threading.Lock()
+        self._clock = clock
+        self._members = members
+        self._epochs = epochs
+        self._can_stop_early = can_stop_early
+        self._started = clock()
+        self._times: deque[float] = deque(maxlen=SPEED_WINDOW + 1)
+        self._member = 1
+        self._done = 0  # epochs finished by the current network in this run
+        self._finished: list[int] = []  # epochs used by each finished network
+        self._points: list[list[Any]] = []
+
+    def add_epoch(self, event: dict) -> None:
+        """Record one finished epoch (the ``on_epoch`` event of the library)."""
+        member = int(event.get("member", 1))
+        with self._lock:
+            if member != self._member:
+                self._finished.append(self._done)
+                self._member = member
+                self._done = 0
+            self._done += 1
+            self._times.append(self._clock())
+            self._points.append(
+                [
+                    member,
+                    event["epoch"],
+                    event["training_loss"],
+                    event["validation_loss"],
+                    event.get("learning_rate"),
+                    event.get("loss_type") == "mse_warmup",
+                ]
+            )
+
+    @property
+    def fraction(self) -> float:
+        """Finished share of the job; a network that stops early counts fully."""
+        with self._lock:
+            return (self._member - 1 + self._done / self._epochs) / self._members
+
+    def _time_left(self, now: float) -> tuple[float | None, bool]:
+        """(seconds left, True when that is only an upper limit)."""
+        if len(self._times) < 2:
+            return None, False
+        per_epoch = (self._times[-1] - self._times[0]) / (len(self._times) - 1)
+        typical = self._epochs
+        is_limit = self._can_stop_early
+        if self._can_stop_early and self._finished:
+            typical = sum(self._finished) / len(self._finished)
+            is_limit = False
+        current = typical - self._done
+        if current <= 0 and self._done < self._epochs:
+            # Already longer than the earlier networks: only the limit is known.
+            current = self._epochs - self._done
+            is_limit = True
+        epochs_left = current + (self._members - self._member) * typical
+        # Count down between two epochs too, for epochs that take minutes.
+        since_last = min(now - self._times[-1], per_epoch)
+        return max(0.0, epochs_left * per_epoch - since_last), is_limit
+
+    def snapshot(self, since: int = 0) -> dict:
+        """Everything the page needs; only the points after the first ``since``."""
+        with self._lock:
+            now = self._clock()
+            seconds_left, is_limit = self._time_left(now)
+            return {
+                "member": self._member,
+                "members": self._members,
+                "epoch": self._done,
+                "epochs": self._epochs,
+                "can_stop_early": self._can_stop_early,
+                "elapsed": now - self._started,
+                "seconds_left": seconds_left,
+                "is_limit": is_limit,
+                "columns": POINT_COLUMNS,
+                "since": since,
+                "points": self._points[since:],
+            }

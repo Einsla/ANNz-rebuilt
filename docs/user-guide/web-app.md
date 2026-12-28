@@ -217,6 +217,30 @@ training says whether it stopped early and which epoch was kept. The chart
 shows training and validation loss per epoch, and the learning rate on a
 log axis when the scheduler is on.
 
+When training starts, **Training now** opens as a pop-up and the page behind it
+goes dark. It draws the same chart live for the network being trained (earlier
+ones are faint), with the network and epoch number, the lowest validation loss
+so far and the time left. Nobody can know when early stopping will end a
+network, so the time left says "at most" until the first network has finished,
+then "about", based on how many epochs the finished networks needed.
+
+**Collapse** (or Escape, or a click on the dark page) brightens the page and
+leaves the slim progress bar at the bottom; **Show live chart** there opens the
+pop-up again. When training finishes, the page brightens by itself and the
+pop-up stays with the final curve until you close it. If you had collapsed it,
+it stays collapsed. You can reload the page at any time; training carries on.
+
+The settings of every step are locked while training runs, because the run uses
+the settings it started with. You can still open the steps and read them. To
+change something, press **Stop**: the app asks first, because nothing from that
+run is kept, not even the networks already trained. A model trained before
+stays. Compare candidates and the health check lock the settings too.
+
+With **Notify me when training finishes** ticked, the browser shows a
+notification if you are in another window by then (allow it when the browser
+asks). Keep the app's tab open; in a background tab the notification can come
+up to a minute late. The tab's title shows the progress too.
+
 Under **Advanced settings**: early-stopping patience, the starting learning
 rate, training-input noise from the error columns, the Gaussian safeguards,
 the compute device (Auto, CPU or GPU) and the learning-rate scheduler. See the [settings reference](settings-reference.md).
