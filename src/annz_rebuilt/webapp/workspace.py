@@ -47,6 +47,10 @@ from ..neural_network import DEFAULT_GAUSSIAN_CLIP_NORM, DEFAULT_LR_SCHEDULER
 DEFAULT_STATE: dict[str, Any] = {
     "catalogue_name": None,
     "catalogue_sha256": None,
+    # File name of the catalogue that an opened project was made with, while
+    # that file still has to be uploaded (the project ZIP was saved without
+    # it). catalogue_sha256 then already holds the expected fingerprint.
+    "missing_catalogue_name": None,
     "columns": [],
     "inputs": [],
     "targets": [],
@@ -292,6 +296,7 @@ class Workspace:
                     digest.update(block)
                     handle.write(block)
             self.state["catalogue_name"] = filename
+            self.state["missing_catalogue_name"] = None
             self.state["catalogue_sha256"] = digest.hexdigest()
 
     # -- tables and checkpoint -------------------------------------------------
