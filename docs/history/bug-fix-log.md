@@ -12,7 +12,7 @@ recorded" or "not known", never guessed.
 
 | No. | Reported | Fixed | Bug | Status |
 |---|---|---|---|---|
-| [7](#7-blank-page-when-started-from-the-launcher) | 2026-12-28 18:57 | 2026-12-28 19:02 | Blank page when started from the launcher | **Fix on a branch, not on `main` yet** |
+| [7](#7-blank-page-when-started-from-the-launcher) | 2026-12-28 18:57 | 2026-12-28 19:02 | Blank page when started from the launcher | Fixed, not in a numbered version yet |
 | [6](#6-page-updates-did-not-show-without-ctrlf5) | 2026-12-28 17:55 | 2026-12-28 17:58 | Page updates did not show without Ctrl+F5 | Fixed, not in a numbered version yet |
 | [5](#5-split-check-training-header-out-of-line) | 2026-12-28 16:58 | 2026-12-28 17:00 | Split check: "Training" header out of line | Fixed in 5.11.0 |
 | [4](#4-train-step-showed-the-searchs-epochs-and-members) | not recorded | 2026-12-08 15:31 | Train step showed the search's epochs and members | Fixed in 5.6.0 |
@@ -29,8 +29,9 @@ containing them was released are not listed.
 ### 7. Blank page when started from the launcher
 
 - **Reported:** 2026-12-28 18:57
-- **Fixed:** 2026-12-28 19:01 to 19:02, tests added 19:16
-- **Status:** on branch `fix/launcher-stuck`, not merged into `main` yet
+- **Fixed:** 2026-12-28 19:01 to 19:02, tests added 19:16, on `main` since 19:49
+- **Status:** fixed; listed under Unreleased in the changelog. Confirmed working
+  with the real launcher at 19:49
 - **What went wrong:** after an update, starting the app from the launcher in
   Chrome left a page with only the header showing.
 - **Cause:** Chrome still had an `index.html` saved from before fix 6 and used
@@ -44,7 +45,7 @@ containing them was released are not listed.
   - The app serves the loading screen itself instead of opening it from the
     disk. Chrome can stop a page opened from the disk from checking whether
     the app is ready.
-- **Until you have the fix:** press Ctrl+F5 on the blank page.
+- **If an older version still shows it:** press Ctrl+F5 on the blank page.
 - **Commits:** [a3be4af](https://github.com/Einsla/ANNz-rebuilt/commit/a3be4af),
   [f6d19c5](https://github.com/Einsla/ANNz-rebuilt/commit/f6d19c5),
   [95b0011](https://github.com/Einsla/ANNz-rebuilt/commit/95b0011) (tests)
