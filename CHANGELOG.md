@@ -33,6 +33,8 @@ The release checklist is in
   trained are kept. It resumes only on the same catalogue, split and network.
   In scripts: `on_run_state` and `resume_state` of `train_model` and
   `train_committee`.
+- **Learning rate in the live training pop-up**: the value in use now and,
+  once the scheduler has lowered it, the one the network started with.
 - **Predict shows several peaks.** After writing predictions with a mixture
   model, the Predict step says how many objects have more than one peak and
   draws the PDFs of the first four of them. **Show catalogue row** draws the
