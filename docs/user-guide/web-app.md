@@ -132,8 +132,8 @@ end; nothing in the app uses them to make a choice.
 
 ### 4. Describe the network
 
-Choose the **output** with the three coloured bookmarks beside the network settings
-(above them in a narrow window). The open bookmark is the output that is trained. If you already have a trained model, the app
+Choose the **output** with the three tabs on top of the network settings. The open
+tab, the bright one, is the output that is trained. If you already have a trained model, the app
 asks before changing the output, because the model is then cleared.
 
 - **Gaussian** (default, simplest): each network predicts one peak, a value
@@ -306,6 +306,37 @@ prediction (the most probable peak) and the dotted line the mean. Type a
 number in **Show catalogue row** to see the PDF of any object. This needs the
 full PDFs to be saved, which is on by default. With Gaussian output every
 object has exactly one peak, so no PDFs are drawn.
+
+#### PDF graph viewer
+
+The viewer is a page of its own for turning a saved `pdf_<time>.csv` file back
+into graphs. Open it with the **PDF graph viewer** button at the top of the
+app, which is always available, or from **view the graphs** beside a file in
+the Predict step. It needs no trained model and no finished steps.
+
+1. Pick a file the app has written, or open one from your computer.
+2. Type a catalogue row, or go through the galaxies with **Previous** and
+   **Next**.
+
+Move the mouse over the curve to read off values. **Show each Gaussian** draws
+the separate bell curves that add up to the PDF, and the table under the graph
+lists their weights, means and sigmas. **Save picture (PNG)** saves the graph
+for a report.
+
+**Stack several galaxies** puts up to 40 curves in one graph. The page says how
+many galaxies the file has; choose how many to draw (at random or from the
+top), or type rows such as `12, 40, 57-60`. Change a curve's colour with the
+colour box or by typing its hex code, such as `#ff8800`. **Layout** draws the
+curves on one baseline or one above another; all of them use the same height
+scale, so they can be compared. The graph can be saved as PNG or as SVG, which
+stays sharp at any size.
+
+The viewer needs a `pdf_<time>.csv` file. An ordinary catalogue holds no PDFs
+until the Predict step has run on it with a mixture model.
+
+The page also offers a
+[Python script](saved-files.md#full-pdfs-mixture-output) that draws the graph
+without the app.
 
 ### 8. Save
 

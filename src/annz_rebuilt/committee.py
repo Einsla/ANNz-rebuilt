@@ -33,6 +33,7 @@ from .mixture import (
     find_peaks,
     mixture_log_pdf,
     mixture_moments,
+    mixture_pdf,
     mixture_quantiles,
 )
 from .neural_network import (
@@ -1018,6 +1019,52 @@ def pdf_columns(architecture: Architecture, members: int) -> list[str]:
     ]
 
 
+def pdf_row_curves(header: list[str], line: list) -> list[dict]:
+    """The curves of one line of a PDF file, one per target.
+
+    header and line are the file's first line and the object's line, both
+    including source_row. Also lists each Gaussian of the mixture under
+    "gaussians", with its own share of the density at the curve's x values.
+    """
+    targets = [name[: -len("_weight1")] for name in header if name.endswith("_weight1")]
+    names = [
+        f"{target}_{part}{number}"
+        for target in targets
+        for number in range(1, (len(header) - 1) // (3 * len(targets)) + 1)
+        for part in ("weight", "mean", "sigma")
+    ]
+    if not targets or header != ["source_row", *names]:
+        raise ValueError(
+            "This is not a full PDF file. Choose a pdf_<time>.csv file written by "
+            "the Predict step (its columns are source_row, <target>_weight1, "
+            "<target>_mean1, <target>_sigma1 and so on)."
+        )
+    if len(line) != len(header):
+        raise ValueError("This row does not have a value in every column.")
+    try:
+        values = np.array(line[1:], dtype=np.float64)
+    except ValueError:
+        raise ValueError("This row holds a value that is not a number.") from None
+    curves = []
+    for target, table in zip(targets, values.reshape(len(targets), -1, 3)):
+        weights, means, sigmas = table.T
+        if not np.isfinite(table).all() or (sigmas <= 0).any() or (weights < 0).any():
+            raise ValueError("This row holds a weight, mean or sigma that is not valid.")
+        curve = describe_density(target, weights, means, sigmas)
+        x = np.array(curve["x"])[None, :]
+        curve["gaussians"] = [
+            {
+                "weight": float(w),
+                "mean": float(m),
+                "sigma": float(s),
+                "density": mixture_pdf(x, *np.array([[[w]], [[m]], [[s]]]))[0].tolist(),
+            }
+            for w, m, s in table
+        ]
+        curves.append(curve)
+    return curves
+
+
 def read_pdf_row(path: str | Path, source_row: int) -> list[dict] | None:
     """The curves of one object of a PDF file, one per target.
 
@@ -1032,16 +1079,7 @@ def read_pdf_row(path: str | Path, source_row: int) -> list[dict] | None:
                 continue
             if int(line[0]) > source_row:
                 return None
-            targets = [
-                name[: -len("_weight1")]
-                for name in header
-                if name.endswith("_weight1")
-            ]
-            values = np.array(line[1:], dtype=np.float64).reshape(len(targets), -1, 3)
-            return [
-                describe_density(target, *values[index].T)
-                for index, target in enumerate(targets)
-            ]
+            return pdf_row_curves(header, line)
     return None
 
 

@@ -20,12 +20,25 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Added
+- **PDF graph viewer**: a separate page that opens a saved `pdf_<time>.csv`
+  file and draws the predicted PDF of any galaxy, with its Gaussians, a value
+  read-out and a PNG download. It needs no trained model. Open it from
+  the button at the top of the app, which is always available, or from the file
+  list in the Predict step.
+- **Stack several galaxies** in the PDF graph viewer: up to 40 curves in one
+  graph, picked at random, from the top or by row number, on one baseline or
+  one above another. Every curve has its own colour (picker or hex code), and
+  the graph can be saved as PNG or SVG.
+- `plot_pdf.py`, a small stand-alone Python script that draws the same graphs
+  from the same file with numpy and matplotlib.
+
 ### Changed
-- **The output choice is now three coloured bookmarks.** In Describe the
-  network, Gaussian, Mixture and Point are bookmarks beside the network
-  settings, so the choice is easy to see, and the settings start with the title
-  and description of the open one. The open bookmark is the output that is trained; Gaussian stays the
-  default.
+- **The output choice is now three tabs**, like the tabs of a browser. In
+  Describe the network, Gaussian, Mixture and Point sit on top of the network
+  settings; the open tab is bright and the others are darker. The settings
+  start with the title and description of the open tab, which is the output
+  that is trained. Gaussian stays the default.
 - Changing the output asks first when there is a trained model, because the
   change clears it.
 

@@ -78,6 +78,24 @@ to 1. The PDF at a value `y` is the sum of
 `weight * exp(-0.5 * ((y - mean) / sigma)^2) / (sigma * sqrt(2 * pi))`
 over the Gaussians, so it can be worked out exactly at any `y`.
 
+There are two ways to turn the file back into graphs:
+
+- **In the app:** the [PDF graph viewer](web-app.md#pdf-graph-viewer) opens
+  the file and draws any galaxy.
+- **In Python:** `plot_pdf.py` (download it from the viewer page, or find it in
+  `src/annz_rebuilt/webapp/static/`) needs only numpy and matplotlib:
+
+  ```
+  python -m pip install numpy matplotlib
+  python plot_pdf.py pdf_<time>.csv 12
+  python plot_pdf.py pdf_<time>.csv 12 40 57 --gaussians --save galaxies.png
+  ```
+
+  The numbers are catalogue rows (`source_row`). `--gaussians` also draws each
+  Gaussian on its own, `--target` picks one target and `--save` writes a
+  picture instead of opening a window. Its functions can also be imported into
+  a notebook.
+
 ## Candidate results
 
 Each network that **Compare candidates** trains is saved as one JSON file in

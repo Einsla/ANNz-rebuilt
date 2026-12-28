@@ -72,6 +72,8 @@
     <p class="muted">ANNzPlus Python <span id="version"></span> &middot; runs only on this computer &middot; workspace <code id="workspace"></code></p>
   </div>
   <div class="top-actions">
+    <!-- Always available: it opens saved files and needs no step finished. -->
+    <a class="button secondary" id="open-viewer" href="pdf-viewer.html" target="_blank" rel="noopener" title="Draw graphs from a saved pdf_ file. No step needs to be finished first.">PDF graph viewer</a>
     <button class="secondary" id="go-home" hidden>&#8962; Start screen</button>
   </div>
 </header>
@@ -232,8 +234,8 @@
     <section id="step-network" data-title="Describe the network"
              data-todo="Choose an output, describe one network and click Use this network, or add candidates and click Compare candidates.">
       <h3 id="output-title">Output: choose one</h3>
-      <p class="hint">Click a bookmark to choose what the network predicts. The open one is the one that is trained.</p>
-      <!-- Radio buttons drawn as bookmarks: opening one picks that output. -->
+      <p class="hint">Click a tab to choose what the network predicts. The open tab is the one that is trained.</p>
+      <!-- Radio buttons drawn as tabs: opening one picks that output. -->
       <div class="output-book">
       <div class="output-tabs" id="output-choice" role="radiogroup" aria-labelledby="output-title">
         <label class="output-tab">

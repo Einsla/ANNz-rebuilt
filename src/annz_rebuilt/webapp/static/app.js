@@ -1461,7 +1461,7 @@ function newPredictions() {
 
 const OUTPUT_NAMES = { gaussian: "Gaussian", mixture: "mixture", point: "point" };
 
-// Title and one-line description of the open bookmark, shown in its panel.
+// Title and one-line description of the open tab, shown in its panel.
 const OUTPUT_TITLES = {
   gaussian: ["Gaussian", "One peak with a learned width (default, simplest)"],
   mixture: ["Mixture", "Several peaks, each with a learned width"],
@@ -1668,7 +1668,8 @@ function render() {
       return (
         `<li><a href="/api/download/predictions/${name}">${name}</a>` +
         (current.pdf_files.includes(pdf)
-          ? ` and its full PDFs: <a href="/api/download/predictions/${pdf}">${pdf}</a>`
+          ? ` and its full PDFs: <a href="/api/download/predictions/${pdf}">${pdf}</a>` +
+            ` (<a href="pdf-viewer.html?file=${encodeURIComponent(pdf)}" target="_blank" rel="noopener">view the graphs</a>)`
           : "") +
         "</li>"
       );
@@ -2914,7 +2915,7 @@ $("save-network").onclick = () => {
 // clears any trained model; the other safeguards only affect future training.
 document.querySelectorAll('input[name="output"]').forEach((radio) => {
   radio.onchange = () => {
-    // The choices look like bookmarks, so a click may only be meant as a look: ask
+    // The choices look like tabs, so a click may only be meant as a look: ask
     // before it costs a trained model.
     if (
       current.has_model &&

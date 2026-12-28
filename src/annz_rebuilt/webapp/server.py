@@ -42,6 +42,7 @@ from ..baseline import compare_point_and_gaussian
 from ..committee import (
     evaluate_committee,
     evaluate_modern_committee,
+    pdf_row_curves,
     read_pdf_row,
     train_committee,
     write_committee_predictions_csv,
@@ -175,6 +176,13 @@ class NetworkBody(BaseModel):
     # The candidate rows as typed in the page (kept so the page can redraw
     # them; never changes the model).
     network_candidates: Optional[List[Dict[str, Any]]] = None
+
+
+class PdfRowBody(BaseModel):
+    """The header and one line of a pdf_<time>.csv file."""
+
+    header: List[str] = Field(max_length=100_000)
+    line: List[str] = Field(max_length=100_000)
 
 
 class LrSchedulerBody(BaseModel):
@@ -1625,6 +1633,18 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 404,
             )
         return clean_json([{**curve, "source_row": row} for curve in curves])
+
+    @app.post("/api/pdf-curves")
+    def pdf_curves(body: PdfRowBody):
+        """The curves of one line of any PDF file, for the PDF graph viewer.
+
+        The viewer reads the file in the browser and sends only the line it
+        shows, so files from elsewhere work too and nothing is stored.
+        """
+        try:
+            return clean_json(pdf_row_curves(body.header, body.line))
+        except ValueError as error:
+            fail(str(error))
 
     @app.get("/api/download/predictions/{name}")
     def download_predictions(name: str):

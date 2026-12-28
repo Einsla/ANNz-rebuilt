@@ -147,47 +147,39 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .checklist { display: flex; flex-direction: column; gap: 0.2rem; max-height: 14rem; overflow: auto; }
 .checklist.inline { flex-direction: row; flex-wrap: wrap; gap: 1rem; max-height: none; }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
-/* Output choice (Network step): radio buttons drawn as coloured bookmarks on
-   the left of the panel they belong to. The open bookmark is the chosen
-   output; its colour runs on into the panel and fades out. */
-.output-book {
-  --gaussian: #2f5fd0; --mixture: #7a3fc0; --point: #0b7a75;
-  --open: var(--gaussian); --fade: to right;
-  display: grid; grid-template-columns: 3.6rem minmax(0, 1fr); margin-top: 0.8rem;
+/* Output choice (Network step): radio buttons drawn like browser tabs. The
+   open tab is white and joined to the panel below; the others stay darker. */
+.output-book { margin-top: 0.8rem; border: 1px solid #b9c2d2; border-radius: 12px; }
+.output-tabs {
+  display: flex; padding: 0.5rem 0.9rem 0; border-radius: 11px 11px 0 0; background: #c9d1de;
 }
-.output-book:has([value="mixture"]:checked) { --open: var(--mixture); }
-.output-book:has([value="point"]:checked) { --open: var(--point); }
-.output-tabs { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem 0; }
 .output-tabs .output-tab {
-  --tab: var(--gaussian);
-  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem;
-  min-height: 8rem; margin: 0 0.3rem 0 0.6rem; padding: 0.8rem 0.3rem; box-sizing: border-box; cursor: pointer;
-  border: 1px solid var(--tab); border-left-width: 6px; border-radius: 10px 0 0 10px;
-  background: color-mix(in srgb, var(--tab) 14%, white); color: var(--tab); transition: margin 0.15s;
+  position: relative; flex: 0 1 12rem; display: flex; flex-direction: row; align-items: center; gap: 0.55rem;
+  padding: 0.65rem 1rem; box-sizing: border-box; border-radius: 10px 10px 0 0; cursor: pointer;
+  color: #434d60; font-size: 0.95rem; font-weight: 600; transition: background-color 0.15s;
 }
-.output-tabs .output-tab:has([value="mixture"]) { --tab: var(--mixture); }
-.output-tabs .output-tab:has([value="point"]) { --tab: var(--point); }
 .output-tab input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
-/* The name runs up the bookmark, like the title on a book's spine. */
-.output-tab-name { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 1.02rem; font-weight: 700; line-height: 1.2; }
-.output-about h3 { margin: 0.4rem 0 0; font-size: 1.25rem; color: var(--open); }
-.output-about p { margin: 0.1rem 0 0.5rem; font-weight: 600; }
 .output-tab-mark {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.15rem; height: 1.15rem;
-  box-sizing: border-box; border: 2px solid currentColor; border-radius: 50%; font-size: 0.75rem; font-weight: 700;
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.1rem; height: 1.1rem;
+  box-sizing: border-box; border: 2px solid currentColor; border-radius: 50%; font-size: 0.72rem; font-weight: 700;
 }
-.output-tabs .output-tab:hover { background: color-mix(in srgb, var(--tab) 24%, white); }
-.output-tabs .output-tab:has(input:checked) { margin: 0; background: var(--tab); color: white; }
-.output-tab:has(input:checked) .output-tab-mark { background: white; border-color: white; color: var(--tab); }
+.output-tabs .output-tab:not(:has(input:checked)):hover { background: #dbe1ea; }
+/* A thin line between two tabs that are both closed. */
+.output-tab:not(:has(input:checked)) + .output-tab:not(:has(input:checked)) { box-shadow: -1px 0 0 #a3aec0; border-radius: 0 10px 0 0; }
+.output-tabs .output-tab:has(input:checked) { z-index: 1; background: var(--paper); color: var(--accent); }
+/* The curved feet that join the open tab to the panel. */
+.output-tab:has(input:checked)::before, .output-tab:has(input:checked)::after {
+  content: ""; position: absolute; bottom: 0; width: 10px; height: 10px;
+}
+.output-tab:has(input:checked)::before { left: -10px; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--paper) 10px); }
+.output-tab:has(input:checked)::after { right: -10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--paper) 10px); }
+.output-tab:has(input:checked) .output-tab-mark { background: var(--accent); border-color: var(--accent); color: white; }
 .output-tab:has(input:checked) .output-tab-mark::after { content: "\2713"; }
-.output-tab:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.output-tab:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
 .step-fields:disabled .output-tab { cursor: not-allowed; opacity: 0.6; }
-/* The strong part of the fade stays inside the padding, clear of the text. */
-.output-panel {
-  min-width: 0; padding: 0.5rem 1.1rem 1rem 3.4rem; border: 1px solid var(--open); border-left: 0; border-radius: 0 10px 10px 0;
-  background: linear-gradient(var(--fade), var(--open) 0, color-mix(in srgb, var(--open) 45%, white) 1.2rem,
-    color-mix(in srgb, var(--open) 12%, white) 3rem, white 14rem);
-}
+.output-panel { min-width: 0; padding: 0.9rem 1.3rem 1.1rem; border-radius: 0 0 11px 11px; background: var(--paper); }
+.output-about h3 { margin: 0; font-size: 1.2rem; }
+.output-about p { margin: 0.1rem 0 0.5rem; font-weight: 600; }
 .candidate-row { margin: 0.4rem 0; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .candidate-head { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
 button.danger { background: var(--paper); color: var(--bad); border-color: var(--bad); }
@@ -342,15 +334,9 @@ td:first-child, th:first-child { text-align: left; }
 @media (max-width: 760px) {
   .columns.two { grid-template-columns: 1fr; }
   main, .top, .steps, .start { padding-left: 1rem; padding-right: 1rem; }
-  /* No room at the side: the bookmarks move to the top and fade downwards. */
-  .output-book { --fade: to bottom; grid-template-columns: minmax(0, 1fr); }
-  .output-tabs { flex-direction: row; padding: 0 0.5rem; }
-  .output-tabs .output-tab {
-    flex: 1 1 0; flex-direction: row; min-height: 2.8rem; margin: 0.4rem 0 0.3rem; padding: 0.4rem;
-    border-width: 5px 1px 1px; border-radius: 10px 10px 0 0;
-  }
-  .output-tab-name { writing-mode: horizontal-tb; transform: none; }
-  .output-panel { padding: 3.2rem 1rem 1rem; border: 1px solid var(--open); border-top: 0; border-radius: 10px; }
+  .output-tabs { padding: 0.4rem 0.6rem 0; }
+  .output-tabs .output-tab { flex: 1 1 0; justify-content: center; gap: 0.4rem; padding: 0.55rem 0.3rem; }
+  .output-panel { padding: 0.8rem 0.9rem 1rem; }
 }
 
 /* Column picker (Data step): search, Select all / Clear, highlight + tick. */
@@ -705,3 +691,37 @@ kbd { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
+
+/* The PDF graph viewer (pdf-viewer.html). */
+.viewer pre { background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 0.6rem 0.8rem; overflow-x: auto; }
+.viewer .error { color: var(--bad); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pdf-graph { margin: 1rem 0 0; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; }
+.pdf-graph svg { display: block; width: 100%; height: auto; }
+.pdf-graph text { font-size: 13px; fill: var(--muted); }
+.pdf-graph .graph-title { font-size: 16px; font-weight: 600; fill: var(--ink); }
+.pdf-graph .grid { stroke: var(--line); stroke-width: 1; }
+.pdf-graph .axis { stroke: var(--muted); stroke-width: 1; }
+.pdf-graph .gaussian { fill: none; stroke: var(--muted); stroke-width: 1; opacity: 0.7; }
+.pdf-graph .pointer line { stroke: var(--muted); stroke-width: 1; }
+.pdf-graph .pointer circle { fill: var(--train); stroke: white; stroke-width: 2; }
+.pdf-graph .pointer text { fill: var(--ink); font-weight: 600; }
+.pdf-graph .pointer { pointer-events: none; }
+.graph-key { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 0.88rem; margin-top: 0.4rem; }
+.graph-key span { display: inline-flex; align-items: center; gap: 0.4rem; }
+.key-line { display: inline-block; width: 1.4rem; border-top: 3px solid var(--train); }
+.key-line.thin { border-top: 1px solid var(--muted); }
+.key-line.best { border-top: 2px solid var(--ink); }
+.key-line.mean { border-top: 2px dotted var(--muted); }
+.pdf-graph .table-scroll { overflow-x: auto; }
+.modes { display: inline-flex; margin: 0.2rem 0 0.8rem; border: 1px solid var(--accent); border-radius: 6px; overflow: hidden; }
+.modes button { border: none; border-radius: 0; background: var(--paper); color: var(--accent); }
+.modes button[aria-pressed="true"] { background: var(--accent); color: white; }
+.stack-list { list-style: none; margin: 0.6rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.stack-list li { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; font-size: 0.88rem; }
+.stack-list input[type="color"] { width: 2rem; height: 1.7rem; padding: 0; border: none; background: none; cursor: pointer; }
+.stack-list input.hex { width: 5rem; padding: 0.2rem 0.4rem; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; }
+.stack-list input.hex.wrong { border-color: var(--bad); }
+.stack-list .remove { border: none; background: none; color: var(--muted); font-size: 1.1rem; padding: 0 0.3rem; }
+.stack-list .remove:hover { color: var(--bad); }
