@@ -22,6 +22,9 @@
 | Problem | What to do |
 |---|---|
 | "Another task is still running" | Only one slow task runs at a time. Wait, or press **Stop** |
+| The computer shut down during training | Start the app and click **Resume training** on the start screen. At most about the last minute, or the last epoch if epochs are longer, is trained again |
+| Pause takes a while | It finishes the current epoch first, which can take minutes with a large catalogue |
+| "The progress could not be saved" | Usually a full disk. Training goes on and the app tries again; free some space before you pause or close it |
 | A step stays grey | It needs an earlier step. The disabled **Next** button says which |
 | Early stopping or the scheduler is "switched off" | The split has no validation rows. Set Validation % above 0 |
 | Many rows skipped | Those rows have missing, non-numeric or infinite values in a selected column. Run **Check the data** to see which |

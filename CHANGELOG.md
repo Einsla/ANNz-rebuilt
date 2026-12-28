@@ -25,6 +25,14 @@ The release checklist is in
   "not modified" answer.
 
 ### Added
+- **Pause and resume training.** While training runs, the app saves its progress
+  in the workspace by itself: after the first epoch, about once a minute and
+  whenever a network finishes. After a shutdown, a crash or the new **Pause**
+  button, the start screen's *Continue where you left off* offers **Resume
+  training**. The run goes on as if it had never stopped, and networks already
+  trained are kept. It resumes only on the same catalogue, split and network.
+  In scripts: `on_run_state` and `resume_state` of `train_model` and
+  `train_committee`.
 - **Predict shows several peaks.** After writing predictions with a mixture
   model, the Predict step says how many objects have more than one peak and
   draws the PDFs of the first four of them. **Show catalogue row** draws the

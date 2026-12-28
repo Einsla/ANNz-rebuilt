@@ -362,6 +362,8 @@ def train_model(
     beta_nll: float = 0.0,
     gradient_clip_norm: float | None = None,
     lr_scheduler: dict | None = None,
+    on_run_state: Callable[[dict], None] | None = None,
+    resume_state: dict | None = None,
 ) -> dict:
     """Check the settings, then train the network with Adam.
 
@@ -385,6 +387,15 @@ def train_model(
         the same validation loss as early stopping and is not stepped during
         MSE warm-start epochs. Without a validation split it is switched off
         and the result's "training_notes" says so.
+
+    on_run_state - called after every epoch (after on_epoch) with everything
+        needed to carry on from there: the latest and the best weights and the
+        early-stopping count. Raise an exception in it to pause the run.
+    resume_state - such a state. The run then goes on exactly as if it had
+        never stopped, up to the last epoch planned at its start, so give the
+        same settings as before; epochs is not used. This differs from
+        checkpoint_bytes, which starts a new run of more epochs from a
+        finished model.
     """
     if epochs < 1:
         raise ValueError("The number of training epochs must be positive.")
@@ -433,6 +444,8 @@ def train_model(
         beta_nll=float(beta_nll),
         gradient_clip_norm=float(gradient_clip_norm),
         lr_scheduler=lr_scheduler,
+        on_run_state=on_run_state,
+        resume_state=resume_state,
     )
 
 
@@ -518,13 +531,21 @@ def _check_adam_settings(learning_rate, early_stopping_patience, preparation) ->
 
 
 def _start_or_resume_adam(
-    checkpoint_bytes, model, optimizer, learning_rate, torch, device, signature
+    checkpoint_bytes,
+    model,
+    optimizer,
+    learning_rate,
+    torch,
+    device,
+    signature,
+    keep_learning_rate=False,
 ) -> dict:
     """Prepare the starting point for Adam training.
 
     Without a checkpoint we start from the freshly initialised weights. With a
     checkpoint we restore weights, Adam's memory and the history, so the run
-    continues where it stopped.
+    continues where it stopped. keep_learning_rate is for a paused run: the
+    scheduler may have lowered the rate already, and it must stay lowered.
     """
     if not checkpoint_bytes:
         start = _pack_checkpoint(torch, model, optimizer, 0, signature, [])
@@ -547,9 +568,10 @@ def _start_or_resume_adam(
         "checkpoint": checkpoint_bytes,
         "lr_scheduler_state": state.get(LR_SCHEDULER_STATE_KEY),
     }
-    # The learning rate chosen now wins over the one stored in the checkpoint.
-    for parameter_group in optimizer.param_groups:
-        parameter_group["lr"] = learning_rate
+    if not keep_learning_rate:
+        # The learning rate chosen now wins over the one in the checkpoint.
+        for parameter_group in optimizer.param_groups:
+            parameter_group["lr"] = learning_rate
     return resumed
 
 
@@ -674,6 +696,8 @@ def _train_adam(
     beta_nll=0.0,
     gradient_clip_norm=0.0,
     lr_scheduler=None,
+    on_run_state=None,
+    resume_state=None,
 ) -> dict:
     """Train the network with PyTorch's mini-batch Adam optimiser.
 
@@ -703,13 +727,14 @@ def _train_adam(
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     signature = _signature(architecture, preparation)
     start = _start_or_resume_adam(
-        checkpoint_bytes,
+        resume_state["latest"] if resume_state else checkpoint_bytes,
         model,
         optimizer,
         learning_rate,
         torch,
         target_device,
         signature,
+        keep_learning_rate=resume_state is not None,
     )
     history = start["history"]
     scheduler, training_notes = _make_lr_scheduler(
@@ -741,17 +766,39 @@ def _train_adam(
     def is_warmup(epoch):
         return architecture.is_probabilistic and epoch <= mse_warmup_epochs
 
-    initial_score = score_on_validation()[0]
-    if is_warmup(start["epoch"] + 1):
-        # Warm-start epochs are not comparable with NLL epochs, so the best
-        # epoch is only chosen once the NLL phase has started.
-        initial_score = None
-    best = _BestModelTracker(initial_score, start["best_epoch"], start["checkpoint"])
+    if resume_state:
+        # A paused run: the best epoch so far and the early-stopping count
+        # are known, and the last epoch was fixed when the run started.
+        best = _BestModelTracker(
+            resume_state["best_score"], resume_state["best_epoch"], resume_state["best"]
+        )
+        epochs_without_improvement = int(resume_state["epochs_without_improvement"])
+        last_epoch = int(resume_state["last_epoch"])
+    else:
+        initial_score = score_on_validation()[0]
+        if is_warmup(start["epoch"] + 1):
+            # Warm-start epochs are not comparable with NLL epochs, so the best
+            # epoch is only chosen once the NLL phase has started.
+            initial_score = None
+        best = _BestModelTracker(
+            initial_score, start["best_epoch"], start["checkpoint"]
+        )
+        epochs_without_improvement = 0
+        last_epoch = start["epoch"] + epochs
+
+    def patience_used_up():
+        return (
+            early_stopping_patience is not None
+            and epochs_without_improvement >= early_stopping_patience
+        )
+
     latest = start["checkpoint"]
-    epochs_without_improvement = 0
-    stopped_early = False
     completed_epoch = start["epoch"]
-    for epoch in range(start["epoch"] + 1, start["epoch"] + epochs + 1):
+    # True here only for a run paused at the very epoch that ended it.
+    stopped_early = patience_used_up()
+    for epoch in range(start["epoch"] + 1, last_epoch + 1):
+        if stopped_early:
+            break
         # The learning rate used for this epoch's updates (before any drop).
         epoch_learning_rate = optimizer.param_groups[0]["lr"]
         training_loss = _run_one_adam_epoch(
@@ -809,13 +856,18 @@ def _train_adam(
             on_epoch(
                 {**record, "checkpoint_bytes": latest, "device": str(target_device)}
             )
-        if (
-            early_stopping_patience is not None
-            and validation_loss is not None
-            and epochs_without_improvement >= early_stopping_patience
-        ):
-            stopped_early = True
-            break
+        if on_run_state:
+            on_run_state(
+                {
+                    "latest": latest,
+                    "best": best.checkpoint,
+                    "best_epoch": best.epoch,
+                    "best_score": best.score if best.has_score else None,
+                    "epochs_without_improvement": epochs_without_improvement,
+                    "last_epoch": last_epoch,
+                }
+            )
+        stopped_early = patience_used_up()
 
     # Return the best-validation weights (or the last ones if there is no
     # validation split), packed with the complete history of this run.

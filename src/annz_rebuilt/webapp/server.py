@@ -9,6 +9,7 @@ reachable from other computers.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import math
@@ -70,7 +71,8 @@ from ..optimisation import (
 )
 from ..project import create_project_zip, open_project_zip
 from . import light_csv
-from .jobs import JobRunner
+from .autosave import TrainingAutosave
+from .jobs import JobCancelled, JobPaused, JobRunner
 from .live import TrainingProgress
 from .workspace import TABLE_FILES, Workspace, training_mode_from_config
 
@@ -271,6 +273,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     app = FastAPI(title="ANNzPlus Python", version=__version__)
     ws = Workspace(workspace_folder)
     jobs = JobRunner()
+    autosave = TrainingAutosave(ws.folder)
     app.state.workspace = ws
     app.state.jobs = jobs
     # Set after the first GET /api/state: the page is showing, so __main__
@@ -521,6 +524,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                         p.name for p in predictions_folder.glob("pdf_*.csv")
                     ),
                     "job": jobs.snapshot(),
+                    "unfinished_training": unfinished_training(),
                     "device": device_state(wait=False),
                 }
             )
@@ -539,6 +543,15 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     @app.post("/api/job/cancel")
     def cancel_job():
         jobs.cancel()
+        return {"ok": True}
+
+    @app.post("/api/job/pause")
+    def pause_job():
+        """Pause button: save the training run and end it, to resume later."""
+        job = jobs.snapshot()
+        if job is None or job["status"] != "running" or job["kind"] != "train":
+            fail("Only a running training can be paused.", 409)
+        jobs.pause()
         return {"ok": True}
 
     @app.post("/api/reset")
@@ -1116,11 +1129,94 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
     # -- step 6: training -------------------------------------------------------------
 
+    def training_identity(preparation, architecture) -> dict:
+        """What a saved run was trained on; it can resume on nothing else."""
+        identity = {
+            **candidate_identity(preparation),
+            "architecture": architecture.to_config_dict(),
+        }
+        return json.loads(json.dumps(identity))  # as it reads back from a file
+
+    def changed_since(details: dict) -> list:
+        """Which parts of the analysis differ from those of a saved run."""
+        saved = details["identity"]
+        preparation = ws.preparation
+        architecture = ws.architecture()
+        if ws.catalogue_path is None or (
+            saved["catalogue_sha256"] != ws.state["catalogue_sha256"]
+        ):
+            return ["the catalogue"]
+        if architecture is None:
+            return ["the variables"]
+        if preparation is None:
+            return ["the data split"]
+        now = training_identity(preparation, architecture)
+        names = {"preparation": "the data split", "architecture": "the network"}
+        return [name for key, name in names.items() if saved[key] != now[key]]
+
+    def unfinished_training() -> dict | None:
+        """The saved run for the page: how far it is and whether it can resume."""
+        job = jobs.snapshot()
+        if job and job["status"] == "running" and job["kind"] == "train":
+            return None  # it is running right now
+        try:
+            details = autosave.read_details()
+            if details is None:
+                return None
+            settings = details["settings"]
+            changed = changed_since(details)
+            problem = None
+            if changed:
+                problem = (
+                    f"{' and '.join(changed)} changed after it was saved. "
+                    "Change it back to resume, or discard the unfinished training."
+                )
+                problem = problem[0].upper() + problem[1:]
+            return {
+                **details["progress"],
+                "saved_at": details["saved_at"],
+                "problem": problem,
+                # For the fields of the Train step, as training_config names them.
+                "training_config": {
+                    "committee_size": settings["members"],
+                    "additional_epochs": settings["epochs"],
+                    "learning_rate": settings["learning_rate"],
+                    "early_stopping_patience": settings["patience"] or 0,
+                },
+                "input_noise": bool(settings["noise"]),
+            }
+        except (ValueError, KeyError, TypeError) as exc:
+            reason = str(exc) if isinstance(exc, ValueError) else "It cannot be read."
+            return {"problem": f"{reason} Discard it and train again."}
+
+    @app.post("/api/train/discard")
+    def discard_training():
+        """Forget the unfinished run (the trained model, if any, stays)."""
+        require_idle()
+        autosave.discard()
+        return {"ok": True}
+
+    @app.post("/api/train/resume")
+    def resume_training():
+        """Go on with the unfinished run, with the settings it started with."""
+        require_idle()
+        require_training_allowed()
+        found = unfinished_training()
+        if found is None:
+            fail("There is no unfinished training to resume.")
+        if found["problem"]:
+            fail(found["problem"])
+        try:
+            details, state, live = autosave.load()
+        except ValueError as exc:
+            fail(str(exc))
+        return start_training(details["settings"], state, live)
+
     @app.post("/api/train")
     def train(body: TrainBody):
         require_idle()
         require_training_allowed()
-        path = require_catalogue()
+        require_catalogue()
         preparation = require_preparation()
         architecture = require_architecture()
         gaussian = architecture.is_probabilistic  # Gaussian or mixture
@@ -1144,19 +1240,86 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 "Early stopping switched off: it watches the validation loss, and "
                 "this split has no validation rows. Every epoch was run."
             )
+        autosave.discard()  # a new run takes the place of an unfinished one
+        return start_training(
+            {
+                "mode": mode,
+                "members": body.members,
+                "epochs": body.epochs,
+                "learning_rate": body.learning_rate,
+                "noise": noise,
+                "options": options,
+                "scheduler": scheduler,
+                "patience": patience,
+                "start_notes": start_notes,
+            }
+        )
+
+    def start_training(settings: dict, saved_state=None, saved_live=None):
+        """Start the training job, from the beginning or from a saved run.
+
+        Everything that shapes the run is in ``settings``, which is saved with
+        the run, so changes made on the page meanwhile do not affect it.
+        """
+        path = require_catalogue()
+        preparation = require_preparation()
+        architecture = require_architecture()
+        identity = training_identity(preparation, architecture)
+        mode = settings["mode"]
+        members, epochs = settings["members"], settings["epochs"]
+        learning_rate = settings["learning_rate"]
+        noise, options = settings["noise"], settings["options"]
+        scheduler, patience = settings["scheduler"], settings["patience"]
 
         def work(runner):
-            runner.live = TrainingProgress(
-                body.members, body.epochs, can_stop_early=patience is not None
+            try:
+                return run(runner)
+            except JobCancelled:
+                autosave.discard()  # Stop means: keep nothing from this run
+                raise
+
+        def run(runner):
+            live = TrainingProgress(
+                members, epochs, can_stop_early=patience is not None
             )
-            on_epoch = report_epoch(runner, body.epochs * body.members, runner.live)
+            if saved_live:
+                live.restore(saved_live)
+                runner.report("Resuming the saved training...", live.fraction)
+            runner.live = live
+            on_epoch = report_epoch(runner, epochs * members, live)
+            autosave.start()
+
+            def on_run_state(state):
+                """Save the run when it is time to, and end it after Pause."""
+                if mode == "single":
+                    state = {"finished": [], "current": state}
+                pausing = runner.pausing
+                if not (pausing or autosave.due or state["current"] is None):
+                    return
+                details = {
+                    "identity": identity,
+                    "settings": settings,
+                    "progress": live.progress(),
+                }
+                try:
+                    autosave.save(details, state, live.export())
+                except OSError as exc:
+                    # Training goes on; the pop-up shows that saving failed.
+                    live.mark_saved(error=str(exc))
+                    if pausing:
+                        runner.forget_pause()
+                    return
+                live.mark_saved()
+                if pausing:
+                    raise JobPaused()
+
             if mode == "single":
                 result = train_model(
                     path,
                     architecture,
                     preparation,
-                    epochs=body.epochs,
-                    learning_rate=body.learning_rate,
+                    epochs=epochs,
+                    learning_rate=learning_rate,
                     checkpoint_bytes=ws.checkpoint
                     if training_mode_from_config(ws.state["training_config"])
                     == "single"
@@ -1166,15 +1329,17 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     on_epoch=on_epoch,
                     lr_scheduler=scheduler,
                     early_stopping_patience=patience,
+                    on_run_state=on_run_state,
+                    resume_state=saved_state["current"] if saved_state else None,
                 )
             else:
                 result = train_committee(
                     path,
                     architecture,
                     preparation,
-                    committee_size=body.members,
-                    epochs=body.epochs,
-                    learning_rate=body.learning_rate,
+                    committee_size=members,
+                    epochs=epochs,
+                    learning_rate=learning_rate,
                     separator=ws.separator,
                     device=run_device(),
                     on_epoch=on_epoch,
@@ -1182,6 +1347,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     input_noise_columns=noise or None,
                     lr_scheduler=scheduler,
                     early_stopping_patience=patience,
+                    on_run_state=on_run_state,
+                    resume_state=saved_state,
                     **options,
                 )
             with ws.lock:
@@ -1192,11 +1359,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.state["prediction_summary"] = None
                 ws.state["training_config"] = {
                     **ws.state["training_config"],
-                    "learning_rate": body.learning_rate,
+                    "learning_rate": learning_rate,
                     "device": run_device(),
-                    "additional_epochs": body.epochs,
+                    "additional_epochs": epochs,
                     "early_stopping_patience": patience,
-                    "committee_size": body.members,
+                    "committee_size": members,
                     "committee_enabled": mode != "single",
                     "committee_type": mode if mode != "single" else None,
                     "output_mode": architecture.output_mode,
@@ -1209,23 +1376,27 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                         "sigma_floor": architecture.sigma_floor,
                         **options,
                     }
-                    if gaussian
+                    if architecture.is_probabilistic
                     else None,
                     "committee_members": result["members"].to_dict("records")
                     if mode != "single"
                     else None,
                 }
-                ws.state["training_notes"] = start_notes + list(
+                ws.state["training_notes"] = settings["start_notes"] + list(
                     result.get("training_notes", [])
                 )
                 ws.save()
+            # The finished model is saved, so the unfinished run is not needed.
+            # If the file cannot be removed now, resuming it ends at once.
+            with contextlib.suppress(OSError):
+                autosave.discard()
             if mode == "single":
                 best_epochs = [result["best_epoch"]]
                 stopped_early = bool(result.get("stopped_early"))
             else:
-                members = result["members"]
-                best_epochs = [int(e) for e in members["best_epoch"]]
-                stopped_early = bool((members["completed_epoch"] < body.epochs).any())
+                table = result["members"]
+                best_epochs = [int(e) for e in table["best_epoch"]]
+                stopped_early = bool((table["completed_epoch"] < epochs).any())
             return {
                 "completed_epoch": result["completed_epoch"],
                 "device": result["device"],

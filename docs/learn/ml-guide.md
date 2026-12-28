@@ -203,6 +203,12 @@ training, that memory is restored, but the **learning rate you type now wins**
 (as always), and the factor, patience and minimum you choose now replace the
 saved ones; any later reduction starts from the new rate.
 
+That is a *new* run starting from a finished model. **Resuming a paused run** is
+stricter (`resume_state` of `train_model`): it also restores the best weights so
+far, the early-stopping count and the lowered learning rate. The order of the
+rows and the input noise depend only on the seed and the epoch number, so on the
+same device the resumed run repeats exactly what an unbroken one would do.
+
 ---
 
 ## 4. Committees: many networks are better than one

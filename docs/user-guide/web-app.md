@@ -240,6 +240,28 @@ change something, press **Stop**: the app asks first, because nothing from that
 run is kept, not even the networks already trained. A model trained before
 stays. Compare candidates and the health check lock the settings too.
 
+#### Pause, shutdown and resume
+
+You do not need to save anything yourself. While training runs, the app saves
+its progress in the workspace: after the first epoch, about once a minute (or
+after every epoch, when an epoch takes longer than that) and whenever a network
+finishes. The pop-up says when it last did.
+
+- **Pause** finishes the current epoch, saves and ends the run. You can then
+  close the app or turn off the computer.
+- **After a sudden shutdown** only the epochs since the last save are lost.
+
+When you open the app again, *Continue where you left off* on the start screen
+shows how far the run was. **Resume training** goes on from there, and the
+result is the same as without the break when it runs on the same device. The
+Train step has the same button, and **Discard** to forget the run.
+
+A run resumes only on the same catalogue, data split and network. If you
+changed one of them, the app says which; change it back, or discard the run.
+It keeps the Train settings it started with, so changing those has no effect
+on it. Starting a new training or a new analysis discards the unfinished run,
+and the app asks first. Project ZIPs do not contain it.
+
 With **Notify me when training finishes** ticked, the browser shows a
 notification if you are in another window by then (allow it when the browser
 asks). Keep the app's tab open; in a background tab the notification can come

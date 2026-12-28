@@ -82,7 +82,10 @@
     <div class="card" id="card-continue" hidden>
       <h3>Continue where you left off</h3>
       <p id="continue-text" class="muted"></p>
-      <button id="start-continue" class="primary">Continue</button>
+      <div class="row">
+        <button id="start-resume" class="primary" hidden>Resume training</button>
+        <button id="start-continue" class="primary">Continue</button>
+      </div>
     </div>
     <div class="card">
       <h3>Train a new model</h3>
@@ -276,6 +279,16 @@
     <!-- Train ------------------------------------------------------------>
     <section id="step-train" data-title="Train"
              data-todo="Check the settings and click Train.">
+      <!-- A run that was paused, or cut off by a shutdown. -->
+      <div id="unfinished" class="unfinished" hidden>
+        <div>
+          <strong>Unfinished training</strong>
+          <p id="unfinished-text"></p>
+          <p class="hint" id="unfinished-help"></p>
+        </div>
+        <button id="resume" class="primary">Resume training</button>
+        <button id="discard" class="secondary">Discard</button>
+      </div>
       <!-- The fieldsets are locked while training runs; what is outside them stays usable. -->
       <fieldset class="step-fields">
       <div class="row">
@@ -437,6 +450,7 @@
 <dialog id="live-training" class="live" aria-labelledby="live-title" tabindex="-1">
   <header>
     <h2 id="live-title"></h2>
+    <button id="live-pause" class="secondary" title="Save the progress and stop, to resume later">Pause</button>
     <button id="live-stop" class="secondary">Stop</button>
     <button id="live-collapse" class="primary"></button>
   </header>
@@ -450,6 +464,7 @@
   </dl>
   <div id="live-chart" class="chart"></div>
   <p class="hint" id="live-hint"></p>
+  <p class="hint" id="live-saved" role="status"></p>
 </dialog>
 
 <footer class="job" id="job" hidden>
@@ -457,6 +472,7 @@
   <span id="job-left" class="job-left"></span>
   <progress id="job-progress" max="1" value="0"></progress>
   <button id="live-expand" class="secondary" hidden>Show live chart</button>
+  <button id="job-pause" class="secondary" title="Save the progress and stop, to resume later" hidden>Pause</button>
   <button id="job-cancel" class="secondary">Stop</button>
 </footer>
 
