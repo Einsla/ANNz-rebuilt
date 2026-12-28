@@ -20,6 +20,18 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Fixed
+- **The launcher could leave a blank page in Chrome.** The loading screen
+  was opened from the disk and switched to `http://127.0.0.1:8765/`, where
+  Chrome could show an `index.html` it had saved before the update together
+  with the new `app.js`; the page then stopped with only the header showing.
+  The app now serves the loading screen itself (a tiny standard-library
+  server, `webapp/early_page.py`, on the app's own port, handed over to the
+  real app when it is ready) and opens the browser on it; the switch goes to
+  a fresh address (`/?v=...`) that no saved copy can match; and if an old
+  copy is still mixed in, `app.js` reloads the page once from a fresh
+  address. Starting the app twice now just opens the running one.
+
 ### Changed
 - **Lighter loading screen.** The galaxy animation now draws at most 30
   frames a second, draws the still background once, and draws its stars in a
