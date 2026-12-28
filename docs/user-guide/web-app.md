@@ -134,12 +134,16 @@ end; nothing in the app uses them to make a choice.
 
 Choose the **output**:
 
-- **Gaussian** (default, recommended): each network predicts a value and its
-  own uncertainty (`sigma_learned`).
-- **Mixture**: each network predicts several Gaussians per target, for
-  objects that fit more than one answer (such as a redshift of 0.3 or 2.0).
+- **Gaussian** (default, simplest): each network predicts one peak, a value
+  and its own uncertainty (`sigma_learned`).
+- **Mixture**: each network predicts several peaks per target, each with a
+  learned width, for objects that fit more than one answer (such as a
+  redshift of 0.3 or 2.0).
   See [several peaks](uncertainty.md#mixture-members-several-peaks).
 - **Point (baseline)**: one value per target, as in legacy ANNzPlus.
+
+Not sure between Gaussian and mixture? Train both and
+[compare them](reading-results.md#mixture-models-several-peaks).
 
 Then describe the hidden layers. Each candidate is drawn as a network, left
 to right, and the diagram is where you edit it:

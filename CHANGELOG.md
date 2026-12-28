@@ -32,6 +32,9 @@ The release checklist is in
 - The Predict step says which output the model has. With Gaussian output it
   explains that every object gets one peak and how to get several.
 - The uncertainty settings explain what the sigmas mean with mixture output.
+- **Clearer output choices.** They now read "Gaussian: one peak + learned width
+  (simplest)" and "Mixture: several peaks, each with a learned width".
+  Gaussian is still the default, but is no longer called the recommended one.
 
 ## [5.11.0] - 2026-12-28
 

@@ -1344,8 +1344,9 @@ const OUTPUT_NAMES = { gaussian: "Gaussian", mixture: "mixture", point: "point" 
 
 const OUTPUT_HELP = {
   gaussian:
-    "Each network predicts a mean and a learned width (sigma_learned), trained with the Gaussian " +
-    "negative log-likelihood (NLL). Predictions report sigma_model, sigma_learned, sigma_input and sigma_total.",
+    "For objects with one answer each. Each network predicts a mean and a learned width " +
+    "(sigma_learned), trained with the Gaussian negative log-likelihood (NLL). Predictions report " +
+    "sigma_model, sigma_learned, sigma_input and sigma_total.",
   mixture:
     "For objects that fit more than one answer, such as a redshift of 0.3 or 2.0. Each network predicts " +
     "several Gaussians per target, each with a weight, trained with the mixture NLL. The prediction is the " +
