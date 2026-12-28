@@ -6,8 +6,8 @@
 <title>Starting ANNzPlus Python...</title>
 <!--
   Loading screen. Run_ANNzPlus.bat opens this file straight from the disk the
-  moment you start the app, while Python is still starting. It checks every
-  quarter of a second whether the app answers at http://127.0.0.1:8765/ and
+  moment you start the app, while Python is still starting. It checks ten times
+  a second whether the app answers at http://127.0.0.1:8765/ and
   then switches to it. The app page shows the same screen until it has
   finished setting itself up, then fades it away. Nothing is sent anywhere
   else.
@@ -81,7 +81,7 @@ function probe() {
   if (ready) return;
   const img = new Image();
   img.onload = handOver;
-  img.onerror = () => setTimeout(probe, 250);
+  img.onerror = () => setTimeout(probe, 100);
   img.src = APP + "api/ready?t=" + Date.now();
 }
 function handOver() {
