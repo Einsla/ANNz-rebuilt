@@ -18,7 +18,7 @@ recorded" or "not known", never guessed.
 | [4](#4-train-step-showed-the-searchs-epochs-and-members) | not recorded | 2026-12-08 15:31 | Train step showed the search's epochs and members | Fixed in 5.6.0 |
 | [3](#3-learning-rate-box-did-not-show-the-search-winner) | not recorded | 2026-12-08 15:13 | Learning rate box did not show the search winner | Fixed in 5.5.0 |
 | [2](#2-old-search-result-kept-after-changing-the-layers) | not recorded | 2026-12-08 14:11 | Old search result kept after changing the layers | Fixed in 5.3.0 |
-| [1](#1-trained-model-lost-when-the-catalogue-is-uploaded-after-opening-a-project) | 2026-12-08 13:50 | - | Trained model lost when the catalogue is uploaded after opening a project | **Open** |
+| [1](#1-trained-model-lost-when-the-catalogue-is-uploaded-after-opening-a-project) | 2026-12-08 13:50 | 2026-12-28 19:58 | Trained model lost when the catalogue is uploaded after opening a project | **Fix on a branch, not on `main` yet** |
 
 The log was started on 2026-12-28. Entries 1 to 4 were added afterwards from
 the changelog and the commits. Bugs that were fixed before the version
@@ -120,15 +120,23 @@ containing them was released are not listed.
 ### 1. Trained model lost when the catalogue is uploaded after opening a project
 
 - **Reported:** 2026-12-08 13:50, found while reviewing the documentation of 5.2.1
-- **Fixed:** not fixed yet
-- **Status:** open; the code on `main` still did this on 2026-12-28
-- **What goes wrong:** a project ZIP saved without its catalogue opens
-  normally and asks for the same catalogue file. Uploading that file removes
+- **Fixed:** 2026-12-28 19:58
+- **Status:** on branch `fix/reopened-project-catalogue`, not merged into `main` yet
+- **What went wrong:** a project ZIP saved without its catalogue opened
+  normally and asked for the same catalogue file. Uploading that file removed
   the split and the trained model.
-- **Cause:** the app treats every upload as a new training catalogue. It does
-  not check whether it is the file the project was made with.
-- **Until it is fixed:** save projects with "include the catalogue" ticked, or
-  keep the `.annzmodel` file for prediction.
+- **Cause:** the app treated every upload as a new training catalogue. It did
+  not check whether it was the file the project was made with.
+- **Fix:**
+  - The app now takes the catalogue's fingerprint (SHA-256) from the project
+    and compares the uploaded file with it. The same file keeps the split and
+    the trained model.
+  - For a different file, the app asks before it clears them. Cancel leaves
+    everything as it was.
+- **Until you have the fix:** save projects with "include the catalogue"
+  ticked, or keep the `.annzmodel` file for prediction.
+- **Commit:** [8307d67](https://github.com/Einsla/ANNz-rebuilt/commit/8307d67)
+  (with tests)
 
 ## Adding a report
 
