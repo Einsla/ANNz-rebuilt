@@ -53,6 +53,37 @@ class TrainingProgress:
         self._done = 0  # epochs finished by the current network in this run
         self._finished: list[int] = []  # epochs used by each finished network
         self._points: list[list[Any]] = []
+        # The automatic save of an unfinished run (autosave.py).
+        self._saved: float | None = None
+        self._save_error: str | None = None
+
+    def export(self) -> dict:
+        """What restore() needs to go on after a pause or a shutdown."""
+        with self._lock:
+            return {
+                "elapsed": self._clock() - self._started,
+                "member": self._member,
+                "done": self._done,
+                "finished": list(self._finished),
+                "points": list(self._points),
+            }
+
+    def restore(self, saved: dict) -> None:
+        """Go on from an exported state. The time the app was closed does not
+        count, and the speed is measured again: the computer may be busier."""
+        with self._lock:
+            self._started = self._clock() - saved["elapsed"]
+            self._member = saved["member"]
+            self._done = saved["done"]
+            self._finished = list(saved["finished"])
+            self._points = list(saved["points"])
+
+    def mark_saved(self, error: str | None = None) -> None:
+        """The run was just saved, or could not be (``error`` says why)."""
+        with self._lock:
+            self._save_error = error
+            if error is None:
+                self._saved = self._clock()
 
     def add_epoch(self, event: dict) -> None:
         """Record one finished epoch (the ``on_epoch`` event of the library)."""
@@ -80,6 +111,19 @@ class TrainingProgress:
         """Finished share of the job; a network that stops early counts fully."""
         with self._lock:
             return (self._member - 1 + self._done / self._epochs) / self._members
+
+    def progress(self) -> dict:
+        """How far the job is, for a run that is saved unfinished."""
+        fraction = self.fraction
+        with self._lock:
+            return {
+                "member": self._member,
+                "members": self._members,
+                "epoch": self._done,
+                "epochs": self._epochs,
+                "can_stop_early": self._can_stop_early,
+                "fraction": fraction,
+            }
 
     def _time_left(self, now: float) -> tuple[float | None, bool]:
         """(seconds left, True when that is only an upper limit)."""
@@ -115,6 +159,8 @@ class TrainingProgress:
                 "elapsed": now - self._started,
                 "seconds_left": seconds_left,
                 "is_limit": is_limit,
+                "saved_ago": None if self._saved is None else now - self._saved,
+                "save_error": self._save_error,
                 "columns": POINT_COLUMNS,
                 "since": since,
                 "points": self._points[since:],

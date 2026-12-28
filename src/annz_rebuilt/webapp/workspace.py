@@ -17,6 +17,8 @@ Folder layout (all files are optional until the step that creates them)::
     predictions/        prediction CSV files written by the predict step
     candidates/         one JSON result per compared candidate network, reused
                         when the same comparison is run again (kept on reset)
+    training_run.zip    a training run that is not finished yet, saved while it
+                        runs so it can be resumed (see autosave.py)
     preferences.json    settings of this computer rather than of the analysis,
                         such as the compute device (kept on reset, not put in
                         project ZIPs)

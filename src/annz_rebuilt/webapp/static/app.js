@@ -100,6 +100,14 @@ async function watchJob() {
   }
   bar.hidden = true;
   if (job.kind === "train") announceTraining(job);
+  if (job.status === "paused") {
+    await refresh();
+    notify(
+      "Training is paused and its progress is saved. You can close the app or turn off the computer; " +
+        "press Resume training when you want to go on.",
+    );
+    return;
+  }
   if (job.status === "done") {
     notify(`${JOB_NAMES[job.kind] || job.kind} finished.` + describeResult(job));
   } else {
@@ -172,6 +180,7 @@ function followTraining(job) {
     finishLive(job);
     return true;
   }
+  drawPause(job);
   const left = timeLeftText(t);
   $("training-results").hidden = true; // the chart of the previous model
   $("live-left").textContent = left;
@@ -193,6 +202,34 @@ function forgetLive() {
   live.rows = [];
   $("job-left").textContent = "";
   $("live-expand").hidden = true;
+  $("job-pause").hidden = true;
+}
+
+// The Pause buttons, and when the run was last saved.
+function drawPause(job) {
+  const t = job.live;
+  $("job-pause").hidden = false;
+  for (const id of ["job-pause", "live-pause"]) {
+    $(id).disabled = job.pausing;
+    $(id).textContent = job.pausing ? "Pausing..." : "Pause";
+  }
+  const warning = t.save_error && `⚠ The progress could not be saved (${t.save_error}). Training goes on and the app will try again.`;
+  $("live-saved").classList.toggle("bad-text", !!warning);
+  $("live-saved").textContent = job.pausing
+    ? "Pausing: the current epoch is finished first, then everything is saved."
+    : warning ||
+      (t.saved_ago === null
+        ? "The progress is saved automatically after the first epoch."
+        : `Progress saved automatically ${t.saved_ago < 5 ? "just now" : `${durationText(t.saved_ago)} ago`}. ` +
+          "If the computer shuts down, you can resume from there.");
+}
+
+async function pauseJob() {
+  try {
+    await api("POST", "/api/job/pause");
+  } catch (error) {
+    notify(error.message, true); // it finished in the meantime
+  }
 }
 
 // Darken the page behind the pop-up and keep it out of reach, or undo that.
@@ -207,6 +244,8 @@ function openLive() {
   $("live-title").textContent = "Training now";
   $("live-collapse").textContent = "Collapse";
   $("live-stop").hidden = false;
+  $("live-pause").hidden = false;
+  $("live-saved").hidden = false;
   shadePage(true);
   if (!pop.open) pop.show();
   pop.focus();
@@ -233,6 +272,8 @@ function finishLive(job) {
     $("live-title").textContent = "✓ Training finished";
     $("live-collapse").textContent = "Close";
     $("live-stop").hidden = true;
+    $("live-pause").hidden = true;
+    $("live-saved").hidden = true;
     $("live-left").textContent = "none";
     drawLiveChart(job.live, true);
     $("live-hint").textContent = describeResult(job).trim();
@@ -313,7 +354,7 @@ function askToNotify() {
 
 function announceTraining(job) {
   releaseTab();
-  if (job.status === "cancelled") return; // the user pressed Stop and knows
+  if (job.status === "cancelled" || job.status === "paused") return; // the user pressed the button and knows
   const done = job.status === "done";
   if (document.hidden) {
     // Keep the news in the tab title until the user comes back.
@@ -363,7 +404,7 @@ async function stopJob() {
   if (job.kind === "train") {
     const finished = job.live ? job.live.member - 1 : 0;
     const ok = confirm(
-      "Stop training? Nothing from this run is kept" +
+      "Stop training for good? To go on later, press Cancel here and then Pause.\n\nNothing from a stopped run is kept" +
         (finished ? `, including the ${finished} network${finished > 1 ? "s" : ""} already trained.` : ".") +
         (current.has_model ? " The model you had before it stays." : "") +
         "\n\nThe settings unlock once it has stopped.",
@@ -1276,7 +1317,9 @@ function drawWizard() {
   const index = steps.indexOf(active);
   const next = nextStep(active);
   $("next-banner").innerHTML = live.jobId
-    ? "<strong>Training is running.</strong> Its settings are locked until it finishes or you press Stop."
+    ? "<strong>Training is running.</strong> Its settings are locked until it finishes or you press Pause or Stop."
+    : current.unfinished_training && !current.unfinished_training.problem
+    ? `<strong>You have an unfinished training.</strong> Resume or discard it ${active === "train" ? "below" : "in the Train step"}.`
     : isDone(active)
     ? `<strong>Step ${index + 1} of ${steps.length}: ${title(active)}</strong> is done.` +
       (next ? ` Click <em>Next</em> to go on to ${title(next)}${isOptional(next) ? " (optional)" : ""}.` : " All steps are finished.")
@@ -1315,6 +1358,49 @@ function drawStartScreen() {
       : `Catalogue ${s.catalogue_name || "(none)"}` +
         (current.has_model ? ", with a trained model." : ", not trained yet.");
   }
+  const run = current.unfinished_training;
+  const canResume = !!run && !run.problem;
+  $("start-resume").hidden = !canResume;
+  $("start-continue").textContent = canResume ? "Open without resuming" : "Continue";
+  $("start-continue").className = canResume ? "secondary" : "primary";
+  if (run) {
+    const where = unfinishedText(run);
+    $("continue-text").textContent += ` Unfinished training${where ? `: ${where}` : ""}.${run.problem ? ` ${run.problem}` : ""}`;
+  }
+}
+
+// "network 3 of 5, epoch 200 of up to 2000 (45% done), saved 28 Dec, 18:05"
+function unfinishedText(run) {
+  if (!run.members) return ""; // the saved file cannot be read
+  const saved = new Date(run.saved_at * 1000).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return (
+    `network ${run.member} of ${run.members}, epoch ${run.epoch} of ${run.can_stop_early ? "up to " : ""}${run.epochs} ` +
+    `(${Math.floor(run.fraction * 100)}% done), saved ${saved}`
+  );
+}
+
+function drawUnfinished() {
+  const run = current.unfinished_training;
+  $("unfinished").hidden = !run || !!live.jobId;
+  if (!run) return;
+  const where = unfinishedText(run);
+  $("unfinished-text").textContent = where ? `Stopped at ${where}.` : "";
+  $("unfinished-help").textContent =
+    run.problem ||
+    "Resume goes on from there with the settings the run started with. Changes made in this step since then are not used.";
+  $("resume").hidden = !!run.problem;
+}
+
+function resumeTraining() {
+  remember.set("path", "train");
+  remember.set("step", "train");
+  askToNotify();
+  return act(() => api("POST", "/api/train/resume"));
 }
 
 function startPath(path) {
@@ -1385,7 +1471,9 @@ function render() {
   $("workspace").textContent = current.workspace;
   if (!filledForms) {
     fillPreparationForm(s.preparation);
-    fillTrainingForm(s.training_config || {});
+    const run = current.unfinished_training;
+    fillTrainingForm((run && run.training_config) || s.training_config || {});
+    if (run && run.training_config) $("input-noise").checked = run.input_noise;
   }
 
   // Model (prediction path)
@@ -1489,6 +1577,7 @@ function render() {
   if (filledForms && savedRate && savedRate !== lastSavedRate) $("learning-rate").value = savedRate;
   lastSavedRate = savedRate;
   updateMembersHelp();
+  drawUnfinished();
   const notes = s.training_notes || [];
   $("training-notes").innerHTML = notes.map((n) => `<li>${n}</li>`).join("");
   $("training-results").hidden = !current.tables.history || !!live.jobId;
@@ -2457,8 +2546,9 @@ function confirmFreshStart() {
   return (
     !hasWork() ||
     confirm(
-      "This replaces the current analysis: its catalogue, settings and trained model are " +
-      "forgotten (download them first if you need them). Continue?",
+      "This replaces the current analysis: its catalogue, settings, trained model " +
+      (current.unfinished_training ? "and unfinished training " : "") +
+      "are forgotten (download them first if you need them). Continue?",
     )
   );
 }
@@ -2853,7 +2943,19 @@ $("notify-done").onchange = () => {
   remember.set("notify", $("notify-done").checked ? "yes" : "no");
   askToNotify();
 };
+$("resume").onclick = resumeTraining;
+$("start-resume").onclick = resumeTraining;
+$("discard").onclick = () => {
+  if (!confirm("Discard the unfinished training? Its networks cannot be brought back. A model trained before stays.")) return;
+  act(() => api("POST", "/api/train/discard"));
+};
 $("train").onclick = () => {
+  if (
+    current.unfinished_training &&
+    !confirm("Start a new training? The unfinished one is discarded. To go on with it, press Cancel here and then Resume training.")
+  ) {
+    return;
+  }
   askToNotify();
   return act(() =>
     api("POST", "/api/train", {
@@ -2927,6 +3029,8 @@ $("include-data").onchange = () => {
   $("download-project").href = `/api/download/project?include_data=${$("include-data").checked}`;
 };
 $("job-cancel").onclick = stopJob;
+$("job-pause").onclick = pauseJob;
+$("live-pause").onclick = pauseJob;
 $("live-stop").onclick = stopJob;
 $("live-collapse").onclick = closeLive;
 $("live-expand").onclick = openLive;

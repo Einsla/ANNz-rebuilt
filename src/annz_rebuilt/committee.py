@@ -37,7 +37,9 @@ from .mixture import (
 )
 from .neural_network import (
     _device,
+    _read_checkpoint,
     _restore_model,
+    _signature,
     _torch,
     split_mixture,
     split_output,
@@ -111,6 +113,8 @@ def train_committee(
     on_epoch: Callable[[dict], None] | None = None,
     committee_type: str | None = None,
     input_noise_columns: dict[str, str] | None = None,
+    on_run_state: Callable[[dict], None] | None = None,
+    resume_state: dict | None = None,
     **training_options,
 ) -> dict:
     """Train independent members against the same fixed data splits.
@@ -127,6 +131,12 @@ def train_committee(
     train_model for every member, so each member gets its own scheduler.
     Training notes from all members are collected (without repeats) in the
     result's "training_notes".
+
+    on_run_state is called after every epoch and after every finished member
+    with {"finished": [...], "current": ...}: the finished members and the
+    state of the one being trained (see train_model). Giving such a state back
+    as resume_state, with the same settings, carries on from there: finished
+    members are kept and the current one continues at its next epoch.
     """
     if not 1 <= committee_size <= 100:
         raise ValueError("Committee size must be between 1 and 100.")
@@ -150,16 +160,18 @@ def train_committee(
         if noise_columns:
             raise ValueError("Training-input noise is only used by modern committees.")
     seed = preparation.random_seed if base_seed is None else int(base_seed)
-    checkpoints: list[bytes] = []
-    histories: list[pd.DataFrame] = []
-    member_summaries = []
-    training_notes: list[str] = []
-    for index in range(committee_size):
+    finished = list(resume_state["finished"]) if resume_state else []
+    current_state = resume_state["current"] if resume_state else None
+    for index in range(len(finished), committee_size):
         member_seed = seed + index * 104729
 
         def member_epoch(event, member=index + 1):
             if on_epoch:
                 on_epoch({**event, "member": member, "committee_size": committee_size})
+
+        def member_state(state):
+            if on_run_state:
+                on_run_state({"finished": list(finished), "current": state})
 
         result = train_model(
             source,
@@ -173,27 +185,45 @@ def train_committee(
             initialization_seed=member_seed,
             on_epoch=member_epoch,
             input_noise_columns=noise_columns or None,
+            on_run_state=member_state,
+            resume_state=current_state,
             **training_options,
         )
-        checkpoints.append(result["checkpoint_bytes"])
-        for note in result.get("training_notes", []):
-            if note not in training_notes:
-                training_notes.append(note)
-        history = result["history"].copy()
-        history.insert(0, "member", index + 1)
-        histories.append(history)
-        member_summaries.append(
+        current_state = None  # only the first member can be half trained
+        finished.append(
             {
-                "member": index + 1,
-                "seed": member_seed,
-                "completed_epoch": result["completed_epoch"],
-                "best_epoch": result["best_epoch"],
-                "best_validation_loss": result["best_validation_loss"],
-                "device": result["device"],
+                "checkpoint_bytes": result["checkpoint_bytes"],
+                "summary": {
+                    "member": index + 1,
+                    "seed": member_seed,
+                    "completed_epoch": result["completed_epoch"],
+                    "best_epoch": result["best_epoch"],
+                    "best_validation_loss": result["best_validation_loss"],
+                    "device": result["device"],
+                },
+                "notes": list(result.get("training_notes", [])),
             }
         )
         if on_member:
-            on_member(member_summaries[-1])
+            on_member(finished[-1]["summary"])
+        if on_run_state:
+            on_run_state({"finished": list(finished), "current": None})
+
+    checkpoints = [member["checkpoint_bytes"] for member in finished]
+    member_summaries = [member["summary"] for member in finished]
+    # The notes of all members, each one once and in the order they came.
+    training_notes = list(
+        dict.fromkeys(note for member in finished for note in member["notes"])
+    )
+    histories: list[pd.DataFrame] = []
+    torch, _ = _torch()
+    signature = _signature(architecture, preparation)
+    for number, blob in enumerate(checkpoints, start=1):
+        # Reading each checkpoint also proves that a member kept from a paused
+        # run was trained for this same network and data.
+        history = pd.DataFrame(_read_checkpoint(blob, torch, "cpu", signature)["history"])
+        history.insert(0, "member", number)
+        histories.append(history)
     checkpoint = _pack_committee(
         checkpoints,
         {

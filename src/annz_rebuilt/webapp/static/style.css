@@ -265,6 +265,14 @@ td:first-child, th:first-child { text-align: left; }
 }
 .lock-note button { margin-left: auto; }
 
+/* A paused or interrupted training run, on the Train step. */
+.unfinished {
+  display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; margin-bottom: 1rem; padding: 0.7rem 0.9rem;
+  border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 8px;
+}
+.unfinished > div { flex: 1 1 22rem; }
+.unfinished p { margin: 0.2rem 0 0; }
+
 /* The live training pop-up. The shade fades, so the page brightens again when
    the pop-up is collapsed and when training finishes. */
 .live-shade {
