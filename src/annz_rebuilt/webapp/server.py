@@ -75,6 +75,22 @@ from .live import TrainingProgress
 from .workspace import TABLE_FILES, Workspace, training_mode_from_config
 
 STATIC_FOLDER = Path(__file__).parent / "static"
+
+
+class PageFiles(StaticFiles):
+    """The page's own files (index.html, app.js, style.css...), served so the
+    browser always asks whether they changed before using its saved copy.
+
+    Without this a browser may keep an old style.css or app.js after an
+    update, so a fix does not show until Ctrl+F5. "no-cache" does not mean
+    "download every time": an unchanged file costs one short 304 answer,
+    because the server already sends an ETag and Last-Modified for each file.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 # FastAPI marker meaning "this argument is an uploaded file".
 UPLOADED_FILE = File(...)
 
@@ -1623,5 +1639,5 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
     # -- the page itself -------------------------------------------------------------------
 
-    app.mount("/", StaticFiles(directory=STATIC_FOLDER, html=True), name="static")
+    app.mount("/", PageFiles(directory=STATIC_FOLDER, html=True), name="static")
     return app
