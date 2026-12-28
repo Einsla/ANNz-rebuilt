@@ -40,7 +40,7 @@ explains why.
 
 ## 5. Describe the network
 
-Keep **Output: Gaussian** (each network predicts a value and its own error
+Keep the **Gaussian** tab open (each network predicts a value and its own error
 bar). The diagram starts with one hidden layer of 10 neurons and `tanh` on
 the arrow into it; keep that (click the number to change the size, or pick
 another activation on the arrow), then click **Use this network**. Later you can add more candidates

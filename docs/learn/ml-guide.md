@@ -227,6 +227,11 @@ trains several (`train_committee`) and averages them.
   - prediction = average of member `mu`
   - `sigma_model` = spread of member `mu`
   - `sigma_learned` = typical member `sigma` (the scatter the data has)
+- A committee of **mixture** networks is not averaged. All their Gaussians are
+  added into one curve per galaxy, its **PDF** (`_predict_mixture()`). Five
+  networks with three Gaussians each give one curve made of 15 Gaussians, often
+  with only one or two peaks. See
+  [reading and redrawing a PDF](../research/methodology.md#reading-and-redrawing-a-pdf).
 
 ---
 
@@ -308,5 +313,7 @@ the background (`jobs.py`), and everything is saved in a workspace folder
 - **loss**: a single number measuring how wrong the predictions are.
 - **optimiser**: the rule that updates weights from gradients (here, Adam).
 - **overfitting**: learning the training rows by heart instead of the pattern.
+- **PDF** (probability density function): a curve that is high where the true
+  value is likely; the area under it is probability.
 - **tensor**: PyTorch's array type.
 - **weight**: a number inside the network that training adjusts.

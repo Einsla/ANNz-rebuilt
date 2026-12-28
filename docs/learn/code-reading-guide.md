@@ -21,6 +21,7 @@ annz_rebuilt library
   optimisation.py      candidate comparison
   neural_network.py    train / evaluate / predict one network
   committee.py         committees and uncertainties
+  mixture.py           peaks and curves of mixture output
   baseline.py          Gaussian-vs-point health check
   model_bundle.py      .annzmodel files
   project.py           project ZIPs

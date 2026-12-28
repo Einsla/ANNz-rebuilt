@@ -42,6 +42,13 @@ The release checklist is in
 - Changing the output asks first when there is a trained model, because the
   change clears it.
 
+### Documentation
+- The methodology explains how to read a PDF graph: one graph is one galaxy, how
+  the Gaussians of all networks add up to one curve, why three Gaussians do not
+  mean three peaks, and how to redraw the curve from the saved file.
+- The other pages describe the PDF graph viewer, the output tabs and the check
+  of an uploaded catalogue.
+
 ## [5.12.1] - 2026-12-28
 
 ### Fixed

@@ -60,8 +60,14 @@ The app is a step-by-step wizard. To train a model you:
    saved and reused when the same comparison runs again);
 5. train one network or a committee of networks with Adam;
 6. evaluate on the test set, with an optional health check;
-7. predict for new galaxies and download a CSV;
+7. predict for new galaxies and download a CSV; with mixture output, also draw
+   each galaxy's PDF in the PDF graph viewer;
 8. save the trained model (`.annzmodel`) or the whole project (ZIP).
+
+By default each network predicts one value and its width. For galaxies that fit
+more than one answer, a **mixture** output predicts several peaks, each with its
+own probability. See the
+[methodology](docs/research/methodology.md#10-mixture-output-several-peaks).
 
 Each prediction can come with separate uncertainty terms: from the input
 measurement errors (`sigma_input`), from disagreement between networks

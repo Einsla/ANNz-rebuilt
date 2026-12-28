@@ -18,6 +18,7 @@ Pick the line that matches what you want to do.
 | judge whether my model is any good | [Reading your results](user-guide/reading-results.md) |
 | understand sigma_input, sigma_model, sigma_learned and sigma_total | [Prediction uncertainty](user-guide/uncertainty.md) |
 | know what is inside a `.annzmodel`, a project ZIP or a prediction CSV | [Saved files](user-guide/saved-files.md) |
+| turn a saved PDF file into graphs | [PDF graph viewer](user-guide/web-app.md#pdf-graph-viewer) |
 | fix a problem | [Troubleshooting](user-guide/troubleshooting.md) |
 
 ## For researchers
@@ -25,6 +26,7 @@ Pick the line that matches what you want to do.
 | I want to… | Read |
 |---|---|
 | understand the whole method: model, training, committee, error propagation and limits | [Methodology](research/methodology.md) |
+| understand a PDF graph, and how five networks make one curve | [Reading and redrawing a PDF](research/methodology.md#reading-and-redrawing-a-pdf) |
 
 ## Learning
 

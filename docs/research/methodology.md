@@ -4,7 +4,7 @@ How ANNzPlus Python turns a catalogue into predictions with uncertainties:
 the statistical model, the network, the training procedure, the committee, the
 error propagation and the evaluation. It is written for researchers who want
 to understand, check or cite the method. It describes version 5.12.1, with the
-defaults of the web app.
+defaults of the web app, and the PDF graph viewer that was added after it.
 
 New to machine learning? Start with the [ML guide](../learn/ml-guide.md).
 Every setting and its limits are in the
@@ -55,6 +55,7 @@ flowchart TD
     M1 --> M2["Widen each Gaussian by the input errors"]
     M2 --> M3["Pool all 15 Gaussians into one probability density (PDF), no averaging"]
     M3 --> M4["Read off the peaks: position, probability and width of each"]
+    M3 --> M5["Save the PDF of each new galaxy; draw it as a graph"]
     G4 --> K["Evaluate on the test rows"]
     M4 --> K
     K --> L["Predict new galaxies"]
@@ -344,6 +345,9 @@ large enough to move a galaxy between a one-answer and a two-answer region are
 only partly described. As in [section 9](#9-total-uncertainty), the widening is
 left out for models trained with input noise.
 
+A worked example with a graph is in
+[Reading and redrawing a PDF](#reading-and-redrawing-a-pdf).
+
 **Peaks.** The pooled density is cut at the dips between its peaks. Each piece
 gives a centre (its mean), a width (its standard deviation) and a probability
 (its area). Two bumps count as one peak if the dip between them stays above 80%
@@ -371,7 +375,7 @@ density, in original units and with the constant included. The NLL is also given
 for a single Gaussian with the same mean and $\sigma_{\mathrm{total}}$. If the two
 are close, the extra peaks add little.
 
-**What the app shows.** The density is displayed or saved in two places:
+**What the app shows.** The density can be seen in three places:
 
 - **Evaluate** draws the predicted density as a curve for the first four test
   objects, in catalogue order, that have more than one peak. A dashed line marks
@@ -382,6 +386,10 @@ are close, the extra peaks add little.
   other object can be drawn by its catalogue row. The prediction file gives, for
   every galaxy, the mean, the number of peaks, and the position, probability and
   width of up to three peaks.
+- **The PDF graph viewer**, a separate page, draws any galaxy from the saved file
+  described next. It needs no trained model, can show the separate Gaussians, and
+  can put up to 40 galaxies in one graph
+  ([how to use it](../user-guide/web-app.md#pdf-graph-viewer)).
 
 **The full density is saved too.** By default, Predict writes a second file,
 `pdf_<time>.csv`, with the weight, mean and width of every pooled Gaussian of every
@@ -394,6 +402,86 @@ p(y \mid x) = \sum_{j=1}^{J} w_j\ \mathcal{N}\big(y;\ \mu_j,\ \sigma_j^2\big)
 
 The weights already include the $1/M$, and the widths already include the input
 errors where they are counted.
+
+### Reading and redrawing a PDF
+
+PDF here means *probability density function*: a curve that is high where the true
+value is likely. The area under it between two values is the probability that the
+true value lies between them, and the whole area is 1. The height itself is not a
+probability and can be larger than 1.
+
+**One graph is one galaxy.** It is not one network. All the networks of the
+committee look at the same galaxy, and their answers are added into a single curve.
+A catalogue of 1,000 galaxies gives 1,000 PDFs, whatever the number of networks.
+
+The figure shows one galaxy: the synthetic object at $x = 0.5$ from the
+[two-answer example](#two-answers-per-galaxy), where the truth is 1.5 with
+probability 0.7 or −1.5 with probability 0.3.
+
+![Top: 15 Gaussians from five networks, grouped near -1.5 and 1.5. Bottom: their sum, one curve with two peaks](images/pooled-pdf.png)
+
+*Top: every Gaussian on its own. Bottom: their sum, on a different vertical scale.*
+
+**How 5 networks × 3 Gaussians become one curve:**
+
+1. Each network predicts 3 Gaussians for this galaxy. Its 3 weights add up to 1.
+2. Every weight is divided by 5, so that each network counts equally. The 15
+   weights together now add up to 1.
+3. At every value of $y$, the heights of the 15 weighted Gaussians are added.
+
+The means are not averaged. An average would land between the two answers, at 0.56
+here, where the true value is almost certainly not.
+
+**Why 3 Gaussians do not mean 3 peaks.** Three is only the number of building
+blocks each network may use. Gaussians that lie on top of each other merge into one
+peak, and Gaussians with almost no weight cannot be seen. These are the three from
+network 1, as saved in the file:
+
+| | Weight | Mean | Sigma | What it does |
+|---|---|---|---|---|
+| Gaussian 1 | 0.064 | −1.499 | 0.085 | the peak near −1.5 |
+| Gaussian 2 | 0.013 | 1.519 | 0.177 | a small, wider part of the peak near 1.5 |
+| Gaussian 3 | 0.122 | 1.496 | 0.082 | most of the peak near 1.5 |
+
+The other four networks do much the same, so 15 Gaussians make 2 peaks. A galaxy
+with one clear answer has 15 Gaussians in the file too, usually forming one peak.
+Networks that disagree strongly can also produce separate peaks, so check an
+unexpected peak with **Show each Gaussian** in the viewer: a peak built by only one
+network is weak evidence for a real second answer.
+
+**Redrawing the curve from the file.** One row of `pdf_<time>.csv` is one galaxy,
+and `source_row` is its row in the catalogue. The other columns come in threes:
+`<target>_weight1`, `<target>_mean1`, `<target>_sigma1`, then the same for
+Gaussian 2, and so on. With the defaults, Gaussians 1 to 3 belong to network 1,
+4 to 6 to network 2, up to 13 to 15 for network 5.
+
+1. Choose values of $y$ along the horizontal axis, closely spaced compared with the
+   smallest sigma.
+2. At each $y$, work out the height of every Gaussian:
+
+```math
+\text{height}_j(y) = \frac{w_j}{\sigma_j\sqrt{2\pi}}\ \exp\left[-\frac{(y-\mu_j)^2}{2\sigma_j^2}\right]
+```
+
+3. Add the heights of all the Gaussians. That sum is the curve.
+
+For the galaxy above at $y = 1.5$, the three Gaussians of network 1 give 0.000,
+0.030 and 0.593. All 15 together give 2.98, the height of the right-hand peak. In a
+spreadsheet, one height is `=weight*NORM.DIST(y, mean, sigma, FALSE)`. In Python:
+
+```python
+import numpy as np
+import pandas as pd
+
+row = pd.read_csv("pdf_<time>.csv").set_index("source_row").loc[12]  # one target
+w, mu, sigma = row.to_numpy().reshape(-1, 3).T
+y = np.linspace((mu - 5 * sigma).min(), (mu + 5 * sigma).max(), 5000)
+heights = w * np.exp(-0.5 * ((y[:, None] - mu) / sigma) ** 2) / (sigma * np.sqrt(2 * np.pi))
+pdf = heights.sum(axis=1)
+```
+
+The app's [`plot_pdf.py`](../user-guide/saved-files.md#full-pdfs-mixture-output)
+does this for you, draws the graph, and handles files with several targets.
 
 ## 11. Evaluation
 
@@ -534,8 +622,9 @@ pd.DataFrame({"x": x, "y": y}).to_csv("two_answers.csv", index=False)
 - One seed (42) fixes the split, the shuffling and the starting weights. Member
   $m = 0, 1, \dots$ starts from seed $42 + 104729 \times m$.
 - The split depends on the order of the rows, so keep the file unchanged. A
-  project ZIP records the catalogue's SHA-256 fingerprint and refuses a
-  different file.
+  project ZIP records the catalogue's SHA-256 fingerprint. The same file keeps
+  the split and the trained model; for a different file, the app asks before it
+  clears them.
 - A training run that is paused and resumed on the same computer goes on from the
   saved weights, optimiser state and learning rate, as if it had not stopped.
 - Results on a CPU and a GPU, or with different PyTorch versions, can differ
@@ -560,6 +649,7 @@ own to these steps. How the app itself is built is in
 | Candidate comparison | `optimisation.py` | `run_candidate_search` |
 | Committee | `committee.py` | `train_committee`, `combine_modern_committee` |
 | Mixture output | `neural_network.py`, `committee.py`, `mixture.py` | `split_mixture`, `_mixture_nll`; `_predict_mixture`; `find_peaks` |
+| Saved PDFs and their curves | `committee.py`, `mixture.py` | `write_modern_predictions_csv`, `pdf_columns`, `pdf_row_curves`, `describe_density` |
 | Input errors | `committee.py` | `_predict_modern` (Jacobian), `_monte_carlo_sigma_input` |
 | Total uncertainty | `committee.py` | `total_uncertainty` |
 | Evaluation | `committee.py`, `neural_network.py` | `evaluate_modern_committee`, `evaluate_committee`, `evaluate_model` |

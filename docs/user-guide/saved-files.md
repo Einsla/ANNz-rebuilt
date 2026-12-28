@@ -76,7 +76,8 @@ the committee (members × Gaussians per target, numbered from 1),
 `t_weight1`, `t_mean1`, `t_sigma1`, `t_weight2` and so on. The weights add up
 to 1. The PDF at a value `y` is the sum of
 `weight * exp(-0.5 * ((y - mean) / sigma)^2) / (sigma * sqrt(2 * pi))`
-over the Gaussians, so it can be worked out exactly at any `y`.
+over the Gaussians, so it can be worked out exactly at any `y`. A worked example is in the
+[methodology](../research/methodology.md#reading-and-redrawing-a-pdf).
 
 There are two ways to turn the file back into graphs:
 

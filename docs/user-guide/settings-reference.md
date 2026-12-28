@@ -35,8 +35,8 @@ The order inside each block is random but fixed by the seed.
 
 | Setting | Default | Change it when |
 |---|---|---|
-| Output | Gaussian | mixture: some objects fit more than one answer; point: you want the baseline for comparison |
-| Gaussians per target (mixture only) | 3 (2 to 10) | you expect more than two separate answers; changing it clears the trained model |
+| Output (the three tabs) | Gaussian | mixture: some objects fit more than one answer; point: you want the baseline for comparison. Changing it clears the trained model, after asking |
+| Gaussians per target (mixture only) | 3 (2 to 10) | you expect more than two separate answers; it is the most peaks one network can make, not the number you will see; changing it clears the trained model |
 | Hidden layers (per candidate) | one layer of 10 | 1 or 2 layers of 5 to 20 neurons suit a few inputs; edit them in the candidate's diagram (click a number to change it, **+** adds a layer, **×** removes one; 1 to 10 layers of 1 to 4096 neurons) |
 | Activation per layer | tanh | picked on the arrow into each hidden layer; the legacy README recommends `tanh`, `leaky_relu` or `relu`; to compare activations, add candidates that differ only in them |
 | Candidates | 1 | add more with **+ Add candidate** to compare layer sizes and depths |

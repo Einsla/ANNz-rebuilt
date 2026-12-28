@@ -62,6 +62,11 @@ checked yet.
   their **validation loss** in the training history; it uses the same scale.
 - In the prediction file, filter on `t_n_peaks` greater than 1 to find the
   objects with more than one answer.
+- To look at them, open the PDF file in the
+  [PDF graph viewer](web-app.md#pdf-graph-viewer). One graph is one object, with
+  all the networks added together. Three Gaussians per network do not mean three
+  peaks: see
+  [reading and redrawing a PDF](../research/methodology.md#reading-and-redrawing-a-pdf).
 
 ## The health check
 

@@ -8,6 +8,8 @@ reading-order introduction see the [code reading guide](../learn/code-reading-gu
 | Layer | Files | Responsibility |
 |---|---|---|
 | Page | `webapp/static/index.html`, `app.js`, `style.css` | collect choices, draw results; no calculations |
+| PDF graph viewer | `webapp/static/pdf-viewer.html`, `pdf-viewer.js`, `pdf-stack.js` | separate page that reads a `pdf_<time>.csv` file in the browser and draws it; needs no model |
+| Plotting script | `webapp/static/plot_pdf.py` | draws the same graphs without the app; needs only numpy and matplotlib |
 | Server | `webapp/server.py` | one FastAPI route per action; validates input, calls the library |
 | Jobs | `webapp/jobs.py` | runs one slow task at a time on a background thread, with progress and Stop |
 | Live training | `webapp/live.py` | the loss curve so far, the finished share and the time left of a training job |
@@ -24,7 +26,7 @@ reading-order introduction see the [code reading guide](../learn/code-reading-gu
 | `data_preparation.py` | `DataPreparation`, `fit_data_preparation`, `iter_prepared_batches` | deterministic split from a seed; training-only scaling; mini-batches |
 | `architecture.py` | `NetworkStructure`, `Architecture`, `architecture_from_selections` | frozen dataclasses; `hidden_activations` has one entry per layer |
 | `neural_network.py` | `build_network`, `train_model`, `evaluate_model`, `predict_single`, `write_predictions_csv` | Adam training loop, Gaussian and mixture NLL, safeguards, scheduler, checkpoints |
-| `mixture.py` | `find_peaks`, `mixture_moments`, `mixture_quantiles`, `density_curve` | NumPy maths of the pooled density for mixture output |
+| `mixture.py` | `find_peaks`, `mixture_moments`, `mixture_quantiles`, `density_curve`, `describe_density` | NumPy maths of the pooled density for mixture output |
 | `committee.py` | `train_committee`, legacy `predict_committee` / `evaluate_committee`, modern `combine_modern_committee` / `predict_modern_committee` / `evaluate_modern_committee` | committee type follows the output mode |
 | `optimisation.py` | `plan_candidate_search`, `run_candidate_search`; older `plan_activation_search`, `run_activation_search` | ranks candidate networks by validation loss; one JSON result per candidate, reused on an exact identity match |
 | `baseline.py` | `compare_point_and_gaussian` | the health check |
@@ -43,7 +45,7 @@ background job and return at once; the page then polls `GET /api/job`.
 | `/api/job/cancel` | POST | Stop button | |
 | `/api/job/pause` | POST | Pause button: save the training run after the current epoch and end the job (status `paused`) | |
 | `/api/reset` | POST | clear the workspace (Train a new model) | |
-| `/api/catalogue` | POST | upload a catalogue (streamed to disk) | |
+| `/api/catalogue` | POST | upload a catalogue (streamed to disk); a different file that would clear a split or model gets status 428 until sent with `?replace=true` | |
 | `/api/selection` | POST | inputs and targets | |
 | `/api/analyse` | POST | Check the data | yes |
 | `/api/prepare` | POST | Split the data | yes |
@@ -57,6 +59,7 @@ background job and return at once; the page then polls `GET /api/job`.
 | `/api/evaluate` | POST | evaluation report | yes |
 | `/api/predict` | POST | upload a catalogue and write predictions | yes |
 | `/api/predictions/pdf` | GET | the PDF curves of one catalogue row (mixture) | |
+| `/api/pdf-curves` | POST | the curves of one line of any PDF file, for the viewer; stores nothing | |
 | `/api/download/predictions/{name}` | GET | one prediction or full-PDF CSV | |
 | `/api/download/model` | GET | `.annzmodel` | |
 | `/api/download/project` | GET | project ZIP (`include_data`; `settings_only` is kept for scripts, the page no longer uses it) | |
@@ -83,7 +86,8 @@ Default `Documents/Galaxy Neural Network Analysis/workspace`, changeable with
 | `optimisation.csv` | ranked candidate-comparison results |
 | `candidates/` | one JSON result per compared network, reused by later comparisons; kept by `/api/reset` |
 | `quality.csv`, `correlations.csv` | Check the data results |
-| `predictions/` | prediction CSVs |
+| `training_run.zip` | the unfinished training run, while there is one |
+| `predictions/` | prediction CSVs and full-PDF CSVs |
 
 ## Saved-format versions
 

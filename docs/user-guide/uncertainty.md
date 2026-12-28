@@ -100,7 +100,9 @@ directly. The means start spread over -1 to 1 (scaled units), because
 Gaussians that start together tend to stay together.
 
 **Committee.** The Gaussians of all M members are pooled into one density,
-each weight divided by M, so every member counts equally.
+each weight divided by M, so every member counts equally. One PDF therefore
+belongs to one object, not to one network
+([example with a graph](../research/methodology.md#reading-and-redrawing-a-pdf)).
 
 **Input errors.** Each Gaussian is widened: `sigma_k^2 + sigma_input,k^2`,
 where `sigma_input,k` is how far the errors move that Gaussian's mean

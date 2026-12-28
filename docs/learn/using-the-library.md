@@ -81,6 +81,8 @@ print(summary)  # path, predicted_rows, skipped_rows
 | predict with one network | `write_predictions_csv` | `neural_network` |
 | legacy committee (point members) | `train_committee` with a point architecture, then `evaluate_committee`, `write_committee_predictions_csv` | `committee` |
 | predict in memory instead of to a file | `predict_modern_committee` | `committee` |
+| write full PDFs too (mixture output) | `write_modern_predictions_csv(..., pdf_path=...)` | `committee` |
+| curves and peaks of one object in a PDF file | `read_pdf_row` | `committee` |
 | compare candidate networks (with saved results) | `run_candidate_search` | `optimisation` |
 | activation search for one layout | `run_activation_search` | `optimisation` |
 | Gaussian-vs-point health check | `compare_point_and_gaussian` | `baseline` |
@@ -97,6 +99,8 @@ Each function has a docstring: `help(train_model)` prints it.
   [settings reference](../user-guide/settings-reference.md#library-defaults-that-differ-from-the-web-app).
 - Pass a point architecture (`output_mode="point"`) to get the legacy
   committee; the committee type follows the output mode.
+- Pass `output_mode="mixture"` (and `n_components`, default 3) to predict
+  several peaks.
 - To continue training, pass the previous `checkpoint_bytes` back into
   `train_model(..., checkpoint_bytes=...)` with the same architecture and
   preparation.
