@@ -18,6 +18,15 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Changed
+- **Lighter loading screen.** The galaxy animation now draws at most 30
+  frames a second, draws the still background once, and draws its stars in a
+  few batches instead of one by one. Before, it used enough CPU to slow the
+  app's own start by about 1.5 seconds on a laptop. The loading screen also
+  checks for the app ten times a second (was four), and the cover over the
+  app page fades in 0.35 s with no extra pause (was 0.25 s + 0.6 s); the page
+  can be clicked as soon as the fade starts.
+
 ### Fixed
 - **No more stale page after an update.** The browser now checks whether the
   page files (style.css, app.js and the rest) changed before using its saved

@@ -57,8 +57,9 @@
     show(100);
     document.getElementById("loading-stage").textContent = "Ready!";
     const cover = document.getElementById("loading-cover");
-    setTimeout(() => cover.classList.add("gone"), 250);
-    setTimeout(() => { sky.stop(); cover.remove(); }, 900);
+    // The page is usable as soon as the fade starts (clicks pass through).
+    cover.classList.add("gone");
+    setTimeout(() => { sky.stop(); cover.remove(); }, 400);
   };
   setTimeout(window.finishLoading, 20000);
 })();
