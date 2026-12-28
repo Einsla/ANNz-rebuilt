@@ -306,6 +306,11 @@ class Workspace:
             frame.to_csv(path, index=(name == "correlations"))
 
     @property
+    def has_checkpoint(self) -> bool:
+        """Whether a trained model is saved, without reading the file."""
+        return (self.folder / "checkpoint.bin").exists()
+
+    @property
     def checkpoint(self) -> bytes | None:
         path = self.folder / "checkpoint.bin"
         return path.read_bytes() if path.exists() else None

@@ -4,9 +4,9 @@ The server listens only on this computer (127.0.0.1). Your browser opens the
 page as soon as the server is ready; close this window (or press Ctrl+C) to
 stop the server.
 
-Start-up is kept short on purpose: PyTorch (several seconds to load, more for
-the GPU build) is not needed to show the page, so it is loaded in the
-background once the server is answering.
+Start-up is kept short on purpose: pandas (about a second to load) and
+PyTorch (several seconds, more for the GPU build) are not needed to show the
+page, so they are loaded in the background once the page is showing.
 """
 
 from __future__ import annotations
@@ -22,15 +22,23 @@ DEFAULT_WORKSPACE = (
 )
 
 
-def _warm_up_pytorch() -> None:
-    """Load PyTorch and check for a GPU, so Train starts without a pause."""
+def _warm_up(page_shown: threading.Event) -> None:
+    """Load pandas, then PyTorch (and check for a GPU), so the first upload
+    and the first training start without a pause.
+
+    It waits until the page has its first state (or a few seconds), so the
+    page is not slowed down by the loading.
+    """
+    page_shown.wait(timeout=5)
+    from . import lazy_import
     from ..neural_network import device_info
 
+    lazy_import.load("pandas")
     device_info()
 
 
-def _after_start(server, url: str, open_browser: bool) -> None:
-    """Wait until the server answers, then open the page and load PyTorch."""
+def _after_start(server, url: str, open_browser: bool, page_shown) -> None:
+    """Wait until the server answers, then open the page and warm up."""
     while not server.started:
         if server.should_exit:
             return
@@ -39,7 +47,7 @@ def _after_start(server, url: str, open_browser: bool) -> None:
     print("Close this window or press Ctrl+C to stop.")
     if open_browser:
         webbrowser.open(url)
-    _warm_up_pytorch()
+    _warm_up(page_shown)
 
 
 def main() -> None:
@@ -53,6 +61,11 @@ def main() -> None:
     )
     options = parser.parse_args()
 
+    # pandas loads later, in the background (see lazy_import.py).
+    from . import lazy_import
+
+    lazy_import.defer("pandas")
+
     import uvicorn
 
     from .server import create_app
@@ -65,7 +78,7 @@ def main() -> None:
     )
     threading.Thread(
         target=_after_start,
-        args=(server, url, not options.no_browser),
+        args=(server, url, not options.no_browser, app.state.page_shown),
         daemon=True,
     ).start()
     server.run()

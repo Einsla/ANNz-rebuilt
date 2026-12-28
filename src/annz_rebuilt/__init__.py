@@ -1,29 +1,40 @@
-"""Core components for local galaxy neural-network analysis."""
+"""Core components for local galaxy neural-network analysis.
 
-from .architecture import Architecture, NetworkStructure, architecture_from_selections
-from .baseline import compare_point_and_gaussian
-from .committee import (
-    combine_modern_committee,
-    evaluate_modern_committee,
-    predict_modern_committee,
-    total_uncertainty,
-    write_modern_predictions_csv,
-)
-from .data_analysis import analyze_catalogue_csv
-from .data_preparation import (
-    DataPreparation,
-    fit_data_preparation,
-    iter_prepared_batches,
-)
-from .neural_network import (
-    build_network,
-    evaluate_model,
-    train_model,
-    write_predictions_csv,
-)
-from .project import ProjectArchive, create_project_zip, open_project_zip
+The names below load their module the first time they are used (for example
+``from annz_rebuilt import train_model``), so ``import annz_rebuilt`` itself is
+quick. That keeps the web app's start-up short: it only loads what the page
+needs at first.
+"""
+
+from __future__ import annotations
+
+import importlib
 
 __version__ = "5.10.0"
+
+# Each public name and the module (in this package) that defines it.
+_PUBLIC = {
+    "Architecture": "architecture",
+    "DataPreparation": "data_preparation",
+    "NetworkStructure": "architecture",
+    "ProjectArchive": "project",
+    "analyze_catalogue_csv": "data_analysis",
+    "architecture_from_selections": "architecture",
+    "build_network": "neural_network",
+    "combine_modern_committee": "committee",
+    "compare_point_and_gaussian": "baseline",
+    "create_project_zip": "project",
+    "evaluate_model": "neural_network",
+    "evaluate_modern_committee": "committee",
+    "fit_data_preparation": "data_preparation",
+    "iter_prepared_batches": "data_preparation",
+    "open_project_zip": "project",
+    "predict_modern_committee": "committee",
+    "total_uncertainty": "committee",
+    "train_model": "neural_network",
+    "write_modern_predictions_csv": "committee",
+    "write_predictions_csv": "neural_network",
+}
 
 __all__ = [
     "Architecture",
@@ -47,3 +58,16 @@ __all__ = [
     "write_modern_predictions_csv",
     "write_predictions_csv",
 ]
+
+
+def __getattr__(name: str):
+    module_name = _PUBLIC.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(importlib.import_module(f".{module_name}", __name__), name)
+    globals()[name] = value  # later look-ups skip this function
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_PUBLIC))
