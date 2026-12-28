@@ -20,6 +20,19 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Added
+- **PDF graph viewer**: a separate page that opens a saved `pdf_<time>.csv`
+  file and draws the predicted PDF of any galaxy, with its Gaussians, a value
+  read-out and a PNG download. It needs no trained model. Open it from
+  the button at the top of the app, which is always available, or from the file
+  list in the Predict step.
+- **Stack several galaxies** in the PDF graph viewer: up to 40 curves in one
+  graph, picked at random, from the top or by row number, on one baseline or
+  one above another. Every curve has its own colour (picker or hex code), and
+  the graph can be saved as PNG or SVG.
+- `plot_pdf.py`, a small stand-alone Python script that draws the same graphs
+  from the same file with numpy and matplotlib.
+
 ## [5.12.1] - 2026-12-28
 
 ### Fixed
