@@ -147,6 +147,39 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .checklist { display: flex; flex-direction: column; gap: 0.2rem; max-height: 14rem; overflow: auto; }
 .checklist.inline { flex-direction: row; flex-wrap: wrap; gap: 1rem; max-height: none; }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
+/* Output choice (Network step): radio buttons drawn like browser tabs. The
+   open tab is white and joined to the panel below; the others stay darker. */
+.output-book { margin-top: 0.8rem; border: 1px solid #b9c2d2; border-radius: 12px; }
+.output-tabs {
+  display: flex; padding: 0.5rem 0.9rem 0; border-radius: 11px 11px 0 0; background: #c9d1de;
+}
+.output-tabs .output-tab {
+  position: relative; flex: 0 1 12rem; display: flex; flex-direction: row; align-items: center; gap: 0.55rem;
+  padding: 0.65rem 1rem; box-sizing: border-box; border-radius: 10px 10px 0 0; cursor: pointer;
+  color: #434d60; font-size: 0.95rem; font-weight: 600; transition: background-color 0.15s;
+}
+.output-tab input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.output-tab-mark {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.1rem; height: 1.1rem;
+  box-sizing: border-box; border: 2px solid currentColor; border-radius: 50%; font-size: 0.72rem; font-weight: 700;
+}
+.output-tabs .output-tab:not(:has(input:checked)):hover { background: #dbe1ea; }
+/* A thin line between two tabs that are both closed. */
+.output-tab:not(:has(input:checked)) + .output-tab:not(:has(input:checked)) { box-shadow: -1px 0 0 #a3aec0; border-radius: 0 10px 0 0; }
+.output-tabs .output-tab:has(input:checked) { z-index: 1; background: var(--paper); color: var(--accent); }
+/* The curved feet that join the open tab to the panel. */
+.output-tab:has(input:checked)::before, .output-tab:has(input:checked)::after {
+  content: ""; position: absolute; bottom: 0; width: 10px; height: 10px;
+}
+.output-tab:has(input:checked)::before { left: -10px; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--paper) 10px); }
+.output-tab:has(input:checked)::after { right: -10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--paper) 10px); }
+.output-tab:has(input:checked) .output-tab-mark { background: var(--accent); border-color: var(--accent); color: white; }
+.output-tab:has(input:checked) .output-tab-mark::after { content: "\2713"; }
+.output-tab:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
+.step-fields:disabled .output-tab { cursor: not-allowed; opacity: 0.6; }
+.output-panel { min-width: 0; padding: 0.9rem 1.3rem 1.1rem; border-radius: 0 0 11px 11px; background: var(--paper); }
+.output-about h3 { margin: 0; font-size: 1.2rem; }
+.output-about p { margin: 0.1rem 0 0.5rem; font-weight: 600; }
 .candidate-row { margin: 0.4rem 0; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .candidate-head { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
 button.danger { background: var(--paper); color: var(--bad); border-color: var(--bad); }
@@ -301,6 +334,9 @@ td:first-child, th:first-child { text-align: left; }
 @media (max-width: 760px) {
   .columns.two { grid-template-columns: 1fr; }
   main, .top, .steps, .start { padding-left: 1rem; padding-right: 1rem; }
+  .output-tabs { padding: 0.4rem 0.6rem 0; }
+  .output-tabs .output-tab { flex: 1 1 0; justify-content: center; gap: 0.4rem; padding: 0.55rem 0.3rem; }
+  .output-panel { padding: 0.8rem 0.9rem 1rem; }
 }
 
 /* Column picker (Data step): search, Select all / Clear, highlight + tick. */

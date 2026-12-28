@@ -232,12 +232,32 @@
 
     <!-- Network ---------------------------------------------------------->
     <section id="step-network" data-title="Describe the network"
-             data-todo="Describe one network and click Use this network, or add candidates and click Compare candidates.">
-      <h3>Output</h3>
-      <div class="row" id="output-choice">
-        <label><input type="radio" name="output" value="gaussian"> Gaussian: one peak + learned width (simplest)</label>
-        <label><input type="radio" name="output" value="mixture"> Mixture: several peaks, each with a learned width</label>
-        <label><input type="radio" name="output" value="point"> Point (baseline)</label>
+             data-todo="Choose an output, describe one network and click Use this network, or add candidates and click Compare candidates.">
+      <h3 id="output-title">Output: choose one</h3>
+      <p class="hint">Click a tab to choose what the network predicts. The open tab is the one that is trained.</p>
+      <!-- Radio buttons drawn as tabs: opening one picks that output. -->
+      <div class="output-book">
+      <div class="output-tabs" id="output-choice" role="radiogroup" aria-labelledby="output-title">
+        <label class="output-tab">
+          <input type="radio" name="output" value="gaussian">
+          <span class="output-tab-mark" aria-hidden="true"></span>
+          <span class="output-tab-name">Gaussian</span>
+        </label>
+        <label class="output-tab">
+          <input type="radio" name="output" value="mixture">
+          <span class="output-tab-mark" aria-hidden="true"></span>
+          <span class="output-tab-name">Mixture</span>
+        </label>
+        <label class="output-tab">
+          <input type="radio" name="output" value="point">
+          <span class="output-tab-mark" aria-hidden="true"></span>
+          <span class="output-tab-name">Point</span>
+        </label>
+      </div>
+      <div class="output-panel">
+      <div class="output-about">
+        <h3 id="output-name"></h3>
+        <p id="output-tagline"></p>
       </div>
       <p class="hint" id="output-help"></p>
       <div class="row mixture-only">
@@ -278,6 +298,8 @@
         <h3>Candidate comparison</h3>
         <p class="hint" id="candidate-cache-note"></p>
         <div id="optimisation" class="table-wrap"></div>
+      </div>
+      </div>
       </div>
     </section>
 

@@ -33,6 +33,15 @@ The release checklist is in
 - `plot_pdf.py`, a small stand-alone Python script that draws the same graphs
   from the same file with numpy and matplotlib.
 
+### Changed
+- **The output choice is now three tabs**, like the tabs of a browser. In
+  Describe the network, Gaussian, Mixture and Point sit on top of the network
+  settings; the open tab is bright and the others are darker. The settings
+  start with the title and description of the open tab, which is the output
+  that is trained. Gaussian stays the default.
+- Changing the output asks first when there is a trained model, because the
+  change clears it.
+
 ## [5.12.1] - 2026-12-28
 
 ### Fixed

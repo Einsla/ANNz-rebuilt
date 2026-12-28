@@ -1461,6 +1461,13 @@ function newPredictions() {
 
 const OUTPUT_NAMES = { gaussian: "Gaussian", mixture: "mixture", point: "point" };
 
+// Title and one-line description of the open tab, shown in its panel.
+const OUTPUT_TITLES = {
+  gaussian: ["Gaussian", "One peak with a learned width (default, simplest)"],
+  mixture: ["Mixture", "Several peaks, each with a learned width"],
+  point: ["Point", "One value without a width (baseline)"],
+};
+
 const OUTPUT_HELP = {
   gaussian:
     "For objects with one answer each. Each network predicts a mean and a learned width " +
@@ -1581,6 +1588,7 @@ function render() {
   document.querySelectorAll('input[name="output"]').forEach((r) => {
     r.checked = r.value === s.output_mode;
   });
+  [$("output-name").textContent, $("output-tagline").textContent] = OUTPUT_TITLES[s.output_mode];
   $("output-help").textContent = OUTPUT_HELP[s.output_mode];
   showWhen(".gaussian-only", s.output_mode !== "point");
   showWhen(".mixture-only", s.output_mode === "mixture");
@@ -2906,7 +2914,21 @@ $("save-network").onclick = () => {
 // Changing the output or the sigma floor changes the network, so the server
 // clears any trained model; the other safeguards only affect future training.
 document.querySelectorAll('input[name="output"]').forEach((radio) => {
-  radio.onchange = () => act(() => api("POST", "/api/settings", { output_mode: radio.value }));
+  radio.onchange = () => {
+    // The choices look like tabs, so a click may only be meant as a look: ask
+    // before it costs a trained model.
+    if (
+      current.has_model &&
+      !confirm(
+        `Change the output to ${OUTPUT_NAMES[radio.value]}? The trained model and its results are cleared and must be ` +
+          "trained again (save them first in the Save step if you need them).",
+      )
+    ) {
+      render(); // back to the tab that was open
+      return;
+    }
+    act(() => api("POST", "/api/settings", { output_mode: radio.value }));
+  };
 });
 $("n-components").onchange = () =>
   act(() => api("POST", "/api/settings", { n_components: Number($("n-components").value) }));
