@@ -18,6 +18,8 @@ The release checklist is in
 
 ## [Unreleased]
 
+## [5.11.0] - 2026-12-28
+
 ### Added
 - **Live training pop-up** over a darkened page. While training runs it draws the
   training and validation loss (and the learning rate) epoch by epoch, with
@@ -54,6 +56,13 @@ The release checklist is in
   100-epoch one, because the ranking must compare like with like.
 - The training progress bar counts networks: one that stops early counts as
   finished, so the bar no longer lags behind.
+
+### Fixed
+- The sub-headers of the split check table line up with their numbers.
+
+### Documentation
+- The methodology's flow diagram shows both the Gaussian and the mixture
+  output, and section 10 says how the app displays the density.
 
 ## [5.10.0] - 2026-12-24
 
