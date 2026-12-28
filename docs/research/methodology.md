@@ -43,18 +43,27 @@ predict several separate values, each with its own probability.
 
 ```mermaid
 flowchart TD
-    A[Catalogue: inputs, targets, 1-sigma input errors] --> B[Row filters, unusable rows dropped]
-    B --> C[Split: training / validation / test]
-    C --> D[Scaling fitted on training rows only]
-    D --> E[Optional: compare candidate networks on validation loss]
-    E --> F[Train 5 Gaussian networks with Adam, different starting weights]
-    F --> G[Keep each network's best validation epoch]
-    G --> H[Average the members: prediction, sigma_model, sigma_learned]
-    H --> I[Propagate input errors: sigma_input]
-    I --> J[sigma_total and 68% interval]
-    J --> K[Evaluate once on the test rows]
-    J --> L[Predict new galaxies]
+    A["Catalogue: inputs, targets, 1-sigma input errors"] --> B["Row filters, unusable rows dropped"]
+    B --> C["Split: training / validation / test"]
+    C --> D["Scaling fitted on training rows only"]
+    D --> O{"Which output?"}
+    O -->|"Gaussian (default): one answer per galaxy"| G1["Train 5 networks, each predicting a mean and a width"]
+    O -->|"Mixture: several possible answers"| M1["Train 5 networks, each predicting 3 weighted Gaussians"]
+    G1 --> G2["Average the members: prediction, sigma_model, sigma_learned"]
+    G2 --> G3["Propagate input errors: sigma_input"]
+    G3 --> G4["Prediction +/- sigma_total (68% interval)"]
+    M1 --> M2["Widen each Gaussian by the input errors"]
+    M2 --> M3["Pool all 15 Gaussians into one probability density (PDF), no averaging"]
+    M3 --> M4["Read off the peaks: position, probability and width of each"]
+    G4 --> K["Evaluate on the test rows"]
+    M4 --> K
+    K --> L["Predict new galaxies"]
 ```
+
+Both paths train in the same way: Adam, different starting weights for each
+network, and the best validation epoch kept. Before training, candidate networks
+can be compared on validation loss ([section 6](#6-choosing-a-network)). The
+mixture path is explained in [section 10](#10-mixture-output-several-peaks).
 
 | Component | Default choice |
 |---|---|
@@ -361,6 +370,20 @@ peak, the RMSE of the mean, and the negative log-likelihood (NLL) of the whole
 density, in original units and with the constant included. The NLL is also given
 for a single Gaussian with the same mean and $\sigma_{\mathrm{total}}$. If the two
 are close, the extra peaks add little.
+
+**What the app shows.** The density is displayed or saved in two places:
+
+- **Evaluate** draws the predicted density as a curve for the first four test
+  objects, in catalogue order, that have more than one peak. A dashed line marks
+  the true value, and the position, width and probability of each peak are
+  listed underneath. If no object has several peaks, no curve is drawn.
+- **Predict** draws no curves. The prediction file gives, for every galaxy, the
+  mean, the number of peaks, and the position, probability and width of up to
+  three peaks.
+
+The full curve $p(y \mid x)$ of each new galaxy is not written to the file. In a
+Python script, `predict_modern_committee` returns the weights, means and widths of
+all the pooled Gaussians, from which it can be calculated exactly.
 
 ## 11. Evaluation
 
