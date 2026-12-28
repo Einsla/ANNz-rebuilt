@@ -679,3 +679,13 @@ kbd { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .key-line.best { border-top: 2px solid var(--ink); }
 .key-line.mean { border-top: 2px dotted var(--muted); }
 .pdf-graph .table-scroll { overflow-x: auto; }
+.modes { display: inline-flex; margin: 0.2rem 0 0.8rem; border: 1px solid var(--accent); border-radius: 6px; overflow: hidden; }
+.modes button { border: none; border-radius: 0; background: var(--paper); color: var(--accent); }
+.modes button[aria-pressed="true"] { background: var(--accent); color: white; }
+.stack-list { list-style: none; margin: 0.6rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.stack-list li { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; font-size: 0.88rem; }
+.stack-list input[type="color"] { width: 2rem; height: 1.7rem; padding: 0; border: none; background: none; cursor: pointer; }
+.stack-list input.hex { width: 5rem; padding: 0.2rem 0.4rem; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; }
+.stack-list input.hex.wrong { border-color: var(--bad); }
+.stack-list .remove { border: none; background: none; color: var(--muted); font-size: 1.1rem; padding: 0 0.3rem; }
+.stack-list .remove:hover { color: var(--bad); }

@@ -20,13 +20,18 @@
     <h2>1. Choose a file</h2>
     <div class="row">
       <label id="saved-label" hidden>Saved in the app <select id="saved-files"></select></label>
-      <label class="button secondary">Open a file from this computer<input type="file" id="own-file" accept=".csv" class="visually-hidden"></label>
+      <label class="button secondary">Open a file from this computer<input type="file" id="own-file" accept=".csv,.tsv" class="visually-hidden"></label>
     </div>
     <p class="hint" id="file-note" role="status">Choose a <code>pdf_&lt;time&gt;.csv</code> file from the Predict step.</p>
   </section>
 
   <section id="graph-step" hidden>
-    <h2>2. Choose a galaxy</h2>
+    <h2>2. Draw</h2>
+    <div class="modes" role="group" aria-label="What to draw">
+      <button type="button" id="mode-one" aria-pressed="true">One galaxy</button>
+      <button type="button" id="mode-stack" aria-pressed="false">Stack several galaxies</button>
+    </div>
+    <div id="one-view">
     <form id="row-form" class="row">
       <button type="button" class="secondary" id="previous">&#9664; Previous</button>
       <label>Catalogue row <input type="number" id="row" min="1" step="1" required></label>
@@ -36,15 +41,46 @@
     </form>
     <p class="hint" id="row-note" role="status"></p>
     <div id="graphs"></div>
+    </div>
+    <div id="stack-view" hidden>
+      <form id="count-form" class="row">
+        <label>How many galaxies <input type="number" id="stack-count" min="1" step="1" value="5" required></label>
+        <button type="submit" value="random">Pick at random</button>
+        <button type="submit" value="first" class="secondary">Take the first ones</button>
+      </form>
+      <form id="rows-form" class="row">
+        <label>Or add your own rows <input type="text" id="stack-rows" placeholder="12, 40, 57-60" required></label>
+        <button type="submit" class="secondary">Add</button>
+      </form>
+      <p class="hint" id="stack-note" role="status"></p>
+      <div id="stack-options" hidden>
+        <ul id="stack-list" class="stack-list" aria-label="Galaxies in the graph"></ul>
+        <div class="row">
+          <label id="stack-target-label">Target <select id="stack-target"></select></label>
+          <label>Layout <select id="stack-layout">
+            <option value="same">All on one baseline</option>
+            <option value="above">One above another</option>
+          </select></label>
+          <label><input type="checkbox" id="stack-fill" checked> Fill under the curves</label>
+          <button type="button" class="secondary" id="stack-clear">Remove all</button>
+        </div>
+        <figure class="pdf-graph" id="stack-graph"></figure>
+        <div class="row">
+          <button type="button" id="stack-png">Save picture (PNG)</button>
+          <button type="button" class="secondary" id="stack-svg">Save as SVG (can be enlarged)</button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section>
     <h2>Draw it in Python instead</h2>
-    <p>This small script draws the same graph from the same file. It works without the app and needs only numpy and matplotlib.</p>
+    <p>This small script draws the graph of any galaxy from the same file. It works without the app and needs only numpy and matplotlib.</p>
     <pre id="python-example"></pre>
     <a class="button secondary" href="plot_pdf.py" download>Download plot_pdf.py</a>
   </section>
 </main>
 <script src="pdf-viewer.js"></script>
+<script src="pdf-stack.js"></script>
 </body>
 </html>

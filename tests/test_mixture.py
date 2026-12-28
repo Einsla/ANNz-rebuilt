@@ -399,7 +399,7 @@ def test_pdf_viewer_curves_from_one_line(tmp_path):
             {**body, "line": [str(v) for v in line]} for line in bad_lines
         ]:
             assert client.post("/api/pdf-curves", json=wrong).status_code == 400
-        for name in ("pdf-viewer.html", "pdf-viewer.js", "plot_pdf.py"):
+        for name in ("pdf-viewer.html", "pdf-viewer.js", "pdf-stack.js", "plot_pdf.py"):
             assert client.get(f"/{name}").status_code == 200
 
 

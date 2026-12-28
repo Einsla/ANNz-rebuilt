@@ -72,6 +72,8 @@
     <p class="muted">ANNzPlus Python <span id="version"></span> &middot; runs only on this computer &middot; workspace <code id="workspace"></code></p>
   </div>
   <div class="top-actions">
+    <!-- Always available: it opens saved files and needs no step finished. -->
+    <a class="button secondary" id="open-viewer" href="pdf-viewer.html" target="_blank" rel="noopener" title="Draw graphs from a saved pdf_ file. No step needs to be finished first.">PDF graph viewer</a>
     <button class="secondary" id="go-home" hidden>&#8962; Start screen</button>
   </div>
 </header>
@@ -104,11 +106,6 @@
       <h3>Open a saved project</h3>
       <p class="muted">Open a project ZIP to carry on from where it was saved: settings, data splits, training progress and results.</p>
       <label class="button">Choose project ZIP<input type="file" id="open-project" accept=".zip" hidden></label>
-    </div>
-    <div class="card">
-      <h3>View saved PDF graphs</h3>
-      <p class="muted">Open a <code>pdf_&lt;time&gt;.csv</code> file written by a mixture model and see the graph of any galaxy. No model needed.</p>
-      <a class="button" href="pdf-viewer.html" target="_blank" rel="noopener">Open graph viewer</a>
     </div>
   </div>
 </div>

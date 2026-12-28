@@ -72,6 +72,13 @@ async function indexFile(name, blob) {
   }
   if (offset > lineStart) endLine(offset);
   const header = csvValues((await blob.slice(0, Math.max(headerEnd, 0)).text()).replace(/^\uFEFF/, "").trim());
+  if (header[0] !== "source_row" && header.length) {
+    const count = Math.max(0, lines - 1);
+    throw new Error(
+      `${name} looks like a catalogue (${count.toLocaleString()} rows). It holds measurements, not predicted PDFs. ` +
+        "Run it through the Predict step with a mixture model first, then open the pdf_ file that step writes.",
+    );
+  }
   if (header[0] !== "source_row" || !header.some((c) => c.endsWith("_weight1"))) {
     throw new Error(
       `${name} is not a full PDF file. Choose a file whose name starts with pdf_ (the predictions_ files do not hold the curves).`,
@@ -95,6 +102,7 @@ async function openFile(name, getBlob, row) {
     $("file-note").textContent =
       `${name}: ${file.rows.length.toLocaleString()} ${file.rows.length === 1 ? "galaxy" : "galaxies"}, ${each} Gaussian${each === 1 ? "" : "s"} for each curve.`;
     $("graph-step").hidden = false;
+    document.dispatchEvent(new Event("pdf-file-opened"));
     $("graphs").innerHTML = "";
     showPythonExample();
     const wanted = row ? file.rows.indexOf(row) : 0;
@@ -126,6 +134,16 @@ function missingRow(row) {
     "a row is left out when one of its inputs is missing.";
 }
 
+// The curves of one galaxy, one per target, given its place in the file.
+async function curvesOf(source, index) {
+  const line = (await source.blob.slice(source.starts[index], source.ends[index]).text()).trim();
+  return json("/api/pdf-curves", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ header: source.header, line: csvValues(line) }),
+  });
+}
+
 async function show(index) {
   const mine = ++request;
   position = index;
@@ -137,12 +155,7 @@ async function show(index) {
   $("row-note").textContent = "Row 1 is the first galaxy under the header of the catalogue you predicted.";
   showPythonExample();
   try {
-    const line = (await file.blob.slice(file.starts[index], file.ends[index]).text()).trim();
-    const answer = await json("/api/pdf-curves", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ header: file.header, line: csvValues(line) }),
-    });
+    const answer = await curvesOf(file, index);
     if (mine !== request) return;
     curves = answer;
     draw();
@@ -246,6 +259,15 @@ function draw() {
   document.querySelectorAll("#graphs details").forEach((d, i) => { d.open = !!open[i]; });
 }
 
+// Height of a drawn curve at any value; 0 outside the part that is drawn.
+function densityAt(curve, value) {
+  const i = curve.x.findIndex((v) => v >= value);
+  if (i < 0 || value < curve.x[0]) return 0;
+  if (i === 0) return curve.density[0];
+  const share = (value - curve.x[i - 1]) / (curve.x[i] - curve.x[i - 1]);
+  return curve.density[i - 1] + share * (curve.density[i] - curve.density[i - 1]);
+}
+
 // Reading a value off the curve with the mouse.
 function movePointer(event) {
   const figure = event.target.closest(".pdf-graph");
@@ -259,10 +281,7 @@ function movePointer(event) {
   const box = svg.getBoundingClientRect();
   const px = Math.min(W - RIGHT, Math.max(LEFT, ((event.clientX - box.left) / box.width) * W));
   const value = s.value(px);
-  let i = curve.x.findIndex((v) => v >= value);
-  if (i < 1) i = i === 0 ? 1 : curve.x.length - 1;
-  const share = Math.min(1, Math.max(0, (value - curve.x[i - 1]) / (curve.x[i] - curve.x[i - 1])));
-  const density = curve.density[i - 1] + share * (curve.density[i] - curve.density[i - 1]);
+  const density = densityAt(curve, value);
   const pointer = svg.querySelector(".pointer");
   const [line, dot, text] = pointer.children;
   line.setAttribute("x1", px);
@@ -275,34 +294,47 @@ function movePointer(event) {
   pointer.setAttribute("visibility", "visible");
 }
 
-// The picture is the graph as shown, twice as large, on white.
-async function savePicture(number) {
-  const shown = document.querySelector(`.pdf-graph[data-number="${number}"] svg`);
+function download(name, url) {
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = url;
+  link.click();
+}
+
+const fileName = (text) => text.replace(/[^\w-]+/g, "_");
+
+// The graph as a picture that stands on its own: the page's colours and
+// letter sizes are written into it, and the mouse read-out is left out.
+function standaloneSvg(shown) {
+  const { width, height } = shown.viewBox.baseVal;
   const copy = shown.cloneNode(true);
   const from = shown.querySelectorAll("*"), to = copy.querySelectorAll("*");
-  const wanted = ["fill", "stroke", "stroke-width", "stroke-dasharray", "font-size", "font-weight", "font-family", "opacity"];
+  const wanted = ["fill", "stroke", "stroke-width", "stroke-dasharray", "font-size", "font-weight", "font-family", "opacity", "fill-opacity", "paint-order"];
   from.forEach((element, i) => {
     const style = getComputedStyle(element);
     for (const name of wanted) to[i].style.setProperty(name, style.getPropertyValue(name));
   });
-  copy.querySelector(".pointer").remove();
+  copy.querySelector(".pointer")?.remove();
   copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  copy.setAttribute("width", W);
-  copy.setAttribute("height", H);
+  copy.setAttribute("width", width);
+  copy.setAttribute("height", height);
+  return { width, height, text: new XMLSerializer().serializeToString(copy) };
+}
+
+// Twice as large as on the page, on white.
+async function savePng(shown, name) {
+  const { width, height, text } = standaloneSvg(shown);
   const image = new Image();
-  image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+  image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text);
   await image.decode();
   const canvas = document.createElement("canvas");
-  canvas.width = 2 * W;
-  canvas.height = 2 * H;
+  canvas.width = 2 * width;
+  canvas.height = 2 * height;
   const paint = canvas.getContext("2d");
   paint.fillStyle = "white";
   paint.fillRect(0, 0, canvas.width, canvas.height);
   paint.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const link = document.createElement("a");
-  link.download = `pdf_row${file.rows[position]}_${curves[number].target.replace(/[^\w-]+/g, "_")}.png`;
-  link.href = canvas.toDataURL("image/png");
-  link.click();
+  download(name, canvas.toDataURL("image/png"));
 }
 
 $("own-file").onchange = () => {
@@ -327,7 +359,9 @@ $("graphs").addEventListener("pointermove", movePointer);
 $("graphs").addEventListener("pointerleave", movePointer);
 $("graphs").addEventListener("click", (event) => {
   const button = event.target.closest("[data-save]");
-  if (button) savePicture(Number(button.dataset.save));
+  if (!button) return;
+  const target = curves[Number(button.dataset.save)].target;
+  savePng(button.closest(".pdf-graph").querySelector("svg"), `pdf_row${file.rows[position]}_${fileName(target)}.png`);
 });
 
 // Offer the files the app has written, newest first, and open the one named
