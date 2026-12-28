@@ -52,5 +52,7 @@ Pick the line that matches what you want to do.
 
 - [History](history/README.md): dated development checkpoints. They describe
   the code as it was then, not as it is now.
+- [Bug fix log](history/bug-fix-log.md): each bug with its date and time,
+  cause and fix.
 - `research/meeting-outcomes/`: notes from research meetings.
 - [CHANGELOG.md](../CHANGELOG.md): every release.

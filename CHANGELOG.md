@@ -1,6 +1,8 @@
 # Changelog
 
 All notable user-facing changes to ANNzPlus Python Rebuild are recorded here.
+For when a bug was reported, its cause and its fix, see the
+[bug fix log](docs/history/bug-fix-log.md).
 
 ## Versioning
 

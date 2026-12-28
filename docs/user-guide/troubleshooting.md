@@ -37,7 +37,7 @@
 | Problem | What to do |
 |---|---|
 | "saved by an older version … retrain and save again" | Files from before 5.0.0 cannot be opened. Retrain and save |
-| After opening a project without its catalogue and uploading the catalogue, the trained model is gone | Known issue in 5.2.1. Save projects with "include the catalogue" ticked, or keep the `.annzmodel` file for prediction |
+| After opening a project without its catalogue and uploading the catalogue, the trained model is gone | Known issue, not fixed yet (see the [bug fix log](../history/bug-fix-log.md)). Save projects with "include the catalogue" ticked, or keep the `.annzmodel` file for prediction |
 | Prediction says a column is missing | The new catalogue needs every input column (and mapped error column) with exactly the same name |
 
 ## Starting over
