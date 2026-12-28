@@ -203,7 +203,7 @@ so this adds a second one on top. Validation inputs are not perturbed.
 ## 6. Choosing a network
 
 The user can list up to 24 candidate networks (layouts, activations and,
-optionally, learning rates). Each is trained once for at most 80 epochs, with
+optionally, learning rates). Each is trained once for at most 100 epochs, with
 early stopping after 10 and a constant learning rate. The lowest validation
 loss wins, and the winner is then trained in full from the beginning.
 

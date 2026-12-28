@@ -198,7 +198,7 @@ class OptimiseBody(BaseModel):
     # The candidate rows as typed in the page, kept for redrawing them.
     network_candidates: Optional[List[Dict[str, Any]]] = None
     learning_rates: List[float] = [0.0003, 0.001]
-    max_epochs: int = Field(80, ge=1, le=1000)
+    max_epochs: int = Field(100, ge=1, le=1000)
     patience: Optional[int] = Field(10, ge=1, le=200)
 
 

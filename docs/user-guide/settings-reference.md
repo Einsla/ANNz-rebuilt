@@ -40,7 +40,7 @@ The order inside each block is random but fixed by the seed.
 | Hidden layers (per candidate) | one layer of 10 | 1 or 2 layers of 5 to 20 neurons suit a few inputs; edit them in the candidate's diagram (click a number to change it, **+** adds a layer, **×** removes one; 1 to 10 layers of 1 to 4096 neurons) |
 | Activation per layer | tanh | picked on the arrow into each hidden layer; the legacy README recommends `tanh`, `leaky_relu` or `relu`; to compare activations, add candidates that differ only in them |
 | Candidates | 1 | add more with **+ Add candidate** to compare layer sizes and depths |
-| Max epochs per candidate *(Advanced)* | 80 | short on purpose: it only ranks candidates |
+| Max epochs per candidate *(Advanced)* | 100 | short on purpose: it only ranks candidates |
 | Early-stopping patience per candidate *(Advanced)* | 10 | |
 | Also try different learning rates *(Advanced)* | off | off = every candidate uses the Train step's starting learning rate; on = tick rates to try (0.0003 and 0.001 ticked), and each network is tried with each rate |
 | Also use the scheduler in the comparison *(Advanced)* | off | off compares candidates at a constant learning rate |

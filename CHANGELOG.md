@@ -49,6 +49,9 @@ The release checklist is in
   readable; Stop unlocks them.
 - **Stop asks first** when a training run would be lost, and says how many
   networks are already trained. The model from before the run stays.
+- **Compare candidates** trains each candidate for up to 100 epochs by default
+  instead of 80. Saved results of 80-epoch comparisons are not reused for a
+  100-epoch one, because the ranking must compare like with like.
 - The training progress bar counts networks: one that stops early counts as
   finished, so the bar no longer lags behind.
 

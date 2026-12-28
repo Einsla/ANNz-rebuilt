@@ -190,7 +190,7 @@ says `saved` (reused) or `trained`. Any change to those settings means a fresh
 result. The folder survives **Train a new model**, and you can delete files in
 it at any time; they are only a time saver.
 
-Under **Advanced settings**: max epochs (80) and early-stopping patience (10) per candidate,
+Under **Advanced settings**: max epochs (100) and early-stopping patience (10) per candidate,
 **Also try different learning rates** (off = every candidate uses the Train
 step's starting learning rate), whether the comparison uses the
 learning-rate scheduler, and the Gaussian minimum sigma.

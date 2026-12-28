@@ -780,3 +780,11 @@ def test_training_job_reports_a_live_loss_curve(client):
     assert len(client.get("/api/job?since=5").json()["live"]["points"]) == 1
     _run(client, "/api/evaluate", {"split": "test"})
     assert "live" not in client.get("/api/job").json()
+
+
+def test_compare_candidates_default_epochs_agree(client):
+    # The page always sends its own box, so its default must match the server's.
+    from annz_rebuilt.webapp.server import OptimiseBody
+
+    assert OptimiseBody().max_epochs == 100
+    assert 'id="search-epochs" value="100"' in client.get("/").text
