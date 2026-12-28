@@ -20,6 +20,8 @@ The release checklist is in
 
 ## [Unreleased]
 
+## [5.12.1] - 2026-12-28
+
 ### Fixed
 - **Reopening a project saved without its catalogue no longer loses the
   trained model.** When you upload the same catalogue file, the app recognises

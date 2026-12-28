@@ -3,7 +3,7 @@
 How ANNzPlus Python turns a catalogue into predictions with uncertainties:
 the statistical model, the network, the training procedure, the committee, the
 error propagation and the evaluation. It is written for researchers who want
-to understand, check or cite the method. It describes version 5.12.0, with the
+to understand, check or cite the method. It describes version 5.12.1, with the
 defaults of the web app.
 
 New to machine learning? Start with the [ML guide](../learn/ml-guide.md).
