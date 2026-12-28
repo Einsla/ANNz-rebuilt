@@ -1,8 +1,8 @@
 """Start the local web app:  python -m annz_rebuilt.webapp
 
-The server listens only on this computer (127.0.0.1). Your browser opens the
-page as soon as the server is ready; close this window (or press Ctrl+C) to
-stop the server.
+The server listens only on this computer (127.0.0.1). Your browser opens a
+loading screen at once, which switches to the app when it is ready; close
+this window (or press Ctrl+C) to stop the server.
 
 Start-up is kept short on purpose: pandas (about a second to load) and
 PyTorch (several seconds, more for the GPU build) are not needed to show the
@@ -37,16 +37,14 @@ def _warm_up(page_shown: threading.Event) -> None:
     device_info()
 
 
-def _after_start(server, url: str, open_browser: bool, page_shown) -> None:
-    """Wait until the server answers, then open the page and warm up."""
+def _after_start(server, url: str, page_shown) -> None:
+    """Wait until the server answers, then warm up."""
     while not server.started:
         if server.should_exit:
             return
         time.sleep(0.05)
     print(f"ANNzPlus Python is running at {url}")
     print("Close this window or press Ctrl+C to stop.")
-    if open_browser:
-        webbrowser.open(url)
     _warm_up(page_shown)
 
 
@@ -55,11 +53,24 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--workspace", type=Path, default=DEFAULT_WORKSPACE)
     parser.add_argument(
-        "--no-browser",
-        action="store_true",
-        help="do not open the page (Run_ANNzPlus.bat opens a loading screen instead)",
+        "--no-browser", action="store_true", help="do not open the page"
     )
     options = parser.parse_args()
+    url = f"http://127.0.0.1:{options.port}/"
+
+    # Show the loading screen straight away, from this address, while the
+    # libraries below load (see early_page.py).
+    from .early_page import EarlyPage
+
+    early = EarlyPage(options.port)
+    if not early.start():
+        print(f"Port {options.port} is already in use: the app is probably")
+        print(f"already running. Opening {url}")
+        if not options.no_browser:
+            webbrowser.open(url)
+        return
+    if not options.no_browser:
+        webbrowser.open(early.url)
 
     # pandas loads later, in the background (see lazy_import.py).
     from . import lazy_import
@@ -71,16 +82,14 @@ def main() -> None:
     from .server import create_app
 
     app = create_app(options.workspace)
-    url = f"http://127.0.0.1:{options.port}/"
     print(f"Workspace folder: {options.workspace}")
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=options.port, log_level="warning")
     )
     threading.Thread(
-        target=_after_start,
-        args=(server, url, not options.no_browser, app.state.page_shown),
-        daemon=True,
+        target=_after_start, args=(server, url, app.state.page_shown), daemon=True
     ).start()
+    early.stop()  # the real app takes over the same address
     server.run()
 
 
