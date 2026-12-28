@@ -5,12 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Starting ANNzPlus Python...</title>
 <!--
-  Loading screen. Run_ANNzPlus.bat opens this file straight from the disk the
-  moment you start the app, while Python is still starting. It checks ten times
-  a second whether the app answers at http://127.0.0.1:8765/ and
-  then switches to it. The app page shows the same screen until it has
-  finished setting itself up, then fades it away. Nothing is sent anywhere
-  else.
+  Loading screen. The app serves it at http://127.0.0.1:8765/loading.html the
+  moment you start it (see early_page.py), while the rest of Python is still
+  starting, and it switches to the app as soon as GET /api/ready answers. The
+  app page then shows the same screen until it has finished setting itself
+  up, and fades it away. Nothing is sent anywhere else.
 -->
 <link rel="stylesheet" href="loading.css">
 <style>html, body { margin: 0; height: 100%; background: #05070f; }</style>
@@ -33,7 +32,9 @@
 <script src="loading-tips.js"></script>
 <script>
 "use strict";
-const APP = "http://127.0.0.1:8765/";
+// Served by the app itself (normal case); opened from the disk only by an
+// older launcher, which assumes the usual address.
+const APP = location.protocol.startsWith("http") ? location.origin + "/" : "http://127.0.0.1:8765/";
 const sky = GalaxySky.start(document.getElementById("sky"), 0);
 
 // Real progress is not known until the app answers, so the bar creeps
@@ -75,14 +76,23 @@ function updateBar() {
 }
 setInterval(updateBar, 100);
 
-// A small image request works from a file opened on the disk, where
-// ordinary page requests to another address are not allowed.
+// Ask the app's address ten times a second whether the app is ready.
+// While Python is starting, the loading-screen server answers 503; for a
+// moment in between nothing answers; then the app answers 200.
 function probe() {
   if (ready) return;
-  const img = new Image();
-  img.onload = handOver;
-  img.onerror = () => setTimeout(probe, 100);
-  img.src = APP + "api/ready?t=" + Date.now();
+  const again = () => setTimeout(probe, 100);
+  if (location.protocol.startsWith("http")) {
+    fetch(APP + "api/ready", { cache: "no-store" })
+      .then((response) => (response.ok ? handOver() : again()))
+      .catch(again);
+  } else {
+    // From the disk only an image may be asked for (older launcher).
+    const img = new Image();
+    img.onload = handOver;
+    img.onerror = again;
+    img.src = APP + "api/ready?t=" + Date.now();
+  }
 }
 function handOver() {
   if (ready) return;
@@ -90,7 +100,9 @@ function handOver() {
   // The app page shows the same screen and continues from this point:
   // the galaxy's turn, the bar and the tip.
   const state = [sky.seconds().toFixed(2), Math.floor(shown), tipIndex].join(",");
-  location.replace(APP + "#loading=" + state);
+  // "?v=..." makes it a new address each time, so the browser cannot use a
+  // copy of the app page it saved before an update.
+  location.replace(APP + "?v=" + Date.now() + "#loading=" + state);
 }
 probe();
 </script>

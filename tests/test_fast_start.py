@@ -129,3 +129,31 @@ def test_package_import_is_light():
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_early_page_serves_the_loading_screen_then_frees_the_port():
+    import socket
+    import urllib.error
+    import urllib.request
+
+    from annz_rebuilt.webapp.early_page import EarlyPage
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    early = EarlyPage(port)
+    assert early.start()
+    try:
+        page = urllib.request.urlopen(early.url, timeout=5).read().decode()
+        assert "loading-screen" in page
+        with pytest.raises(urllib.error.HTTPError) as answer:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ready", timeout=5)
+        assert answer.value.code == 503
+        # A second copy of the app sees the address is taken.
+        assert not EarlyPage(port).start()
+    finally:
+        early.stop()
+    # The real app can take the address straight away.
+    with socket.socket() as app:
+        app.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        app.bind(("127.0.0.1", port))

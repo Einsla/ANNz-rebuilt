@@ -7,6 +7,24 @@
 
 "use strict";
 
+// After an update a browser may still show a page (index.html) it saved
+// before, together with this newer app.js; the two then do not fit and
+// starting up fails. If that happens, load the page once more from a fresh
+// address, which no saved copy can match. At most once every 30 seconds,
+// so a real error does not make the page reload over and over.
+function reloadFreshOnce() {
+  const key = "annz-fresh-reload";
+  const last = Number(sessionStorage.getItem(key) || 0);
+  if (Date.now() - last < 30000) return false;
+  sessionStorage.setItem(key, String(Date.now()));
+  location.replace(`${location.pathname}?fresh=${Date.now()}`);
+  return true;
+}
+let startingUp = true;
+window.addEventListener("error", (event) => {
+  if (startingUp && event.filename && event.filename.includes("app.js")) reloadFreshOnce();
+});
+
 const $ = (id) => document.getElementById(id);
 let current = null; // the last state received from GET /api/state
 let filledForms = false; // fill form inputs from the saved state only once
@@ -3061,6 +3079,7 @@ document.addEventListener("mousedown", (event) => {
 buildSteps();
 // Fade the start-up cover away once the first state is drawn (two frames
 // later, so the browser has painted the finished page underneath).
+startingUp = false; // app.js ran to the end, so the page and app.js fit
 refresh()
   .catch((error) => notify(error.message, true))
   .finally(() =>
