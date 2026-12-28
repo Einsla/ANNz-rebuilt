@@ -3,7 +3,7 @@
 How ANNzPlus Python turns a catalogue into predictions with uncertainties:
 the statistical model, the network, the training procedure, the committee, the
 error propagation and the evaluation. It is written for researchers who want
-to understand, check or cite the method. It describes version 5.11.0, with the
+to understand, check or cite the method. It describes version 5.12.0, with the
 defaults of the web app.
 
 New to machine learning? Start with the [ML guide](../learn/ml-guide.md).
@@ -377,13 +377,23 @@ are close, the extra peaks add little.
   objects, in catalogue order, that have more than one peak. A dashed line marks
   the true value, and the position, width and probability of each peak are
   listed underneath. If no object has several peaks, no curve is drawn.
-- **Predict** draws no curves. The prediction file gives, for every galaxy, the
-  mean, the number of peaks, and the position, probability and width of up to
-  three peaks.
+- **Predict** says how many objects have more than one peak and draws the first four
+  of them, or the first four objects if none has several peaks. The density of any
+  other object can be drawn by its catalogue row. The prediction file gives, for
+  every galaxy, the mean, the number of peaks, and the position, probability and
+  width of up to three peaks.
 
-The full curve $p(y \mid x)$ of each new galaxy is not written to the file. In a
-Python script, `predict_modern_committee` returns the weights, means and widths of
-all the pooled Gaussians, from which it can be calculated exactly.
+**The full density is saved too.** By default, Predict writes a second file,
+`pdf_<time>.csv`, with the weight, mean and width of every pooled Gaussian of every
+galaxy, to seven significant digits. With $J = M \times K$ Gaussians (15 with the
+defaults) in the target's units, the PDF is
+
+```math
+p(y \mid x) = \sum_{j=1}^{J} w_j\ \mathcal{N}\big(y;\ \mu_j,\ \sigma_j^2\big)
+```
+
+The weights already include the $1/M$, and the widths already include the input
+errors where they are counted.
 
 ## 11. Evaluation
 
@@ -526,6 +536,8 @@ pd.DataFrame({"x": x, "y": y}).to_csv("two_answers.csv", index=False)
 - The split depends on the order of the rows, so keep the file unchanged. A
   project ZIP records the catalogue's SHA-256 fingerprint and refuses a
   different file.
+- A training run that is paused and resumed on the same computer goes on from the
+  saved weights, optimiser state and learning rate, as if it had not stopped.
 - Results on a CPU and a GPU, or with different PyTorch versions, can differ
   slightly.
 

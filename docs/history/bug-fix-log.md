@@ -12,8 +12,8 @@ recorded" or "not known", never guessed.
 
 | No. | Reported | Fixed | Bug | Status |
 |---|---|---|---|---|
-| [7](#7-blank-page-when-started-from-the-launcher) | 2026-12-28 18:57 | 2026-12-28 19:02 | Blank page when started from the launcher | Fixed, not in a numbered version yet |
-| [6](#6-page-updates-did-not-show-without-ctrlf5) | 2026-12-28 17:55 | 2026-12-28 17:58 | Page updates did not show without Ctrl+F5 | Fixed, not in a numbered version yet |
+| [7](#7-blank-page-when-started-from-the-launcher) | 2026-12-28 18:57 | 2026-12-28 19:02 | Blank page when started from the launcher | Fixed in 5.12.0 |
+| [6](#6-page-updates-did-not-show-without-ctrlf5) | 2026-12-28 17:55 | 2026-12-28 17:58 | Page updates did not show without Ctrl+F5 | Fixed in 5.12.0 |
 | [5](#5-split-check-training-header-out-of-line) | 2026-12-28 16:58 | 2026-12-28 17:00 | Split check: "Training" header out of line | Fixed in 5.11.0 |
 | [4](#4-train-step-showed-the-searchs-epochs-and-members) | not recorded | 2026-12-08 15:31 | Train step showed the search's epochs and members | Fixed in 5.6.0 |
 | [3](#3-learning-rate-box-did-not-show-the-search-winner) | not recorded | 2026-12-08 15:13 | Learning rate box did not show the search winner | Fixed in 5.5.0 |
@@ -30,7 +30,7 @@ containing them was released are not listed.
 
 - **Reported:** 2026-12-28 18:57
 - **Fixed:** 2026-12-28 19:01 to 19:02, tests added 19:16, on `main` since 19:49
-- **Status:** fixed; listed under Unreleased in the changelog. Confirmed working
+- **Status:** fixed in 5.12.0. Confirmed working
   with the real launcher at 19:49
 - **What went wrong:** after an update, starting the app from the launcher in
   Chrome left a page with only the header showing.
@@ -54,7 +54,7 @@ containing them was released are not listed.
 
 - **Reported:** 2026-12-28 17:55
 - **Fixed:** 2026-12-28 17:58, on `main` since 18:06
-- **Status:** fixed; listed under Unreleased in the changelog
+- **Status:** fixed in 5.12.0
 - **What went wrong:** after an update, the page could still look like the old
   version. Fix 5 was installed, but the header still looked out of line.
 - **Cause:** the app sent its page files without telling the browser to check

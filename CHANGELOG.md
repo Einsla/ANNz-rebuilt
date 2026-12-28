@@ -20,32 +20,7 @@ The release checklist is in
 
 ## [Unreleased]
 
-### Fixed
-- **The launcher could leave a blank page in Chrome.** The loading screen
-  was opened from the disk and switched to `http://127.0.0.1:8765/`, where
-  Chrome could show an `index.html` it had saved before the update together
-  with the new `app.js`; the page then stopped with only the header showing.
-  The app now serves the loading screen itself (a tiny standard-library
-  server, `webapp/early_page.py`, on the app's own port, handed over to the
-  real app when it is ready) and opens the browser on it; the switch goes to
-  a fresh address (`/?v=...`) that no saved copy can match; and if an old
-  copy is still mixed in, `app.js` reloads the page once from a fresh
-  address. Starting the app twice now just opens the running one.
-
-### Changed
-- **Lighter loading screen.** The galaxy animation now draws at most 30
-  frames a second, draws the still background once, and draws its stars in a
-  few batches instead of one by one. Before, it used enough CPU to slow the
-  app's own start by about 1.5 seconds on a laptop. The loading screen also
-  checks for the app ten times a second (was four), and the cover over the
-  app page fades in 0.35 s with no extra pause (was 0.25 s + 0.6 s); the page
-  can be clicked as soon as the fade starts.
-
-### Fixed
-- **No more stale page after an update.** The browser now checks whether the
-  page files (style.css, app.js and the rest) changed before using its saved
-  copy, so a fix shows without Ctrl+F5. An unchanged file costs only a short
-  "not modified" answer.
+## [5.12.0] - 2026-12-28
 
 ### Added
 - **Pause and resume training.** While training runs, the app saves its progress
@@ -68,12 +43,40 @@ The release checklist is in
   `write_modern_predictions_csv(..., pdf_path=...)` and `read_pdf_row`.
 
 ### Changed
+- **Lighter loading screen.** The galaxy animation now draws at most 30
+  frames a second, draws the still background once, and draws its stars in a
+  few batches instead of one by one. Before, it used enough CPU to slow the
+  app's own start by about 1.5 seconds on a laptop. The loading screen also
+  checks for the app ten times a second (was four), and the cover over the
+  app page fades in 0.35 s with no extra pause (was 0.25 s + 0.6 s); the page
+  can be clicked as soon as the fade starts.
 - The Predict step says which output the model has. With Gaussian output it
   explains that every object gets one peak and how to get several.
 - The uncertainty settings explain what the sigmas mean with mixture output.
 - **Clearer output choices.** They now read "Gaussian: one peak + learned width
   (simplest)" and "Mixture: several peaks, each with a learned width".
   Gaussian is still the default, but is no longer called the recommended one.
+
+### Fixed
+- **The launcher could leave a blank page in Chrome.** The loading screen
+  was opened from the disk and switched to `http://127.0.0.1:8765/`, where
+  Chrome could show an `index.html` it had saved before the update together
+  with the new `app.js`; the page then stopped with only the header showing.
+  The app now serves the loading screen itself (a tiny standard-library
+  server, `webapp/early_page.py`, on the app's own port, handed over to the
+  real app when it is ready) and opens the browser on it; the switch goes to
+  a fresh address (`/?v=...`) that no saved copy can match; and if an old
+  copy is still mixed in, `app.js` reloads the page once from a fresh
+  address. Starting the app twice now just opens the running one.
+- **No more stale page after an update.** The browser now checks whether the
+  page files (style.css, app.js and the rest) changed before using its saved
+  copy, so a fix shows without Ctrl+F5. An unchanged file costs only a short
+  "not modified" answer.
+
+### Documentation
+- The methodology says how Predict shows and saves the full PDF, and that a
+  paused run gives the same result as an uninterrupted one.
+- New dated [bug fix log](docs/history/bug-fix-log.md).
 
 ## [5.11.0] - 2026-12-28
 
