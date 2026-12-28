@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -357,3 +358,73 @@ def test_mixture_through_the_web_app(tmp_path):
         state = other.get("/api/state").json()["state"]
         assert (state["output_mode"], state["n_components"]) == ("mixture", 3)
         _run(other, "/api/evaluate", {"split": "test"})
+
+
+def _write_pdf_file(path):
+    """Two galaxies (row 2 was skipped), two targets, two Gaussians each."""
+    header = ["source_row"] + [
+        f"{t}_{part}{n}"
+        for t in ("z", "size")
+        for n in (1, 2)
+        for part in ("weight", "mean", "sigma")
+    ]
+    one = [1, 0.6, 0.3, 0.05, 0.4, 2.0, 0.1, 0.5, 5, 1, 0.5, 5.5, 1]
+    three = [3, 0.5, 1.0, 0.1, 0.5, 1.0, 0.1, 0.2, 7, 2, 0.8, 7, 1]
+    lines = [",".join(map(str, line)) for line in (header, one, three)]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return header, one
+
+
+def test_pdf_viewer_curves_from_one_line(tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from annz_rebuilt.webapp import create_app
+
+    header, one = _write_pdf_file(tmp_path / "pdf_x.csv")
+    # No model or catalogue is needed.
+    with TestClient(create_app(tmp_path / "work")) as client:
+        body = {"header": header, "line": [str(v) for v in one]}
+        z, size = client.post("/api/pdf-curves", json=body).json()
+        assert (z["target"], size["target"]) == ("z", "size")
+        assert [round(p["centre"], 3) for p in z["peaks"]] == [0.3, 2.0]
+        assert len(size["peaks"]) == 1
+        # The Gaussians add up to the curve.
+        parts = np.sum([g["density"] for g in z["gaussians"]], axis=0)
+        assert np.allclose(parts, z["density"])
+        bad_header = {**body, "header": ["source_row", "z_prediction"]}
+        bad_lines = [one[:-1], [*one[:-1], 0], [*one[:-1], "x"], [*one[:-1], "nan"]]
+        for wrong in [bad_header] + [
+            {**body, "line": [str(v) for v in line]} for line in bad_lines
+        ]:
+            assert client.post("/api/pdf-curves", json=wrong).status_code == 400
+        for name in ("pdf-viewer.html", "pdf-viewer.js", "plot_pdf.py"):
+            assert client.get(f"/{name}").status_code == 200
+
+
+def test_plot_script_draws_the_same_density(tmp_path, capsys):
+    import runpy
+
+    import annz_rebuilt.webapp
+
+    path = tmp_path / "pdf_x.csv"
+    _write_pdf_file(path)
+    folder = Path(annz_rebuilt.webapp.__file__).parent / "static"
+    script = runpy.run_path(str(folder / "plot_pdf.py"))
+    curves = read_pdf_row(path, 1)
+    for curve in curves:
+        mixture = script["read_galaxy"](path, 1)[curve["target"]]
+        assert np.allclose(script["density"](curve["x"], *mixture), curve["density"])
+        x = script["plotting_range"](*mixture)
+        assert x[0] < curve["peaks"][0]["centre"] < x[-1]
+    with pytest.raises(ValueError, match="Row 2 is not in this file"):
+        script["read_galaxy"](path, 2)
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    picture = tmp_path / "out.png"
+    script["main"]([str(path), "1", "3", "--gaussians", "--save", str(picture)])
+    assert picture.stat().st_size > 10_000
+    with pytest.raises(SystemExit):
+        script["main"]([str(path), "2"])
+    assert "Row 2 is not in this file" in capsys.readouterr().err

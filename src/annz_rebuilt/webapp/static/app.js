@@ -1660,7 +1660,8 @@ function render() {
       return (
         `<li><a href="/api/download/predictions/${name}">${name}</a>` +
         (current.pdf_files.includes(pdf)
-          ? ` and its full PDFs: <a href="/api/download/predictions/${pdf}">${pdf}</a>`
+          ? ` and its full PDFs: <a href="/api/download/predictions/${pdf}">${pdf}</a>` +
+            ` (<a href="pdf-viewer.html?file=${encodeURIComponent(pdf)}" target="_blank" rel="noopener">view the graphs</a>)`
           : "") +
         "</li>"
       );

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PDF graph viewer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>PDF graph viewer</h1>
+    <p class="muted">Graphs of the probability density functions (PDFs) that a mixture model predicted</p>
+  </div>
+  <div class="top-actions"><a class="button secondary" href="/">&#8962; Main app</a></div>
+</header>
+
+<main class="viewer">
+  <section>
+    <h2>1. Choose a file</h2>
+    <div class="row">
+      <label id="saved-label" hidden>Saved in the app <select id="saved-files"></select></label>
+      <label class="button secondary">Open a file from this computer<input type="file" id="own-file" accept=".csv" class="visually-hidden"></label>
+    </div>
+    <p class="hint" id="file-note" role="status">Choose a <code>pdf_&lt;time&gt;.csv</code> file from the Predict step.</p>
+  </section>
+
+  <section id="graph-step" hidden>
+    <h2>2. Choose a galaxy</h2>
+    <form id="row-form" class="row">
+      <button type="button" class="secondary" id="previous">&#9664; Previous</button>
+      <label>Catalogue row <input type="number" id="row" min="1" step="1" required></label>
+      <button type="submit">Show</button>
+      <button type="button" class="secondary" id="next">Next &#9654;</button>
+      <label><input type="checkbox" id="show-gaussians"> Show each Gaussian</label>
+    </form>
+    <p class="hint" id="row-note" role="status"></p>
+    <div id="graphs"></div>
+  </section>
+
+  <section>
+    <h2>Draw it in Python instead</h2>
+    <p>This small script draws the same graph from the same file. It works without the app and needs only numpy and matplotlib.</p>
+    <pre id="python-example"></pre>
+    <a class="button secondary" href="plot_pdf.py" download>Download plot_pdf.py</a>
+  </section>
+</main>
+<script src="pdf-viewer.js"></script>
+</body>
+</html>

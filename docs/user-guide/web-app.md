@@ -305,6 +305,24 @@ number in **Show catalogue row** to see the PDF of any object. This needs the
 full PDFs to be saved, which is on by default. With Gaussian output every
 object has exactly one peak, so no PDFs are drawn.
 
+#### PDF graph viewer
+
+The viewer is a page of its own for turning a saved `pdf_<time>.csv` file back
+into graphs. Open it from **View saved PDF graphs** on the start screen, or
+from **view the graphs** beside a file in the Predict step. It needs no trained
+model.
+
+1. Pick a file the app has written, or open one from your computer.
+2. Type a catalogue row, or go through the galaxies with **Previous** and
+   **Next**.
+
+Move the mouse over the curve to read off values. **Show each Gaussian** draws
+the separate bell curves that add up to the PDF, and the table under the graph
+lists their weights, means and sigmas. **Save picture (PNG)** saves the graph
+for a report. The same page offers a
+[Python script](saved-files.md#full-pdfs-mixture-output) that draws the graph
+without the app.
+
 ### 8. Save
 
 - **Download trained model (.annzmodel)**: enough to predict later without

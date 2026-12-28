@@ -20,6 +20,14 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Added
+- **PDF graph viewer**: a separate page that opens a saved `pdf_<time>.csv`
+  file and draws the predicted PDF of any galaxy, with its Gaussians, a value
+  read-out and a PNG download. It needs no trained model. Open it from the
+  start screen or from the file list in the Predict step.
+- `plot_pdf.py`, a small stand-alone Python script that draws the same graphs
+  from the same file with numpy and matplotlib.
+
 ## [5.12.1] - 2026-12-28
 
 ### Fixed
