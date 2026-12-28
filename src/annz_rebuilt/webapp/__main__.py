@@ -30,8 +30,8 @@ def _warm_up(page_shown: threading.Event) -> None:
     page is not slowed down by the loading.
     """
     page_shown.wait(timeout=5)
-    from . import lazy_import
     from ..neural_network import device_info
+    from . import lazy_import
 
     lazy_import.load("pandas")
     device_info()
