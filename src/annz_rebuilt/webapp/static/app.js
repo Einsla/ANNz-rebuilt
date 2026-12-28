@@ -48,7 +48,9 @@ async function api(method, url, body) {
     const detail = Array.isArray(data.detail)
       ? data.detail.map((d) => `${d.loc.slice(-1)}: ${d.msg}`).join("; ")
       : data.detail;
-    throw new Error(detail || `${response.status} ${response.statusText}`);
+    const error = new Error(detail || `${response.status} ${response.statusText}`);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -1518,7 +1520,11 @@ function render() {
     : '<p class="muted">No model loaded yet.</p>';
 
   // Data
-  $("catalogue-name").textContent = s.catalogue_name ? `Current: ${s.catalogue_name}` : "";
+  $("catalogue-name").textContent = s.catalogue_name
+    ? `Current: ${s.catalogue_name}`
+    : s.missing_catalogue_name
+      ? `This project was made with ${s.missing_catalogue_name}. Upload the same file to keep its split and trained model.`
+      : "";
   drawTable("preview", current.preview);
   $("variable-choice").hidden = !s.columns.length;
   $("save-selection").hidden = !s.columns.length;
@@ -2620,7 +2626,21 @@ $("open-project").onchange = () => {
   act(() => api("POST", "/api/open/project", uploadForm("open-project")));
 };
 
-$("upload-catalogue").onclick = () => act(() => api("POST", "/api/catalogue", uploadForm("catalogue-file")));
+// The same catalogue again keeps the split and the trained model. A different
+// one would clear them: the server then answers 428 and changes nothing, so
+// ask before sending it again with replace=true.
+$("upload-catalogue").onclick = () =>
+  act(async () => {
+    try {
+      return await api("POST", "/api/catalogue", uploadForm("catalogue-file"));
+    } catch (error) {
+      if (error.status !== 428) throw error;
+      if (!confirm(`${error.message}\n\nUse this file anyway? Press Cancel to keep everything as it is.`)) {
+        return { message: "Nothing was changed. The split and trained model are kept." };
+      }
+      return api("POST", "/api/catalogue?replace=true", uploadForm("catalogue-file"));
+    }
+  });
 
 $("save-selection").onclick = () =>
   act(() => api("POST", "/api/selection", { inputs: pickers.inputs.values(), targets: pickers.targets.values() }));

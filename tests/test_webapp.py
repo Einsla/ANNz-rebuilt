@@ -210,6 +210,92 @@ def test_modern_committee_flow_through_the_api(client, tmp_path):
         _run(other, "/api/evaluate", {"split": "validation"})
 
 
+def _open_project_without_its_catalogue(client, app_folder, change=None):
+    """Train, save a project ZIP without the catalogue and open it elsewhere."""
+    data = _prepare(client)
+    _run(client, "/api/train", {"epochs": 2, "learning_rate": 0.01, "members": 1})
+    blob = client.get("/api/download/project?include_data=false").content
+    if change:
+        blob = change(blob)
+    other = TestClient(create_app(app_folder))
+    files = {"file": ("p.zip", blob, "application/zip")}
+    message = _run(other, "/api/open/project", files=files)["message"]
+    assert "galaxies.csv" in message
+    state = other.get("/api/state").json()
+    assert state["has_model"] and not state["has_catalogue"]
+    return other, data, state
+
+
+def test_same_catalogue_keeps_the_model_of_a_reopened_project(client, tmp_path):
+    other, data, before = _open_project_without_its_catalogue(client, tmp_path / "b")
+    assert before["state"]["missing_catalogue_name"] == "galaxies.csv"
+
+    # Saving it again before the upload still says which catalogue it needs.
+    again = other.get("/api/download/project?include_data=false").content
+    with zipfile.ZipFile(io.BytesIO(again)) as archive:
+        manifest = json.loads(archive.read("project.json"))
+    assert manifest["data_source_name"] == "galaxies.csv"
+    assert manifest["data_source_sha256"] == before["state"]["catalogue_sha256"]
+
+    # The name does not matter, only the contents.
+    files = {"file": ("renamed.csv", data, "text/csv")}
+    _run(other, "/api/catalogue", files=files)
+    after = other.get("/api/state").json()
+    assert after["has_catalogue"] and after["has_model"]
+    assert after["state"]["missing_catalogue_name"] is None
+    for key in ("preparation", "inputs", "targets", "training_config"):
+        assert after["state"][key] == before["state"][key]
+    assert after["tables"]["history"] == before["tables"]["history"]
+    _run(other, "/api/evaluate", {"split": "test"})
+
+
+def test_different_catalogue_is_refused_until_confirmed(client, tmp_path):
+    other, data, before = _open_project_without_its_catalogue(client, tmp_path / "b")
+    different = {"file": ("new.csv", _catalogue(seed=1), "text/csv")}
+    response = other.post("/api/catalogue", files=different)
+    assert response.status_code == 428
+    assert "the data split and the trained model" in response.json()["detail"]
+    # Nothing has changed, and the right file is still recognised.
+    assert other.get("/api/state").json() == before
+    _run(other, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+    assert other.get("/api/state").json()["has_model"]
+
+    # The same bytes under the wrong extension would be read as one column.
+    wrong = {"file": ("galaxies.tsv", data, "text/csv")}
+    assert other.post("/api/catalogue", files=wrong).status_code == 428
+
+    # Confirmed: a new analysis starts, as before.
+    _run(other, "/api/catalogue?replace=true", files=different)
+    state = other.get("/api/state").json()
+    assert state["state"]["catalogue_name"] == "new.csv"
+    assert not state["has_model"] and state["preparation"] is None
+    # With nothing left to lose there is no question.
+    _run(other, "/api/catalogue", files={"file": ("galaxies.csv", data, "text/csv")})
+
+
+def test_project_without_a_fingerprint_asks_before_clearing(client, tmp_path):
+    def forget_fingerprint(blob):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(blob)) as old, zipfile.ZipFile(out, "w") as new:
+            for name in old.namelist():
+                content = old.read(name)
+                if name == "project.json":
+                    manifest = json.loads(content)
+                    manifest["data_source_sha256"] = None
+                    content = json.dumps(manifest).encode()
+                new.writestr(name, content)
+        return out.getvalue()
+
+    other, data, _ = _open_project_without_its_catalogue(
+        client, tmp_path / "b", forget_fingerprint
+    )
+    files = {"file": ("galaxies.csv", data, "text/csv")}
+    response = other.post("/api/catalogue", files=files)
+    assert response.status_code == 428
+    assert "cannot be checked" in response.json()["detail"]
+    assert other.get("/api/state").json()["has_model"]
+
+
 def test_point_baseline_continues_and_settings_changes_clear_the_model(client):
     _prepare(client)
     _run(client, "/api/settings", {"output_mode": "point"})

@@ -37,9 +37,10 @@ A project ZIP holds:
 | `candidates/` | the saved result of each compared network (one JSON file each) made from this catalogue; opening the project adds them to the workspace's `candidates` folder, keeping files already there |
 
 Open it with **Open a saved project** on the start screen. If the catalogue is
-not inside, upload the identical file when asked. The app checks its SHA-256
-fingerprint so that saved splits, scaling and weights are never reused with a
-different catalogue by mistake.
+not inside, upload the identical file when asked: the split and the trained
+model are kept. The app checks its SHA-256 fingerprint so that saved splits,
+scaling and weights are never reused with a different catalogue by mistake. If
+the file is different, the app asks before it clears them.
 
 Untick "include the catalogue" for a small archive with everything except the
 data. Settings ZIPs saved by versions before 5.6.2 are the same kind of

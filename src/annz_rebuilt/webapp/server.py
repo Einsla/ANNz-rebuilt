@@ -10,6 +10,7 @@ reachable from other computers.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import math
@@ -562,14 +563,60 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
     # -- step 1: catalogue and variables -----------------------------------------
 
+    def is_current_catalogue(upload, name: str) -> bool:
+        """Whether an uploaded file is the catalogue this analysis was made with.
+
+        Compares the SHA-256 fingerprint, which an opened project brings along
+        even when its ZIP has no catalogue inside. The columns in use are
+        checked too: the same bytes under another extension (.csv or .tsv)
+        would be read with the wrong separator.
+        """
+        expected = ws.state["catalogue_sha256"]
+        if not expected:
+            return False
+        digest = hashlib.sha256()
+        first_line = upload.readline()
+        digest.update(first_line)
+        while block := upload.read(1024 * 1024):
+            digest.update(block)
+        upload.seek(0)
+        if digest.hexdigest() != expected:
+            return False
+        separator = "\t" if name.lower().endswith(".tsv") else ","
+        try:
+            header = pd.read_csv(io.BytesIO(first_line), sep=separator, nrows=0)
+        except ValueError:  # an empty or unreadable header line
+            return False
+        columns = {str(c).lstrip("#").strip() for c in header.columns}
+        return columns.issuperset(ws.state["inputs"] + ws.state["targets"])
+
     @app.post("/api/catalogue")
-    def upload_catalogue(file: UploadFile = UPLOADED_FILE):
+    def upload_catalogue(file: UploadFile = UPLOADED_FILE, replace: bool = False):
+        """Store the training catalogue.
+
+        The same file again keeps the split and the trained model. A different
+        file clears them, so it is refused with status 428 (nothing changes)
+        until the request is repeated with ``replace=true``.
+        """
         require_idle()
         name = Path(file.filename or "catalogue.csv").name
         if not name.lower().endswith((".csv", ".tsv")):
             fail("Upload a .csv or .tsv file with a header row.")
         with ws.lock:
-            was_loaded = ws.state["model_loaded"]
+            keep = ws.state["model_loaded"] or is_current_catalogue(file.file, name)
+            if not keep and not replace:
+                lost = ["the data split"] if ws.state["preparation"] else []
+                if ws.has_checkpoint:
+                    lost.append("the trained model")
+                if lost:
+                    reason = (
+                        f"{name} is not the same file as the catalogue this "
+                        "analysis was made with."
+                        if ws.state["catalogue_sha256"]
+                        else f"This project does not say which catalogue it was "
+                        f"made with, so {name} cannot be checked."
+                    )
+                    fail(f"{reason} Using it clears {' and '.join(lost)}.", 428)
             ws.store_catalogue(file.file, name)
             try:
                 header = pd.read_csv(ws.catalogue_path, sep=ws.separator, nrows=5)
@@ -581,7 +628,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             if len(set(columns)) != len(columns):
                 fail("Column names must be unique after removing a leading #.")
             ws.state["columns"] = columns
-            if not was_loaded:
+            if not keep:
                 # A new training catalogue invalidates splits and trained models.
                 ws.state["inputs"] = [c for c in ws.state["inputs"] if c in columns]
                 ws.state["targets"] = [c for c in ws.state["targets"] if c in columns]
@@ -1676,7 +1723,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             data_preparation_config=preparation.to_config_dict()
             if preparation
             else None,
-            data_source_name=ws.state["catalogue_name"],
+            data_source_name=ws.state["catalogue_name"]
+            or ws.state["missing_catalogue_name"],
             data_source_bytes=data,
             data_source_sha256=ws.state["catalogue_sha256"],
             quality_summary=None if settings_only else ws.read_table("quality"),
@@ -1766,6 +1814,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.state["columns"] = [
                     str(c).lstrip("#").strip() for c in header.columns
                 ]
+            else:
+                # Remember which file belongs to this project, so that
+                # uploading it keeps the split and the trained model.
+                ws.state["catalogue_sha256"] = project.data_source_sha256
+                ws.state["missing_catalogue_name"] = project.data_source_name
             restore_common(project.architecture, project.training_config or {})
             ws.state["preparation"] = project.data_preparation
             ws.checkpoint = project.checkpoint_bytes
@@ -1783,7 +1836,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             ws.save()
         message = "Project opened."
         if project.data_source_bytes is None:
-            message += " It has no catalogue inside: upload the same catalogue file."
+            named = f" ({project.data_source_name})" if project.data_source_name else ""
+            message += (
+                f" It has no catalogue inside: upload the same catalogue file{named}"
+                " to keep its split and trained model."
+            )
         return {"ok": True, "message": message}
 
     @app.post("/api/open/model")
