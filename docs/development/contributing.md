@@ -45,6 +45,8 @@ supported Python (3.9 and 3.14).
 2. Make the change with tests. Keep the library free of web-app code.
 3. Update the docs that describe the change (see the map in
    [docs/README.md](../README.md)) and add a CHANGELOG entry.
+   For a bug fix, also add a report to the
+   [bug fix log](../history/bug-fix-log.md).
 4. Run the checks, then merge into `main`.
 
 Write docs for a reader who knows Python but not machine learning: plain
