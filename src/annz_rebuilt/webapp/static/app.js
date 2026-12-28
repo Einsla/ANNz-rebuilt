@@ -2905,7 +2905,21 @@ $("save-network").onclick = () => {
 // Changing the output or the sigma floor changes the network, so the server
 // clears any trained model; the other safeguards only affect future training.
 document.querySelectorAll('input[name="output"]').forEach((radio) => {
-  radio.onchange = () => act(() => api("POST", "/api/settings", { output_mode: radio.value }));
+  radio.onchange = () => {
+    // The choices look like tabs, so a click may only be meant as a look: ask
+    // before it costs a trained model.
+    if (
+      current.has_model &&
+      !confirm(
+        `Change the output to ${OUTPUT_NAMES[radio.value]}? The trained model and its results are cleared and must be ` +
+          "trained again (save them first in the Save step if you need them).",
+      )
+    ) {
+      render(); // back to the tab that was open
+      return;
+    }
+    act(() => api("POST", "/api/settings", { output_mode: radio.value }));
+  };
 });
 $("n-components").onchange = () =>
   act(() => api("POST", "/api/settings", { n_components: Number($("n-components").value) }));

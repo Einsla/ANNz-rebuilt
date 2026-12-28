@@ -132,7 +132,9 @@ end; nothing in the app uses them to make a choice.
 
 ### 4. Describe the network
 
-Choose the **output**:
+Choose the **output** with the three tabs at the top of the step. The open tab
+is the output that is trained. If you already have a trained model, the app
+asks before changing the output, because the model is then cleared.
 
 - **Gaussian** (default, simplest): each network predicts one peak, a value
   and its own uncertainty (`sigma_learned`).

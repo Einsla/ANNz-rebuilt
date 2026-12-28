@@ -230,13 +230,28 @@
 
     <!-- Network ---------------------------------------------------------->
     <section id="step-network" data-title="Describe the network"
-             data-todo="Describe one network and click Use this network, or add candidates and click Compare candidates.">
-      <h3>Output</h3>
-      <div class="row" id="output-choice">
-        <label><input type="radio" name="output" value="gaussian"> Gaussian: one peak + learned width (simplest)</label>
-        <label><input type="radio" name="output" value="mixture"> Mixture: several peaks, each with a learned width</label>
-        <label><input type="radio" name="output" value="point"> Point (baseline)</label>
+             data-todo="Choose an output tab, describe one network and click Use this network, or add candidates and click Compare candidates.">
+      <h3 id="output-title">Output: choose one</h3>
+      <p class="hint">Click a tab to choose what the network predicts. The open tab is the one that is trained.</p>
+      <!-- Radio buttons drawn as tabs: opening a tab picks that output. -->
+      <div class="output-tabs" id="output-choice" role="radiogroup" aria-labelledby="output-title">
+        <label class="output-tab">
+          <input type="radio" name="output" value="gaussian">
+          <span class="output-tab-mark" aria-hidden="true"></span>
+          <span><strong>Gaussian</strong><small>one peak + learned width (default)</small></span>
+        </label>
+        <label class="output-tab">
+          <input type="radio" name="output" value="mixture">
+          <span class="output-tab-mark" aria-hidden="true"></span>
+          <span><strong>Mixture</strong><small>several peaks, each with a width</small></span>
+        </label>
+        <label class="output-tab">
+          <input type="radio" name="output" value="point">
+          <span class="output-tab-mark" aria-hidden="true"></span>
+          <span><strong>Point</strong><small>one value, no width (baseline)</small></span>
+        </label>
       </div>
+      <div class="output-panel">
       <p class="hint" id="output-help"></p>
       <div class="row mixture-only">
         <label>Gaussians per target <span class="term" tabindex="0" data-tip="How many Gaussians each network may combine for one target. 3 covers two separate answers plus one spare for an uneven shape; unused ones get a weight near 0. Changing it clears any trained model.">?</span>
@@ -276,6 +291,7 @@
         <h3>Candidate comparison</h3>
         <p class="hint" id="candidate-cache-note"></p>
         <div id="optimisation" class="table-wrap"></div>
+      </div>
       </div>
     </section>
 

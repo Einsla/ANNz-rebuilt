@@ -147,6 +147,33 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .checklist { display: flex; flex-direction: column; gap: 0.2rem; max-height: 14rem; overflow: auto; }
 .checklist.inline { flex-direction: row; flex-wrap: wrap; gap: 1rem; max-height: none; }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
+/* Output choice (Network step): radio buttons drawn as folder tabs on top of
+   the panel they belong to. The open tab is the chosen output. */
+.output-tabs { display: flex; gap: 0.35rem; margin-top: 0.8rem; padding: 0 0.8rem; }
+.output-tabs .output-tab {
+  position: relative; flex: 1 1 0; display: flex; flex-direction: row; align-items: center; gap: 0.6rem;
+  margin-bottom: -2px; padding: 0.6rem 0.9rem; box-sizing: border-box; cursor: pointer;
+  border: 2px solid var(--line); border-bottom-color: var(--accent); border-radius: 10px 10px 0 0;
+  background: var(--page); color: var(--muted);
+}
+.output-tab input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.output-tab strong { display: block; font-size: 1.02rem; }
+.output-tab small { font-size: 0.8rem; }
+.output-tab-mark {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.15rem; height: 1.15rem;
+  box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; font-size: 0.75rem; font-weight: 700;
+}
+.output-tab:hover { background: var(--accent-soft); color: var(--accent); }
+.output-tabs .output-tab:has(input:checked) {
+  z-index: 1; background: var(--paper); color: var(--ink); border-color: var(--accent); border-bottom-color: var(--paper);
+  box-shadow: inset 0 4px 0 var(--accent);
+}
+.output-tab:has(input:checked) strong { color: var(--accent); }
+.output-tab:has(input:checked) .output-tab-mark { background: var(--accent); border-color: var(--accent); color: white; }
+.output-tab:has(input:checked) .output-tab-mark::after { content: "\2713"; }
+.output-tab:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.step-fields:disabled .output-tab { cursor: not-allowed; opacity: 0.6; }
+.output-panel { border: 2px solid var(--accent); border-radius: 10px; padding: 0.5rem 1.1rem 1rem; }
 .candidate-row { margin: 0.4rem 0; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .candidate-head { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
 button.danger { background: var(--paper); color: var(--bad); border-color: var(--bad); }
@@ -301,6 +328,9 @@ td:first-child, th:first-child { text-align: left; }
 @media (max-width: 760px) {
   .columns.two { grid-template-columns: 1fr; }
   main, .top, .steps, .start { padding-left: 1rem; padding-right: 1rem; }
+  .output-tabs { padding: 0 0.4rem; }
+  .output-tabs .output-tab { padding: 0.5rem; }
+  .output-tab small { display: none; }
 }
 
 /* Column picker (Data step): search, Select all / Clear, highlight + tick. */

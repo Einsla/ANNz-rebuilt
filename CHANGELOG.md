@@ -20,6 +20,14 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Changed
+- **The output choice is now three tabs.** In Describe the network, Gaussian,
+  Mixture and Point are tabs on top of the network settings, so the choice is
+  easy to see. The open tab is the output that is trained; Gaussian stays the
+  default.
+- Changing the output asks first when there is a trained model, because the
+  change clears it.
+
 ## [5.12.1] - 2026-12-28
 
 ### Fixed
