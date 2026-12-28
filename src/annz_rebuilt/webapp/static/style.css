@@ -348,6 +348,10 @@ output.readout.over { color: var(--bad); border-color: var(--bad); background: #
 table.split-check th { position: static; }
 table.split-check th.group { text-align: center; border-bottom: 2px solid var(--line); }
 table.split-check .left { text-align: left; }
+/* The second header row starts with "Training ★" (variable and role span
+   both rows), so the usual "first column is left-aligned" rule must not
+   apply to it: every sub-header lines up with its right-aligned numbers. */
+table.split-check thead tr + tr th, table.split-check thead tr + tr th:first-child { text-align: right; padding-left: 0.6rem; }
 /* Error columns: label, own search box, then the choice. */
 /* Error-column matching table: Input | Error column | Status. Status uses an
    icon and a word as well as colour: amber lightbulb = suggested (matched
