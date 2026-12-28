@@ -251,6 +251,16 @@ td:first-child, th:first-child { text-align: left; }
 }
 .job-text { flex: 1; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job progress { width: 14rem; }
+.job-left { font-size: 0.88rem; white-space: nowrap; }
+
+/* Live panel on the Train step while a training job runs. */
+.live { scroll-margin-bottom: 5rem; margin-top: 1rem; padding: 0.2rem 1.2rem 0.4rem; border: 1px solid var(--line); border-radius: 10px; }
+.live-figures { display: flex; flex-wrap: wrap; gap: 0.6rem 2.2rem; margin: 0.6rem 0; }
+.live-figures dt { color: var(--muted); font-size: 0.8rem; }
+.live-figures dd { margin: 0.1rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.live .chart { min-height: 17rem; }
+.chart .earlier { opacity: 0.25; }
+.notify-choice { display: inline-block; margin-top: 0.4rem; }
 
 @media (max-width: 760px) {
   .columns.two { grid-template-columns: 1fr; }

@@ -15,6 +15,8 @@ import traceback
 import uuid
 from typing import Any, Callable
 
+from .live import TrainingProgress
+
 
 class JobCancelled(Exception):
     """Raised inside a job's progress callback when the user presses Stop."""
@@ -25,6 +27,8 @@ class JobRunner:
         self._lock = threading.Lock()
         self._job: dict[str, Any] | None = None
         self._cancel = threading.Event()
+        # Set by a training job: live figures for the Train step (live.py).
+        self.live: TrainingProgress | None = None
 
     @property
     def busy(self) -> bool:
@@ -37,6 +41,7 @@ class JobRunner:
             if self._job is not None and self._job["status"] == "running":
                 raise RuntimeError("Another task is still running. Wait or stop it.")
             self._cancel.clear()
+            self.live = None
             self._job = {
                 "id": uuid.uuid4().hex,
                 "kind": kind,

@@ -284,6 +284,20 @@
         <button id="train" class="primary">Train</button>
       </div>
       <p class="hint" id="members-help"></p>
+      <label class="notify-choice"><input type="checkbox" id="notify-done"> Notify me when training finishes</label>
+      <p class="hint" id="notify-help" hidden></p>
+      <div id="live-training" class="live" hidden>
+        <h3>Training now</h3>
+        <dl class="live-figures">
+          <div><dt>Network</dt><dd id="live-network"></dd></div>
+          <div><dt>Epoch</dt><dd id="live-epoch"></dd></div>
+          <div><dt>Time left</dt><dd id="live-left"></dd></div>
+          <div><dt>Time so far</dt><dd id="live-elapsed"></dd></div>
+          <div><dt>Lowest validation loss</dt><dd id="live-best"></dd></div>
+        </dl>
+        <div id="live-chart" class="chart"></div>
+        <p class="hint" id="live-hint"></p>
+      </div>
       <details class="advanced"><summary>Advanced settings</summary>
         <div class="row">
           <label>Early-stopping patience (0 = off) <span class="term" tabindex="0" data-tip="Training stops when the validation loss has not improved for this many epochs, and the best epoch is kept. Needs a validation split.">?</span>
@@ -411,6 +425,7 @@
 
 <footer class="job" id="job" hidden>
   <div class="job-text"><strong id="job-kind"></strong> <span id="job-message"></span></div>
+  <span id="job-left" class="job-left"></span>
   <progress id="job-progress" max="1" value="0"></progress>
   <button id="job-cancel" class="secondary">Stop</button>
 </footer>

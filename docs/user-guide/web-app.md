@@ -217,6 +217,20 @@ training says whether it stopped early and which epoch was kept. The chart
 shows training and validation loss per epoch, and the learning rate on a
 log axis when the scheduler is on.
 
+While training runs, **Training now** draws the same chart live, for the
+network being trained (earlier ones are faint), with the network and epoch
+number, the lowest validation loss so far and the time left. Nobody can know
+when early stopping will end a network, so the time left says "at most" until
+the first network has finished, then "about", based on how many epochs the
+finished networks needed. You can reload the page or open another step; the
+panel and the training carry on. If you press **Stop**, nothing from that run
+is kept.
+
+With **Notify me when training finishes** ticked, the browser shows a
+notification if you are in another window by then (allow it when the browser
+asks). Keep the app's tab open; in a background tab the notification can come
+up to a minute late. The tab's title shows the progress too.
+
 Under **Advanced settings**: early-stopping patience, the starting learning
 rate, training-input noise from the error columns, the Gaussian safeguards,
 the compute device (Auto, CPU or GPU) and the learning-rate scheduler. See the [settings reference](settings-reference.md).

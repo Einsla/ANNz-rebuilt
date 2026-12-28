@@ -18,6 +18,21 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Added
+- **Live training panel** on the Train step. While training runs it draws the
+  training and validation loss (and the learning rate) epoch by epoch, with
+  the networks already trained as faint lines, so overfitting or a stuck run
+  shows early. Reloading the page brings the whole curve back.
+- **Time left**, in the panel and in the progress bar. With early stopping it
+  reads "at most" until the first network has finished, and "about" once the
+  length of a finished network is known.
+- **Notify me when training finishes** (on by default; the browser asks for
+  permission once). The browser tab's title also shows the progress.
+
+### Changed
+- The training progress bar counts networks: one that stops early counts as
+  finished, so the bar no longer lags behind.
+
 ## [5.10.0] - 2026-12-24
 
 ### Changed

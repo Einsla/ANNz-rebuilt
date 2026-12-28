@@ -10,6 +10,7 @@ reading-order introduction see the [code reading guide](../learn/code-reading-gu
 | Page | `webapp/static/index.html`, `app.js`, `style.css` | collect choices, draw results; no calculations |
 | Server | `webapp/server.py` | one FastAPI route per action; validates input, calls the library |
 | Jobs | `webapp/jobs.py` | runs one slow task at a time on a background thread, with progress and Stop |
+| Live training | `webapp/live.py` | the loss curve so far, the finished share and the time left of a training job |
 | Workspace | `webapp/workspace.py` | keeps state and files on disk so a refresh or restart loses nothing |
 | Library | `src/annz_rebuilt/*.py` | all data handling and machine learning; usable without the web app |
 | Deprecated UI | `app.py` | older Streamlit front end on the same library; to be removed |
@@ -37,7 +38,7 @@ background job and return at once; the page then polls `GET /api/job`.
 | Route | Method | Does | Background job |
 |---|---|---|---|
 | `/api/state` | GET | everything the page needs to draw itself | |
-| `/api/job` | GET | progress of the current job | |
+| `/api/job` | GET | progress of the current job; a training job adds `live`, with the loss points after the first `since` | |
 | `/api/job/cancel` | POST | Stop button | |
 | `/api/reset` | POST | clear the workspace (Train a new model) | |
 | `/api/catalogue` | POST | upload a catalogue (streamed to disk) | |
