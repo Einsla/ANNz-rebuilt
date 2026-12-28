@@ -224,7 +224,8 @@ log axis when the scheduler is on.
 When training starts, **Training now** opens as a pop-up and the page behind it
 goes dark. It draws the same chart live for the network being trained (earlier
 ones are faint), with the network and epoch number, the lowest validation loss
-so far and the time left. Nobody can know when early stopping will end a
+so far, the current learning rate (and the one it was lowered from) and the
+time left. Nobody can know when early stopping will end a
 network, so the time left says "at most" until the first network has finished,
 then "about", based on how many epochs the finished networks needed.
 

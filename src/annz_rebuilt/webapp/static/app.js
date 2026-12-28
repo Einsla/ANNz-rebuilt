@@ -159,6 +159,7 @@ function followTraining(job) {
     live.rows = [];
     $("live-chart").innerHTML = "";
     $("live-best").textContent = "not yet";
+    $("live-rate").textContent = "not yet";
     $("live-hint").textContent = "";
     keepTabAwake();
     if (t.since > 0) return false;
@@ -244,6 +245,17 @@ function finishLive(job) {
   }
 }
 
+// The learning rate of the latest epoch and, once the scheduler has lowered it,
+// the one this network started with.
+function learningRateText(t) {
+  const column = t.columns.indexOf("learning_rate");
+  const rates = live.rows.filter((row) => row[0] === t.member && row[column] !== null).map((row) => row[column]);
+  if (!rates.length) return "not yet";
+  const text = (rate) => String(Number(rate.toPrecision(3)));
+  const [first, now] = [rates[0], rates[rates.length - 1]];
+  return text(now) + (now < first ? ` (lowered from ${text(first)})` : "");
+}
+
 // With finished, every network counts and is drawn alike.
 function drawLiveChart(t, finished = false) {
   const [epoch, validation, warmup] = ["epoch", "validation_loss", "warmup"].map((c) => t.columns.indexOf(c));
@@ -251,6 +263,7 @@ function drawLiveChart(t, finished = false) {
   const scored = live.rows.filter((row) => (finished || row[0] === t.member) && row[validation] !== null && !row[warmup]);
   let best = null;
   for (const row of scored) if (!best || row[validation] < best[validation]) best = row;
+  $("live-rate").textContent = learningRateText(t);
   const hasValidation = live.rows.some((row) => row[validation] !== null);
   $("live-best").textContent = best
     ? `${Number(best[validation].toPrecision(4))} at epoch ${best[epoch]}` + (finished && t.members > 1 ? ` (network ${best[0]})` : "")

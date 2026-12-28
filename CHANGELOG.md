@@ -25,6 +25,8 @@ The release checklist is in
   "not modified" answer.
 
 ### Added
+- **Learning rate in the live training pop-up**: the value in use now and,
+  once the scheduler has lowered it, the one the network started with.
 - **Predict shows several peaks.** After writing predictions with a mixture
   model, the Predict step says how many objects have more than one peak and
   draws the PDFs of the first four of them. **Show catalogue row** draws the
