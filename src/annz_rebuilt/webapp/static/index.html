@@ -276,6 +276,8 @@
     <!-- Train ------------------------------------------------------------>
     <section id="step-train" data-title="Train"
              data-todo="Check the settings and click Train.">
+      <!-- The fieldsets are locked while training runs; what is outside them stays usable. -->
+      <fieldset class="step-fields">
       <div class="row">
         <label>Members <span class="term" tabindex="0" data-tip="How many networks are trained from different random starts. Their average is the prediction and their spread is sigma_model. 5 is a good start; 1 trains a single network.">?</span>
           <input type="number" id="members" min="1" max="20"></label>
@@ -284,10 +286,12 @@
         <button id="train" class="primary">Train</button>
       </div>
       <p class="hint" id="members-help"></p>
+      </fieldset>
       <label class="notify-choice"><input type="checkbox" id="notify-done"> Notify me when training finishes</label>
       <p class="hint" id="notify-help" hidden></p>
-      <div id="live-training" class="live" hidden>
-        <h3>Training now</h3>
+      <details id="live-training" class="live" open hidden>
+        <summary>Training now
+          <span class="live-short"><span id="live-short"></span> <progress id="live-progress" max="1" value="0"></progress></span></summary>
         <dl class="live-figures">
           <div><dt>Network</dt><dd id="live-network"></dd></div>
           <div><dt>Epoch</dt><dd id="live-epoch"></dd></div>
@@ -297,7 +301,8 @@
         </dl>
         <div id="live-chart" class="chart"></div>
         <p class="hint" id="live-hint"></p>
-      </div>
+      </details>
+      <fieldset class="step-fields">
       <details class="advanced"><summary>Advanced settings</summary>
         <div class="row">
           <label>Early-stopping patience (0 = off) <span class="term" tabindex="0" data-tip="Training stops when the validation loss has not improved for this many epochs, and the best epoch is kept. Needs a validation split.">?</span>
@@ -335,6 +340,7 @@
         </div>
         <p class="hint">On by default. The learning rate is multiplied by the factor after the validation loss has not improved for the patience number of epochs, but never goes below the minimum. Keep its patience smaller than the early-stopping patience.</p>
       </details>
+      </fieldset>
       <ul id="training-notes" class="warnings"></ul>
       <div id="training-results">
         <h3>Training history</h3>

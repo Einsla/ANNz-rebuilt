@@ -91,6 +91,7 @@ async function watchJob() {
   bar.hidden = false;
   $("job-kind").textContent = JOB_NAMES[job.kind] || job.kind;
   $("job-progress").value = job.progress || 0;
+  lockedBy = job.status === "running" && LOCKING_JOBS.includes(job.kind) ? job.kind : null;
   setBusy(job.status === "running");
   if (job.status === "running") {
     $("job-message").textContent = job.message;
@@ -174,6 +175,9 @@ function followTraining(job) {
   $("live-epoch").textContent = `${t.epoch} of ${t.can_stop_early ? "up to " : ""}${t.epochs}`;
   $("live-left").textContent = left;
   $("live-elapsed").textContent = durationText(t.elapsed);
+  $("live-short").textContent =
+    `Network ${t.member} of ${t.members} · ${left}${t.seconds_left === null ? "" : " left"}`;
+  $("live-progress").value = job.progress || 0;
   $("job-left").textContent = t.seconds_left === null ? "" : `${left} left`;
   document.title = `${Math.floor((job.progress || 0) * 100)}% trained - ${PAGE_TITLE}`;
   if (t.points.length) drawLiveChart(t);
@@ -278,6 +282,39 @@ function keepTabAwake() {
   if (!navigator.locks) return;
   releaseTab();
   navigator.locks.request("annz-training", { mode: "shared" }, () => new Promise((resolve) => (releaseTab = resolve)));
+}
+
+// Jobs that train networks can take long, and they use the settings as they
+// were at the start. The inputs of every step are locked meanwhile, so the page
+// always shows what is really being trained; Stop unlocks them.
+const LOCKING_JOBS = ["train", "optimise", "compare"];
+let lockedBy = null; // the kind of the job that locks the inputs, or null
+
+function drawLock() {
+  document.querySelectorAll(".step-fields").forEach((fields) => (fields.disabled = !!lockedBy));
+  document.querySelectorAll(".lock-note").forEach((note) => {
+    note.hidden = !lockedBy;
+    note.querySelector("span").textContent =
+      `🔒 ${JOB_NAMES[lockedBy]} is running, so these settings are locked. You can read them; press Stop to change them.`;
+  });
+}
+
+// A stopped training run keeps nothing, so ask first. (A stopped candidate
+// comparison keeps the result of every candidate it finished.)
+async function stopJob() {
+  const job = await api("GET", "/api/job?since=1000000000");
+  if (!job || job.status !== "running") return;
+  if (job.kind === "train") {
+    const finished = job.live ? job.live.member - 1 : 0;
+    const ok = confirm(
+      "Stop training? Nothing from this run is kept" +
+        (finished ? `, including the ${finished} network${finished > 1 ? "s" : ""} already trained.` : ".") +
+        (current.has_model ? " The model you had before it stays." : "") +
+        "\n\nThe settings unlock once it has stopped.",
+    );
+    if (!ok) return;
+  }
+  await api("POST", "/api/job/cancel");
 }
 
 // While a job runs, every button except Stop is disabled.
@@ -563,6 +600,7 @@ class ColumnPicker {
   }
 
   onClick(event) {
+    if (lockedBy) return;
     const item = event.target.closest(".picker-item");
     if (!item) {
       this.clearHighlight(); // the empty space below the names
@@ -618,6 +656,7 @@ class ColumnPicker {
   }
 
   onKey(event) {
+    if (lockedBy) return;
     if (event.key === "Escape") {
       this.clearHighlight();
     } else if (event.key === " " || event.key === "Spacebar") {
@@ -1017,6 +1056,18 @@ function buildSteps() {
     const body = document.createElement("div");
     body.className = "step-body";
     while (sec.firstChild) body.appendChild(sec.firstChild);
+    if (!body.querySelector(".step-fields")) {
+      const fields = document.createElement("fieldset");
+      fields.className = "step-fields";
+      while (body.firstChild) fields.appendChild(body.firstChild);
+      body.appendChild(fields);
+    }
+    const note = document.createElement("div");
+    note.className = "lock-note";
+    note.hidden = true;
+    note.innerHTML = `<span></span><button class="secondary">Stop</button>`;
+    note.querySelector("button").onclick = stopJob;
+    body.prepend(note);
     const head = document.createElement("header");
     head.className = "step-head";
     head.innerHTML =
@@ -1096,7 +1147,7 @@ function drawWizard() {
     nextButton.hidden = !next;
     if (next) nextButton.innerHTML = `Next: ${title(next)} &rarr;`;
     const ready = done || optional;
-    if (!busy) nextButton.disabled = !ready;
+    if (!busy || lockedBy) nextButton.disabled = !ready;
     const training = step === "train" && live.jobId;
     why.textContent = training ? "Training is running." : next && !ready ? `Finish this step first: ${todo(step)}` : "";
   });
@@ -1124,7 +1175,7 @@ function drawWizard() {
   const index = steps.indexOf(active);
   const next = nextStep(active);
   $("next-banner").innerHTML = live.jobId
-    ? "<strong>Training is running.</strong> You can leave this page open and do something else."
+    ? "<strong>Training is running.</strong> Its settings are locked until it finishes or you press Stop."
     : isDone(active)
     ? `<strong>Step ${index + 1} of ${steps.length}: ${title(active)}</strong> is done.` +
       (next ? ` Click <em>Next</em> to go on to ${title(next)}${isOptional(next) ? " (optional)" : ""}.` : " All steps are finished.")
@@ -1140,8 +1191,11 @@ function drawWizard() {
   if (slot && panel.parentElement !== slot) slot.appendChild(panel);
   panel.hidden = !showPanel;
 
+  drawLock();
   if (busy) {
-    document.querySelectorAll("#wizard button, .top-actions button").forEach((b) => {
+    // Locked inputs are disabled by drawLock; Back, Next and Stop stay usable.
+    const buttons = lockedBy ? ".top-actions button, .step-skip" : "#wizard button, .top-actions button";
+    document.querySelectorAll(buttons).forEach((b) => {
       b.disabled = true;
     });
   }
@@ -2748,7 +2802,11 @@ for (const id of ["download-model", "download-project"]) {
 $("include-data").onchange = () => {
   $("download-project").href = `/api/download/project?include_data=${$("include-data").checked}`;
 };
-$("job-cancel").onclick = () => api("POST", "/api/job/cancel");
+$("job-cancel").onclick = stopJob;
+$("live-training").addEventListener("toggle", () => {
+  remember.set("live-panel", $("live-training").open ? null : "closed");
+});
+$("live-training").open = remember.get("live-panel") !== "closed";
 
 buildSteps();
 // Fade the start-up cover away once the first state is drawn (two frames

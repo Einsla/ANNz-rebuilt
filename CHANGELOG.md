@@ -22,7 +22,8 @@ The release checklist is in
 - **Live training panel** on the Train step. While training runs it draws the
   training and validation loss (and the learning rate) epoch by epoch, with
   the networks already trained as faint lines, so overfitting or a stuck run
-  shows early. Reloading the page brings the whole curve back.
+  shows early. Reloading the page brings the whole curve back. The panel folds
+  to a slim bar with the progress and the time left.
 - **Time left**, in the panel and in the progress bar. With early stopping it
   reads "at most" until the first network has finished, and "about" once the
   length of a finished network is known.
@@ -30,6 +31,13 @@ The release checklist is in
   permission once). The browser tab's title also shows the progress.
 
 ### Changed
+- **Settings are locked while networks are trained** (Train, Compare
+  candidates and the health check). Before, the boxes of every step could
+  still be edited, but the run had already taken its settings, so the page
+  could show values the model was not trained with. Every step stays
+  readable; Stop unlocks them.
+- **Stop asks first** when a training run would be lost, and says how many
+  networks are already trained. The model from before the run stays.
 - The training progress bar counts networks: one that stops early counts as
   finished, so the bar no longer lags behind.
 

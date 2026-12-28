@@ -223,8 +223,14 @@ number, the lowest validation loss so far and the time left. Nobody can know
 when early stopping will end a network, so the time left says "at most" until
 the first network has finished, then "about", based on how many epochs the
 finished networks needed. You can reload the page or open another step; the
-panel and the training carry on. If you press **Stop**, nothing from that run
-is kept.
+panel and the training carry on. Click the panel's title to fold it to a slim
+bar with the progress and the time left.
+
+The settings of every step are locked while training runs, because the run uses
+the settings it started with. You can still open the steps and read them. To
+change something, press **Stop**: the app asks first, because nothing from that
+run is kept, not even the networks already trained. A model trained before
+stays. Compare candidates and the health check lock the settings too.
 
 With **Notify me when training finishes** ticked, the browser shows a
 notification if you are in another window by then (allow it when the browser

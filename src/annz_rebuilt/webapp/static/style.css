@@ -253,8 +253,31 @@ td:first-child, th:first-child { text-align: left; }
 .job progress { width: 14rem; }
 .job-left { font-size: 0.88rem; white-space: nowrap; }
 
+/* The inputs of a step; locked while networks are being trained. */
+.step-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+.step-fields:disabled input, .step-fields:disabled select { cursor: not-allowed; opacity: 0.6; }
+.step-fields:disabled .picker-item { cursor: not-allowed; color: var(--muted); }
+.lock-note {
+  display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; padding: 0.5rem 0.9rem;
+  background: var(--accent-soft); border-radius: 8px; font-size: 0.9rem;
+}
+.lock-note button { margin-left: auto; }
+
 /* Live panel on the Train step while a training job runs. */
 .live { scroll-margin-bottom: 5rem; margin-top: 1rem; padding: 0.2rem 1.2rem 0.4rem; border: 1px solid var(--line); border-radius: 10px; }
+.live > summary {
+  display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0; cursor: pointer; font-weight: 600;
+  list-style: none; border-radius: 6px;
+}
+.live > summary::-webkit-details-marker { display: none; }
+.live > summary::before { content: "▸"; color: var(--accent); }
+.live[open] > summary::before { content: "▾"; }
+.live-short {
+  display: flex; align-items: center; gap: 0.8rem; margin-left: auto; font-size: 0.88rem;
+  font-weight: 400; font-variant-numeric: tabular-nums;
+}
+.live[open] .live-short { display: none; }
+.live-short progress { width: 10rem; height: 0.55rem; accent-color: var(--accent); }
 .live-figures { display: flex; flex-wrap: wrap; gap: 0.6rem 2.2rem; margin: 0.6rem 0; }
 .live-figures dt { color: var(--muted); font-size: 0.8rem; }
 .live-figures dd { margin: 0.1rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
