@@ -253,7 +253,7 @@ function learningRateText(t) {
   if (!rates.length) return "not yet";
   const text = (rate) => String(Number(rate.toPrecision(3)));
   const [first, now] = [rates[0], rates[rates.length - 1]];
-  return text(now) + (now < first ? ` (lowered from ${text(first)})` : "");
+  return text(now) + (now < first ? ` (was ${text(first)})` : "");
 }
 
 // With finished, every network counts and is drawn alike.
