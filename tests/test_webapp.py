@@ -788,3 +788,14 @@ def test_compare_candidates_default_epochs_agree(client):
 
     assert OptimiseBody().max_epochs == 100
     assert 'id="search-epochs" value="100"' in client.get("/").text
+
+
+def test_page_files_are_always_rechecked(client):
+    # After an update the browser must not keep an old style.css or app.js.
+    # "no-cache" makes it ask first; an unchanged file comes back as a 304.
+    for name in ("/", "/style.css", "/app.js"):
+        response = client.get(name)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-cache"
+        again = client.get(name, headers={"If-None-Match": response.headers["etag"]})
+        assert again.status_code == 304

@@ -18,6 +18,12 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Fixed
+- **No more stale page after an update.** The browser now checks whether the
+  page files (style.css, app.js and the rest) changed before using its saved
+  copy, so a fix shows without Ctrl+F5. An unchanged file costs only a short
+  "not modified" answer.
+
 ### Added
 - **Predict shows several peaks.** After writing predictions with a mixture
   model, the Predict step says how many objects have more than one peak and
