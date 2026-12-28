@@ -1461,6 +1461,13 @@ function newPredictions() {
 
 const OUTPUT_NAMES = { gaussian: "Gaussian", mixture: "mixture", point: "point" };
 
+// Title and one-line description of the open bookmark, shown in its panel.
+const OUTPUT_TITLES = {
+  gaussian: ["Gaussian", "One peak with a learned width (default, simplest)"],
+  mixture: ["Mixture", "Several peaks, each with a learned width"],
+  point: ["Point", "One value without a width (baseline)"],
+};
+
 const OUTPUT_HELP = {
   gaussian:
     "For objects with one answer each. Each network predicts a mean and a learned width " +
@@ -1581,6 +1588,7 @@ function render() {
   document.querySelectorAll('input[name="output"]').forEach((r) => {
     r.checked = r.value === s.output_mode;
   });
+  [$("output-name").textContent, $("output-tagline").textContent] = OUTPUT_TITLES[s.output_mode];
   $("output-help").textContent = OUTPUT_HELP[s.output_mode];
   showWhen(".gaussian-only", s.output_mode !== "point");
   showWhen(".mixture-only", s.output_mode === "mixture");

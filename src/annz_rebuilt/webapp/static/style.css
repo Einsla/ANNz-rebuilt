@@ -153,23 +153,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .output-book {
   --gaussian: #2f5fd0; --mixture: #7a3fc0; --point: #0b7a75;
   --open: var(--gaussian); --fade: to right;
-  display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); margin-top: 0.8rem;
+  display: grid; grid-template-columns: 3.6rem minmax(0, 1fr); margin-top: 0.8rem;
 }
 .output-book:has([value="mixture"]:checked) { --open: var(--mixture); }
 .output-book:has([value="point"]:checked) { --open: var(--point); }
 .output-tabs { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem 0; }
 .output-tabs .output-tab {
   --tab: var(--gaussian);
-  position: relative; display: flex; flex-direction: row; align-items: center; gap: 0.6rem;
-  min-height: 4.2rem; margin: 0 0.35rem 0 0.8rem; padding: 0.6rem 0.8rem; box-sizing: border-box; cursor: pointer;
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem;
+  min-height: 8rem; margin: 0 0.3rem 0 0.6rem; padding: 0.8rem 0.3rem; box-sizing: border-box; cursor: pointer;
   border: 1px solid var(--tab); border-left-width: 6px; border-radius: 10px 0 0 10px;
   background: color-mix(in srgb, var(--tab) 14%, white); color: var(--tab); transition: margin 0.15s;
 }
 .output-tabs .output-tab:has([value="mixture"]) { --tab: var(--mixture); }
 .output-tabs .output-tab:has([value="point"]) { --tab: var(--point); }
 .output-tab input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
-.output-tab strong { display: block; font-size: 1.02rem; }
-.output-tab small { font-size: 0.8rem; }
+/* The name runs up the bookmark, like the title on a book's spine. */
+.output-tab-name { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 1.02rem; font-weight: 700; line-height: 1.2; }
+.output-about h3 { margin: 0.4rem 0 0; font-size: 1.25rem; color: var(--open); }
+.output-about p { margin: 0.1rem 0 0.5rem; font-weight: 600; }
 .output-tab-mark {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.15rem; height: 1.15rem;
   box-sizing: border-box; border: 2px solid currentColor; border-radius: 50%; font-size: 0.75rem; font-weight: 700;
@@ -344,10 +346,10 @@ td:first-child, th:first-child { text-align: left; }
   .output-book { --fade: to bottom; grid-template-columns: minmax(0, 1fr); }
   .output-tabs { flex-direction: row; padding: 0 0.5rem; }
   .output-tabs .output-tab {
-    flex: 1 1 0; min-height: 2.8rem; margin: 0.4rem 0 0.3rem; padding: 0.4rem;
+    flex: 1 1 0; flex-direction: row; min-height: 2.8rem; margin: 0.4rem 0 0.3rem; padding: 0.4rem;
     border-width: 5px 1px 1px; border-radius: 10px 10px 0 0;
   }
-  .output-tab small { display: none; }
+  .output-tab-name { writing-mode: horizontal-tb; transform: none; }
   .output-panel { padding: 3.2rem 1rem 1rem; border: 1px solid var(--open); border-top: 0; border-radius: 10px; }
 }
 

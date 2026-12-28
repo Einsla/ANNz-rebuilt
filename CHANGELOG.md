@@ -23,7 +23,8 @@ The release checklist is in
 ### Changed
 - **The output choice is now three coloured bookmarks.** In Describe the
   network, Gaussian, Mixture and Point are bookmarks beside the network
-  settings, so the choice is easy to see. The open bookmark is the output that is trained; Gaussian stays the
+  settings, so the choice is easy to see, and the settings start with the title
+  and description of the open one. The open bookmark is the output that is trained; Gaussian stays the
   default.
 - Changing the output asks first when there is a trained model, because the
   change clears it.

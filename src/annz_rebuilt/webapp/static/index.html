@@ -239,20 +239,24 @@
         <label class="output-tab">
           <input type="radio" name="output" value="gaussian">
           <span class="output-tab-mark" aria-hidden="true"></span>
-          <span><strong>Gaussian</strong><small>one peak + learned width (default)</small></span>
+          <span class="output-tab-name">Gaussian</span>
         </label>
         <label class="output-tab">
           <input type="radio" name="output" value="mixture">
           <span class="output-tab-mark" aria-hidden="true"></span>
-          <span><strong>Mixture</strong><small>several peaks, each with a width</small></span>
+          <span class="output-tab-name">Mixture</span>
         </label>
         <label class="output-tab">
           <input type="radio" name="output" value="point">
           <span class="output-tab-mark" aria-hidden="true"></span>
-          <span><strong>Point</strong><small>one value, no width (baseline)</small></span>
+          <span class="output-tab-name">Point</span>
         </label>
       </div>
       <div class="output-panel">
+      <div class="output-about">
+        <h3 id="output-name"></h3>
+        <p id="output-tagline"></p>
+      </div>
       <p class="hint" id="output-help"></p>
       <div class="row mixture-only">
         <label>Gaussians per target <span class="term" tabindex="0" data-tip="How many Gaussians each network may combine for one target. 3 covers two separate answers plus one spare for an uneven shape; unused ones get a weight near 0. Changing it clears any trained model.">?</span>
