@@ -40,6 +40,7 @@ from ..baseline import compare_point_and_gaussian
 from ..committee import (
     evaluate_committee,
     evaluate_modern_committee,
+    read_pdf_row,
     train_committee,
     write_committee_predictions_csv,
     write_modern_predictions_csv,
@@ -498,6 +499,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "predictions": sorted(
                         (p.name for p in predictions_folder.glob("predictions_*.csv")),
                         reverse=True,
+                    ),
+                    # The curves of every object, next to predictions_<same time>.
+                    "pdf_files": sorted(
+                        p.name for p in predictions_folder.glob("pdf_*.csv")
                     ),
                     "job": jobs.snapshot(),
                     "device": device_state(wait=False),
@@ -1168,6 +1173,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 ws.write_table("history", result["history"])
                 ws.write_table("evaluation", None)
                 ws.state["density_examples"] = []
+                ws.state["prediction_summary"] = None
                 ws.state["training_config"] = {
                     **ws.state["training_config"],
                     "learning_rate": body.learning_rate,
@@ -1303,7 +1309,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     # -- step 8: prediction -------------------------------------------------------------
 
     @app.post("/api/predict")
-    def predict(file: UploadFile = UPLOADED_FILE):
+    def predict(file: UploadFile = UPLOADED_FILE, save_pdf: bool = True):
         require_idle()
         preparation = require_preparation()
         architecture = require_architecture()
@@ -1323,6 +1329,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 handle.write(block)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         output = folder / f"predictions_{stamp}.csv"
+        # Mixture models can also save the whole curve of every object.
+        mixture = architecture.is_mixture
+        pdf = folder / f"pdf_{stamp}.csv" if mixture and save_pdf else None
         separator = "\t" if name.lower().endswith(".tsv") else ","
         mode = training_mode_from_config(ws.state["training_config"])
         errors = dict(ws.state["error_columns"])
@@ -1336,7 +1345,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             try:
                 if mode == "modern":
                     result = write_modern_predictions_csv(
-                        *target, **common, **uncertainty_options()
+                        *target, **common, **uncertainty_options(), pdf_path=pdf
                     )
                 elif mode == "legacy":
                     result = write_committee_predictions_csv(*target, **common)
@@ -1344,15 +1353,48 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     result = write_predictions_csv(*target, **common)
             finally:
                 upload.unlink(missing_ok=True)
+            examples = result.pop("density_examples", [])
+            if mixture:
+                with ws.lock:
+                    ws.state["prediction_summary"] = clean_json(
+                        {
+                            "file": output.name,
+                            "pdf_file": pdf.name if pdf else None,
+                            "catalogue": name,
+                            "rows": result["predicted_rows"],
+                            "multi_peak_rows": result["multi_peak_rows"],
+                            "examples": examples,
+                        }
+                    )
+                    ws.save()
             return {**result, "file": output.name}
 
         return jobs.start("predict", work)
 
+    def prediction_file(name: str) -> Path:
+        path = ws.folder / "predictions" / Path(name).name
+        if not path.name.startswith(("predictions_", "pdf_")) or not path.exists():
+            fail("Prediction file not found.", 404)
+        return path
+
+    @app.get("/api/predictions/pdf")
+    def prediction_pdf(file: str, row: int = Query(..., ge=1)):
+        """The curves (one per target) of one catalogue row of a PDF file."""
+        path = prediction_file(file)
+        if not path.name.startswith("pdf_"):
+            fail("This is not a PDF file.")
+        curves = read_pdf_row(path, row)
+        if curves is None:
+            fail(
+                f"Row {row} is not in this prediction: it is past the end of the "
+                "catalogue, or was skipped because an input is missing.",
+                404,
+            )
+        return clean_json([{**curve, "source_row": row} for curve in curves])
+
     @app.get("/api/download/predictions/{name}")
     def download_predictions(name: str):
-        path = ws.folder / "predictions" / Path(name).name
-        if not path.name.startswith("predictions_") or not path.exists():
-            fail("Prediction file not found.", 404)
+        path = prediction_file(name)
         return FileResponse(path, filename=path.name, media_type="text/csv")
 
     # -- step 9: saving and opening --------------------------------------------------------

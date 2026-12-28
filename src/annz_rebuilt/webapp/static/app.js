@@ -860,30 +860,75 @@ function drawDensityExamples(isMixture, examples) {
     ? "The first objects of the test split with more than one peak, in catalogue order. " +
       "The curve is the predicted density; the dashed line is the true value."
     : "No object in the test split has more than one peak.";
+  $("density-examples").innerHTML = examples.map(densityFigure).join("");
+}
+
+const shortNumber = (v) => Number(v.toPrecision(3));
+
+// One object's PDF. Evaluate knows the true value (dashed line); Predict does
+// not, and marks the prediction (solid line) and the mean (dotted) instead.
+function densityFigure(e) {
   const W = 320, H = 130, pad = 12, base = H - 22;
-  $("density-examples").innerHTML = examples
-    .map((e) => {
-      const [xMin, xMax] = [Math.min(...e.x, e.truth), Math.max(...e.x, e.truth)];
-      const top = Math.max(...e.density);
-      const x = (v) => pad + ((v - xMin) / (xMax - xMin || 1)) * (W - 2 * pad);
-      const y = (v) => base - (v / top) * (base - pad);
-      const points = e.x.map((v, i) => `${x(v).toFixed(1)},${y(e.density[i]).toFixed(1)}`);
-      const short = (v) => Number(v.toPrecision(3));
-      const peaks = e.peaks
-        .map((p) => `${short(p.centre)} &plusmn; ${short(p.sigma)} (${Math.round(100 * p.probability)}%)`)
-        .join(", ");
-      return (
-        `<figure><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Predicted density of ${attribute(e.target)} with ${e.peaks.length} peaks; true value ${short(e.truth)}">` +
-        `<polygon class="density-fill" points="${x(e.x[0])},${base} ${points.join(" ")} ${x(e.x[e.x.length - 1])},${base}"/>` +
-        `<polyline class="density-line" points="${points.join(" ")}"/>` +
-        `<line class="density-axis" x1="${pad}" y1="${base}" x2="${W - pad}" y2="${base}"/>` +
-        `<line class="density-truth" x1="${x(e.truth)}" y1="${pad / 2}" x2="${x(e.truth)}" y2="${base}"/>` +
-        `<text x="${pad}" y="${H - 6}">${short(xMin)}</text>` +
-        `<text x="${W - pad}" y="${H - 6}" text-anchor="end">${short(xMax)}</text></svg>` +
-        `<figcaption><strong>${mathName(esc(e.target))}</strong> peaks: ${peaks}<br>true value ${short(e.truth)}, mean ${short(e.mean)}</figcaption></figure>`
-      );
-    })
-    .join("");
+  const known = e.truth !== undefined;
+  const marks = known ? [e.truth] : [e.peaks[0].centre, e.mean];
+  const [xMin, xMax] = [Math.min(...e.x, ...marks), Math.max(...e.x, ...marks)];
+  const top = Math.max(...e.density);
+  const x = (v) => pad + ((v - xMin) / (xMax - xMin || 1)) * (W - 2 * pad);
+  const y = (v) => base - (v / top) * (base - pad);
+  const points = e.x.map((v, i) => `${x(v).toFixed(1)},${y(e.density[i]).toFixed(1)}`);
+  const short = shortNumber;
+  const line = (cls, v) => `<line class="${cls}" x1="${x(v)}" y1="${pad / 2}" x2="${x(v)}" y2="${base}"/>`;
+  const peaks = e.peaks
+    .map((p) => `${short(p.centre)} &plusmn; ${short(p.sigma)} (${Math.round(100 * p.probability)}%)`)
+    .join(", ");
+  return (
+    `<figure><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Predicted density of ${attribute(e.target)} with ${e.peaks.length} peak${e.peaks.length > 1 ? "s" : ""}; ${known ? `true value ${short(e.truth)}` : `prediction ${short(e.peaks[0].centre)}`}">` +
+    `<polygon class="density-fill" points="${x(e.x[0])},${base} ${points.join(" ")} ${x(e.x[e.x.length - 1])},${base}"/>` +
+    `<polyline class="density-line" points="${points.join(" ")}"/>` +
+    `<line class="density-axis" x1="${pad}" y1="${base}" x2="${W - pad}" y2="${base}"/>` +
+    (known
+      ? line("density-truth", e.truth)
+      : line("density-mean", e.mean) + line("density-prediction", e.peaks[0].centre)) +
+    `<text x="${pad}" y="${H - 6}">${short(xMin)}</text>` +
+    `<text x="${W - pad}" y="${H - 6}" text-anchor="end">${short(xMax)}</text></svg>` +
+    `<figcaption>${known ? "" : `Row ${e.source_row}: `}<strong>${mathName(esc(e.target))}</strong> peak${e.peaks.length > 1 ? "s" : ""}: ${peaks}<br>` +
+    `${known ? `true value ${short(e.truth)}` : `prediction ${short(e.peaks[0].centre)}`}, mean ${short(e.mean)}</figcaption></figure>`
+  );
+}
+
+// Predict step: what a mixture model found in the last catalogue.
+let shownPdfFile = null;
+function drawPrediction(s) {
+  const mixture = s.output_mode === "mixture";
+  $("predict-output-note").textContent = mixture
+    ? "This model has mixture output: each object gets a PDF that can have several peaks. " +
+      "The prediction is the most probable peak; the file lists up to three peaks with their probabilities."
+    : s.output_mode === "gaussian"
+      ? "This model has Gaussian output, so every object gets exactly one peak. " +
+        "To find objects with several peaks, choose Mixture in the Network step and train again."
+      : "";
+  const p = s.prediction_summary;
+  $("prediction-results").hidden = !p;
+  $("prediction-files-title").hidden = !current.predictions.length;
+  if (!p) return;
+  const share = Number(((100 * p.multi_peak_rows) / p.rows).toFixed(1));
+  $("prediction-text").innerHTML =
+    `<strong>${p.multi_peak_rows.toLocaleString()} of ${p.rows.toLocaleString()} objects (${share}%)</strong> ` +
+    `in ${esc(p.catalogue)} have more than one peak. ` +
+    (p.multi_peak_rows
+      ? "Below are the first of them, in catalogue order. "
+      : "Below are the first objects of the catalogue. ") +
+    "The solid line is the prediction (the most probable peak) and the dotted line is the mean of the whole PDF.";
+  $("prediction-examples").innerHTML = p.examples.map(densityFigure).join("");
+  const available = !!p.pdf_file && current.pdf_files.includes(p.pdf_file);
+  $("pdf-lookup").hidden = !available;
+  if (shownPdfFile !== p.pdf_file) {
+    shownPdfFile = p.pdf_file;
+    $("pdf-lookup-result").innerHTML = "";
+    $("pdf-lookup-note").textContent = available
+      ? "Row 1 is the first row under the header, as in the source_row column."
+      : "To look up any object, write the predictions again with the full PDF saved.";
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1481,8 +1526,18 @@ function render() {
   if (current.tables.comparison) $("evaluate-advanced").open = $("health-check").open = true;
 
   // Predict
+  drawPrediction(s);
   $("prediction-files").innerHTML = current.predictions
-    .map((name) => `<li><a href="/api/download/predictions/${name}">${name}</a></li>`)
+    .map((name) => {
+      const pdf = name.replace("predictions_", "pdf_");
+      return (
+        `<li><a href="/api/download/predictions/${name}">${name}</a>` +
+        (current.pdf_files.includes(pdf)
+          ? ` and its full PDFs: <a href="/api/download/predictions/${pdf}">${pdf}</a>`
+          : "") +
+        "</li>"
+      );
+    })
     .join("");
 
   // Save
@@ -2845,8 +2900,20 @@ $("predict").onclick = () =>
   act(async () => {
     const form = uploadForm("predict-file");
     await saveUncertainty();
-    return api("POST", "/api/predict", form);
+    return api("POST", `/api/predict?save_pdf=${$("save-pdf").checked}`, form);
   });
+$("pdf-lookup").onsubmit = async (event) => {
+  event.preventDefault();
+  const file = current.state.prediction_summary.pdf_file;
+  try {
+    const curves = await api("GET", `/api/predictions/pdf?file=${file}&row=${Number($("pdf-row").value)}`);
+    $("pdf-lookup-result").innerHTML = curves.map(densityFigure).join("");
+    $("pdf-lookup-note").textContent = "";
+  } catch (error) {
+    $("pdf-lookup-result").innerHTML = "";
+    $("pdf-lookup-note").textContent = error.message;
+  }
+};
 
 // Downloading the model or project marks the Save step as done.
 for (const id of ["download-model", "download-project"]) {

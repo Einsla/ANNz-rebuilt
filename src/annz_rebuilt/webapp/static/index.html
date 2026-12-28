@@ -372,11 +372,25 @@
     <section id="step-predict" data-title="Predict"
              data-todo="Choose a catalogue with the model's input columns and click Write prediction file.">
       <div class="uncertainty-slot"></div>
+      <p class="hint" id="predict-output-note"></p>
       <p class="hint">The catalogue needs the model's input columns (and the mapped error columns, if any). The predictions are saved in the workspace and can be downloaded below.</p>
       <div class="row">
         <input type="file" id="predict-file" accept=".csv,.tsv">
         <button id="predict">Write prediction file</button>
       </div>
+      <label class="mixture-only"><input type="checkbox" id="save-pdf" checked> Also save the full PDF of every object (a second, larger file; needed to look up any object below)</label>
+      <div id="prediction-results" hidden>
+        <h3>Predicted PDFs</h3>
+        <p class="hint" id="prediction-text"></p>
+        <div id="prediction-examples" class="density-grid"></div>
+        <form id="pdf-lookup" class="row">
+          <label>Show catalogue row <input type="number" id="pdf-row" min="1" step="1" required></label>
+          <button type="submit" class="secondary">Show its PDF</button>
+        </form>
+        <p class="hint" id="pdf-lookup-note" role="status"></p>
+        <div id="pdf-lookup-result" class="density-grid"></div>
+      </div>
+      <h3 id="prediction-files-title">Prediction files</h3>
       <ul id="prediction-files"></ul>
     </section>
 
@@ -406,9 +420,10 @@
       <span class="term" tabindex="0" data-tip="Two ways to turn the input errors into sigma_input. Jacobian uses the network's slope at each object (fast). Monte Carlo re-predicts many noisy copies of each object (slower, better when the network bends a lot within the errors).">?</span>
     </div>
     <p class="hint">Predictions report sigma_model <span class="term" tabindex="0" data-tip="Spread of the committee members' means: uncertainty from the networks themselves. 0 with one member.">?</span>,
-      sigma_learned <span class="term" tabindex="0" data-tip="The width the Gaussian networks predict: scatter in the target that the inputs cannot explain.">?</span>,
+      sigma_learned <span class="term" tabindex="0" data-tip="The width the networks predict: scatter in the target that the inputs cannot explain. With mixture output it includes the distance between the peaks.">?</span>,
       sigma_input <span class="term" tabindex="0" data-tip="Uncertainty passed through from the input measurement errors (the error columns).">?</span>
       and sigma_total <span class="term" tabindex="0" data-tip="All of the above combined in quadrature.">?</span>.</p>
+    <p class="hint mixture-only">With mixture output these describe the whole PDF, so sigma_total is large when an object has two peaks. Each peak also has its own position, probability and width.</p>
     <div class="row" id="mc-draws-field">
       <label>Monte Carlo draws per object <input type="number" id="mc-draws" value="100" min="2" max="10000"></label>
     </div>

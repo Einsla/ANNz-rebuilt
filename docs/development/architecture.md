@@ -52,7 +52,8 @@ background job and return at once; the page then polls `GET /api/job`.
 | `/api/compare` | POST | health check | yes |
 | `/api/evaluate` | POST | evaluation report | yes |
 | `/api/predict` | POST | upload a catalogue and write predictions | yes |
-| `/api/download/predictions/{name}` | GET | one prediction CSV | |
+| `/api/predictions/pdf` | GET | the PDF curves of one catalogue row (mixture) | |
+| `/api/download/predictions/{name}` | GET | one prediction or full-PDF CSV | |
 | `/api/download/model` | GET | `.annzmodel` | |
 | `/api/download/project` | GET | project ZIP (`include_data`; `settings_only` is kept for scripts, the page no longer uses it) | |
 | `/api/download/architecture` | GET | architecture JSON | |

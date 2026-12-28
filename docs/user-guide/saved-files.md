@@ -67,6 +67,16 @@ for each target `t`:
 All values are in the target's original units. The meaning of each sigma is
 in the [uncertainty guide](uncertainty.md).
 
+### Full PDFs (mixture output)
+
+`pdf_<time>.csv` belongs to the `predictions_<time>.csv` of the same time. Each
+row holds `source_row` and then, for every target `t` and every Gaussian of
+the committee (members × Gaussians per target, numbered from 1),
+`t_weight1`, `t_mean1`, `t_sigma1`, `t_weight2` and so on. The weights add up
+to 1. The PDF at a value `y` is the sum of
+`weight * exp(-0.5 * ((y - mean) / sigma)^2) / (sigma * sqrt(2 * pi))`
+over the Gaussians, so it can be worked out exactly at any `y`.
+
 ## Candidate results
 
 Each network that **Compare candidates** trains is saved as one JSON file in

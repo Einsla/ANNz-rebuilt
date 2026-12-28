@@ -18,6 +18,21 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Added
+- **Predict shows several peaks.** After writing predictions with a mixture
+  model, the Predict step says how many objects have more than one peak and
+  draws the PDFs of the first four of them. **Show catalogue row** draws the
+  PDF of any other object.
+- **Full PDFs saved.** With mixture output, Predict also writes
+  `pdf_<time>.csv` (on by default): the weight, mean and width of every
+  Gaussian of every object, which together are its whole PDF. In scripts:
+  `write_modern_predictions_csv(..., pdf_path=...)` and `read_pdf_row`.
+
+### Changed
+- The Predict step says which output the model has. With Gaussian output it
+  explains that every object gets one peak and how to get several.
+- The uncertainty settings explain what the sigmas mean with mixture output.
+
 ## [5.11.0] - 2026-12-28
 
 ### Added

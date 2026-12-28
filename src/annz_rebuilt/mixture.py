@@ -234,3 +234,21 @@ def density_curve(weights, means, sigmas, points: int = 160):
         )
     )
     return x, mixture_pdf(x[None, :], *one)[0]
+
+
+def describe_density(target: str, weights, means, sigmas) -> dict:
+    """One object's curve, mean and peaks as plain numbers, for drawing."""
+    one = tuple(np.asarray(a, dtype=np.float64)[None, :] for a in (weights, means, sigmas))
+    x, density = density_curve(weights, means, sigmas)
+    found = find_peaks(*one)
+    shown = min(int(found["count"][0]), MAX_REPORTED_PEAKS)
+    return {
+        "target": target,
+        "mean": float(mixture_moments(*one)[0][0]),
+        "x": x.tolist(),
+        "density": density.tolist(),
+        "peaks": [
+            {name: float(found[name][0, i]) for name in ("centre", "probability", "sigma")}
+            for i in range(shown)
+        ],
+    }

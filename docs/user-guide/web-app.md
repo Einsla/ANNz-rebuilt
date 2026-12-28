@@ -271,6 +271,13 @@ needed. Files are saved in the workspace `predictions` folder and listed for
 download. Rows with missing or invalid inputs are skipped. The columns are
 described in [saved files](saved-files.md#prediction-csv).
 
+With **mixture** output the page then says how many objects have more than one
+peak and draws the PDFs of the first four of them. The solid line marks the
+prediction (the most probable peak) and the dotted line the mean. Type a
+number in **Show catalogue row** to see the PDF of any object. This needs the
+full PDFs to be saved, which is on by default. With Gaussian output every
+object has exactly one peak, so no PDFs are drawn.
+
 ### 8. Save
 
 - **Download trained model (.annzmodel)**: enough to predict later without

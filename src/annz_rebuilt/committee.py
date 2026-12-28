@@ -14,11 +14,13 @@ Two committee types are available:
 
 from __future__ import annotations
 
+import csv
 import io
 import json
+import os
 import zipfile
 from pathlib import Path
-from typing import BinaryIO, Callable
+from typing import Any, BinaryIO, Callable
 
 import numpy as np
 import pandas as pd
@@ -27,7 +29,7 @@ from .architecture import Architecture
 from .data_preparation import DataPreparation, iter_prepared_batches
 from .mixture import (
     MAX_REPORTED_PEAKS,
-    density_curve,
+    describe_density,
     find_peaks,
     mixture_log_pdf,
     mixture_moments,
@@ -965,6 +967,54 @@ def _output_column(result: dict, suffix: str, target: int) -> np.ndarray:
     return result[suffix][:, target]
 
 
+MAX_DENSITY_EXAMPLES = 4
+
+
+def _density_example(result: dict, row: int, target: int, architecture) -> dict:
+    """One predicted object ready for drawing: its curve, mean and peaks."""
+    return describe_density(
+        architecture.target_columns[target],
+        *(result[name][row, target] for name in ("weights", "means", "sigmas")),
+    )
+
+
+def pdf_columns(architecture: Architecture, members: int) -> list[str]:
+    """Column names of the PDF file: weight, mean and sigma of each Gaussian."""
+    return [
+        f"{target}_{part}{number}"
+        for target in architecture.target_columns
+        for number in range(1, members * architecture.n_components + 1)
+        for part in ("weight", "mean", "sigma")
+    ]
+
+
+def read_pdf_row(path: str | Path, source_row: int) -> list[dict] | None:
+    """The curves of one object of a PDF file, one per target.
+
+    Reads the file only up to that object. None if the row is not in the file
+    (skipped, or past the end). See write_modern_predictions_csv.
+    """
+    with Path(path).open(encoding="utf-8", newline="") as handle:
+        reader = csv.reader(handle)
+        header = next(reader)
+        for line in reader:
+            if int(line[0]) < source_row:
+                continue
+            if int(line[0]) > source_row:
+                return None
+            targets = [
+                name[: -len("_weight1")]
+                for name in header
+                if name.endswith("_weight1")
+            ]
+            values = np.array(line[1:], dtype=np.float64).reshape(len(targets), -1, 3)
+            return [
+                describe_density(target, *values[index].T)
+                for index, target in enumerate(targets)
+            ]
+    return None
+
+
 def write_modern_predictions_csv(
     source: str | Path | BinaryIO,
     output_path: str | Path,
@@ -979,7 +1029,8 @@ def write_modern_predictions_csv(
     random_seed=None,
     separator: str = ",",
     device: str = "auto",
-) -> dict[str, int | str]:
+    pdf_path: str | Path | None = None,
+) -> dict[str, Any]:
     """Write modern-committee predictions and uncertainties in chunks.
 
     Columns: source_row, then for each target <target>_prediction,
@@ -987,7 +1038,14 @@ def write_modern_predictions_csv(
     _upper_68. Rows with invalid inputs or invalid mapped errors are skipped.
     Mixture networks add <target>_mean, _n_peaks and, for up to three peaks,
     _peak1, _peak1_probability, _peak1_sigma and so on (blank when absent);
-    the returned "multi_peak_rows" counts rows with more than one peak.
+    the returned "multi_peak_rows" counts rows with more than one peak and
+    "density_examples" holds a few curves for drawing: the first objects with
+    several peaks, or the first objects of all if none has several.
+
+    pdf_path (mixture networks only) also saves the full density of every
+    object: source_row, then <target>_weight1, _mean1, _sigma1, _weight2 and so
+    on, the Gaussians whose sum is the density. Read one back with
+    read_pdf_row.
     """
     method = _check_uncertainty_options(sigma_input_method, mc_draws)
     error_columns = dict(error_columns or {})
@@ -999,6 +1057,8 @@ def write_modern_predictions_csv(
         )
     torch, _ = _torch()
     target_device = _device(torch, device)
+    if pdf_path is not None and not architecture.is_mixture:
+        raise ValueError("Only mixture networks have a density file to save.")
     models = _load_modern_members(
         checkpoint_bytes, architecture, preparation, torch, target_device
     )
@@ -1012,8 +1072,12 @@ def write_modern_predictions_csv(
     header = True
     suffixes = modern_output_columns(architecture)
     multi_peak_rows = 0
+    several: list[dict] = []
+    first: list[dict] = []
     try:
-        with output.open("w", encoding="utf-8", newline="") as handle:
+        text = {"mode": "w", "encoding": "utf-8", "newline": ""}
+        pdf_target = Path(pdf_path or os.devnull)
+        with output.open(**text) as handle, pdf_target.open(**text) as pdf_handle:
             for chunk_index, chunk in enumerate(reader):
                 chunk.columns = [str(c).lstrip("#").strip() for c in chunk.columns]
                 if len(set(chunk.columns)) != len(chunk.columns):
@@ -1068,6 +1132,35 @@ def write_modern_predictions_csv(
                         )
                 if architecture.is_mixture:
                     multi_peak_rows += int((result["n_peaks"] > 1).any(axis=1).sum())
+                    for examples, chosen in (
+                        (several, result["n_peaks"] > 1),
+                        (first, result["n_peaks"] == 1),
+                    ):
+                        missing_examples = MAX_DENSITY_EXAMPLES - len(examples)
+                        for row, target_index in np.argwhere(chosen)[:missing_examples]:
+                            examples.append(
+                                {
+                                    **_density_example(
+                                        result, row, target_index, architecture
+                                    ),
+                                    "source_row": int(row_numbers[row]),
+                                }
+                            )
+                    if pdf_path is not None:
+                        parts = [result[n] for n in ("weights", "means", "sigmas")]
+                        # (rows, targets, Gaussians, 3) flattened row by row.
+                        table = np.stack(parts, axis=3).reshape(len(row_numbers), -1)
+                        pdf = pd.DataFrame(
+                            table, columns=pdf_columns(architecture, len(models))
+                        )
+                        pdf.insert(0, "source_row", row_numbers)
+                        pdf.to_csv(
+                            pdf_handle,
+                            index=False,
+                            header=header,
+                            lineterminator="\n",
+                            float_format="%.7g",
+                        )
                 frame.to_csv(handle, index=False, header=header, lineterminator="\n")
                 header = False
                 written += len(frame)
@@ -1082,11 +1175,15 @@ def write_modern_predictions_csv(
         "path": str(output.resolve()),
         "predicted_rows": written,
         "skipped_rows": skipped,
-        **({"multi_peak_rows": multi_peak_rows} if architecture.is_mixture else {}),
+        **(
+            {
+                "multi_peak_rows": multi_peak_rows,
+                "density_examples": several or first,
+            }
+            if architecture.is_mixture
+            else {}
+        ),
     }
-
-
-MAX_DENSITY_EXAMPLES = 4
 
 
 def _add_mixture_scores(sums: dict, result: dict, actual: np.ndarray) -> None:
@@ -1110,26 +1207,8 @@ def _collect_density_examples(examples, result, actual, architecture) -> None:
     for row, target in np.argwhere(result["n_peaks"] > 1):
         if len(examples) >= MAX_DENSITY_EXAMPLES:
             return
-        x, density = density_curve(
-            *(result[name][row, target] for name in ("weights", "means", "sigmas"))
-        )
-        shown = min(int(result["n_peaks"][row, target]), MAX_REPORTED_PEAKS)
-        examples.append(
-            {
-                "target": architecture.target_columns[target],
-                "truth": float(actual[row, target]),
-                "mean": float(result["mean"][row, target]),
-                "x": x.tolist(),
-                "density": density.tolist(),
-                "peaks": [
-                    {
-                        name: float(result[f"peak_{name}"][row, target, i])
-                        for name in ("centre", "probability", "sigma")
-                    }
-                    for i in range(shown)
-                ],
-            }
-        )
+        example = _density_example(result, row, target, architecture)
+        examples.append({**example, "truth": float(actual[row, target])})
 
 
 def evaluate_modern_committee(

@@ -74,6 +74,9 @@ DEFAULT_STATE: dict[str, Any] = {
     "n_components": DEFAULT_MIXTURE_COMPONENTS,
     # A few evaluated objects with several peaks, drawn in Evaluate.
     "density_examples": [],
+    # The last prediction of a mixture model: its files, how many objects have
+    # several peaks and a few curves, drawn in Predict. None = none yet.
+    "prediction_summary": None,
     "safeguards": {
         "sigma_floor": DEFAULT_SIGMA_FLOOR,
         "mse_warmup_epochs": 0,
@@ -332,6 +335,7 @@ class Workspace:
             self.state["training_config"] = {}
             self.state["comparison_warnings"] = []
             self.state["density_examples"] = []
+            self.state["prediction_summary"] = None
             self.state["training_notes"] = []
 
     # -- objects used by the ML code ------------------------------------------

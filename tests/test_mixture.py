@@ -15,6 +15,7 @@ from annz_rebuilt.committee import (  # noqa: E402
     evaluate_modern_committee,
     modern_output_columns,
     predict_modern_committee,
+    read_pdf_row,
     train_committee,
     write_modern_predictions_csv,
 )
@@ -256,6 +257,39 @@ def test_prediction_file_and_saved_model(two_answers, tmp_path):
     assert (frame["z_lower_68"] < frame["z_upper_68"]).all()
 
 
+def test_full_pdf_file_gives_back_the_same_density(two_answers, tmp_path):
+    _, preparation, architecture, checkpoint = two_answers
+    x = [0.5, None, -0.5]
+    source = pd.DataFrame({"x": x}).to_csv(index=False, na_rep="nan").encode()
+    path = tmp_path / "pdf.csv"
+    written = write_modern_predictions_csv(
+        io.BytesIO(source),
+        tmp_path / "p.csv",
+        architecture,
+        preparation,
+        checkpoint,
+        device="cpu",
+        pdf_path=path,
+    )
+    frame = pd.read_csv(path)
+    assert frame["source_row"].tolist() == [1, 3]
+    assert frame.shape[1] == 1 + 3 * 2 * 3  # weight, mean, sigma; 2 members x 3
+    weights = frame.filter(like="_weight")
+    assert np.allclose(weights.sum(axis=1), 1.0, atol=1e-5)
+    predicted = pd.read_csv(tmp_path / "p.csv")
+    (curve,) = read_pdf_row(path, 1)
+    assert curve["target"] == "z" and len(curve["peaks"]) == 2
+    assert np.isclose(curve["peaks"][0]["centre"], predicted["z_prediction"][0], atol=1e-4)
+    assert np.isclose(curve["mean"], predicted["z_mean"][0], atol=1e-4)
+    density = np.array(curve["density"])
+    area = np.sum(np.diff(curve["x"]) * (density[1:] + density[:-1]) / 2)
+    assert np.isclose(area, 1.0, atol=0.02)
+    assert len(read_pdf_row(path, 3)[0]["peaks"]) == 1
+    assert read_pdf_row(path, 2) is None and read_pdf_row(path, 4) is None
+    # Only the object with two peaks is drawn as an example.
+    assert [e["source_row"] for e in written["density_examples"]] == [1]
+
+
 def test_mixture_through_the_web_app(tmp_path):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
@@ -292,11 +326,31 @@ def test_mixture_through_the_web_app(tmp_path):
         assert state["state"]["density_examples"]
         job = _run(client, "/api/predict", files={"file": ("n.csv", data, "text/csv")})
         assert job["result"]["multi_peak_rows"] > 300
+        state = client.get("/api/state").json()
+        summary = state["state"]["prediction_summary"]
+        assert state["predictions"] == [summary["file"]]
+        assert state["pdf_files"] == [summary["pdf_file"]]
+        assert summary["multi_peak_rows"] == job["result"]["multi_peak_rows"]
+        assert "density_examples" not in job["result"]
+        example = summary["examples"][0]
+        query = {"file": summary["pdf_file"], "row": example["source_row"]}
+        curves = client.get("/api/predictions/pdf", params=query).json()
+        assert len(curves[0]["peaks"]) == len(example["peaks"]) > 1
+        query["row"] = 99_999
+        assert client.get("/api/predictions/pdf", params=query).status_code == 404
+        download = client.get(f"/api/download/predictions/{summary['pdf_file']}")
+        assert download.text.startswith("source_row,z_weight1,z_mean1,z_sigma1")
+        files = {"file": ("n.csv", data, "text/csv")}
+        _run(client, "/api/predict?save_pdf=false", files=files)
+        state = client.get("/api/state").json()
+        assert state["state"]["prediction_summary"]["pdf_file"] is None
+        assert (len(state["predictions"]), len(state["pdf_files"])) == (2, 1)
         project = client.get("/api/download/project?include_data=true").content
         # A new number of Gaussians no longer fits the trained model.
         _run(client, "/api/settings", {"n_components": 4})
         state = client.get("/api/state").json()
         assert not state["has_model"] and state["state"]["density_examples"] == []
+        assert state["state"]["prediction_summary"] is None
     with TestClient(create_app(tmp_path / "two")) as other:
         files = {"file": ("p.zip", project, "application/zip")}
         _run(other, "/api/open/project", files=files)
