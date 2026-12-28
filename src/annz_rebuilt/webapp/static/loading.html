@@ -100,7 +100,9 @@ function handOver() {
   // The app page shows the same screen and continues from this point:
   // the galaxy's turn, the bar and the tip.
   const state = [sky.seconds().toFixed(2), Math.floor(shown), tipIndex].join(",");
-  location.replace(APP + "#loading=" + state);
+  // "?v=..." makes it a new address each time, so the browser cannot use a
+  // copy of the app page it saved before an update.
+  location.replace(APP + "?v=" + Date.now() + "#loading=" + state);
 }
 probe();
 </script>

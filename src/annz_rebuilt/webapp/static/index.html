@@ -28,7 +28,9 @@
 // Carry on from the loading screen (it passes "#loading=seconds,percent,tip").
 (function () {
   const match = /^#loading=([\d.]+),(\d+),(\d+)/.exec(location.hash);
-  if (match) history.replaceState(null, "", location.pathname + location.search);
+  // Tidy the address bar: drop the loading screen's details and the fresh
+  // address (?v=... or ?fresh=...) used to get past old saved copies.
+  if (match || location.search) history.replaceState(null, "", location.pathname);
   const sky = GalaxySky.start(document.getElementById("loading-sky"), match ? Number(match[1]) : 0);
   const from = match ? Number(match[2]) : 0;
   const tipIndex = match ? Number(match[3]) % LOADING_TIPS.length : Math.floor(Math.random() * LOADING_TIPS.length);
