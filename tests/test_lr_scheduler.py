@@ -19,6 +19,7 @@ from annz_rebuilt.neural_network import (  # noqa: E402
     LR_SCHEDULER_STATE_KEY,
     STANDARD_CHECKPOINT_KEYS,
     _make_lr_scheduler,
+    _step_lr_scheduler,
     normalise_lr_scheduler,
     train_model,
 )
@@ -173,6 +174,41 @@ def test_scheduler_is_not_stepped_during_warm_start(data):
     # patience 1 it needs two non-improving epochs (6 and 7), so epoch 8 is
     # the earliest that can run at a lower rate.
     assert (rates[:7] == 0.03).all()
+
+
+def _drops(losses, saved=None):
+    """The epochs after which the rate is lowered, with patience 10."""
+    optimizer = torch.optim.Adam([torch.nn.Parameter(torch.zeros(1))], lr=1.0)
+    scheduler, _ = _make_lr_scheduler(
+        torch,
+        optimizer,
+        {"factor": 0.5, "patience": 10, "min_lr": 1e-6},
+        saved,
+        has_validation=True,
+        early_stopping_patience=None,
+    )
+    rates = []
+    for loss in losses:
+        _step_lr_scheduler(scheduler, loss)
+        rates.append(optimizer.param_groups[0]["lr"])
+    return [i for i in range(1, len(rates)) if rates[i] < rates[i - 1]]
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_a_flat_loss_lowers_the_rate_whatever_its_sign(sign):
+    assert _drops([sign * 0.885] * 30) == [11, 22]
+    # Slightly worse than the best is not an improvement either.
+    assert _drops([sign * 0.885] + [sign * 0.885 + 0.00005] * 12) == [11]
+    # Real progress keeps the rate.
+    assert _drops([sign * 0.885 - 0.001 * i for i in range(40)]) == []
+
+
+def test_a_scheduler_saved_by_an_older_version_gets_the_fix():
+    optimizer = torch.optim.Adam([torch.nn.Parameter(torch.zeros(1))], lr=1.0)
+    old = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=10)
+    old.step(-0.885)
+    assert old.state_dict()["threshold_mode"] == "rel"
+    assert _drops([-0.885] * 15, saved=old.state_dict()) == [10]
 
 
 def test_resume_keeps_scheduler_state_and_new_lr_wins(data):

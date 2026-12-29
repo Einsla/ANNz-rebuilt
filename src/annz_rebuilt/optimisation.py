@@ -334,6 +334,10 @@ def run_candidate_search(
     if output_mode == "mixture":
         # Only added for mixtures, so results saved before still match.
         full_identity["n_components"] = int(n_components)
+    if search_scheduler is not None and output_mode != "point":
+        # Up to 5.12.1 the scheduler misread negative losses, so results
+        # saved with it then are not reused.
+        full_identity["lr_scheduler_rule"] = 2
     folder = Path(results_folder) if results_folder is not None else None
     rows = []
     best = None

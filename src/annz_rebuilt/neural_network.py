@@ -532,7 +532,23 @@ def _make_lr_scheduler(
         scheduler.factor = settings["factor"]
         scheduler.patience = settings["patience"]
         scheduler.min_lrs = [settings["min_lr"]] * len(optimizer.param_groups)
+    # _step_lr_scheduler works out the threshold. Set after loading, because
+    # states saved by older versions hold "rel".
+    scheduler.threshold_mode = "abs"
     return scheduler, notes
+
+
+def _step_lr_scheduler(scheduler, validation_loss) -> None:
+    """Tell the scheduler this epoch's loss; it may lower the learning rate.
+
+    A loss counts as better when it is lower than the best one by at least
+    0.01% of the size of that best loss. PyTorch's own relative threshold
+    multiplies the best loss by 0.9999, which is a *higher* loss when it is
+    negative (as an NLL can be), so a flat loss would count as better.
+    """
+    best = scheduler.best
+    scheduler.threshold = 1e-4 * abs(best) if np.isfinite(best) else 0.0
+    scheduler.step(validation_loss)
 
 
 def _check_adam_settings(learning_rate, early_stopping_patience, preparation) -> None:
@@ -886,7 +902,7 @@ def _train_adam(
             and validation_loss is not None
         ):
             # Lowers the learning rate if the validation loss has plateaued.
-            scheduler.step(validation_loss)
+            _step_lr_scheduler(scheduler, validation_loss)
         latest = _pack_checkpoint(
             torch, model, optimizer, epoch, signature, history, scheduler_extra()
         )
