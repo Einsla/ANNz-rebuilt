@@ -32,6 +32,8 @@ from .data_preparation import (
 
 # Use at most this share of the memory that is free when training starts.
 MEMORY_SHARE = 0.5
+# Largest block of input noise that is drawn at once for a group of networks.
+NOISE_VALUES = 4_000_000
 # Where the free memory cannot be found out.
 UNKNOWN_FREE_MEMORY = 2 * 1024**3
 
@@ -101,8 +103,24 @@ class TrainingData:
         """One epoch of training rows, with fresh input noise if it is used."""
         raise NotImplementedError
 
+    def group_batches(self, *, shuffle_seed: int, noise_seeds) -> Iterator[tuple]:
+        """The batches of train_batches for several networks at once.
+
+        Every network sees the same rows. With input noise each has its own,
+        from its own seed, and the inputs have shape (networks, rows, inputs).
+        """
+        raise NotImplementedError
+
     def validation_batches(self) -> Iterator[tuple]:
         raise NotImplementedError
+
+
+def _noise(generators, shape) -> np.ndarray:
+    """Standard normal values for each network: (networks, *shape)."""
+    values = np.empty((len(generators), *shape))
+    for generator, part in zip(generators, values):
+        generator.standard_normal(out=part)
+    return values
 
 
 class _FileData(TrainingData):
@@ -119,20 +137,31 @@ class _FileData(TrainingData):
             values, dtype=self._torch.float32, device=self.device
         )
 
-    def train_batches(self, *, shuffle_seed, noise_seed):
-        noise_rng = np.random.default_rng(noise_seed) if self.noise_columns else None
-        for batch in iter_prepared_batches(
+    def _read(self, shuffle_seed):
+        return iter_prepared_batches(
             self._source,
             self.preparation,
             split="train",
             separator=self._separator,
             shuffle_seed=shuffle_seed,
             error_columns=self.noise_columns or None,
-        ):
+        )
+
+    def train_batches(self, *, shuffle_seed, noise_seed):
+        noise_rng = np.random.default_rng(noise_seed) if self.noise_columns else None
+        for batch in self._read(shuffle_seed):
             inputs = batch[0]
             if noise_rng is not None:
                 # batch[2] holds 1-sigma input errors already in scaled units.
                 inputs = inputs + noise_rng.standard_normal(inputs.shape) * batch[2]
+            yield self._tensor(inputs), self._tensor(batch[1])
+
+    def group_batches(self, *, shuffle_seed, noise_seeds):
+        generators = [np.random.default_rng(seed) for seed in noise_seeds]
+        for batch in self._read(shuffle_seed):
+            inputs = batch[0]
+            if self.noise_columns:
+                inputs = inputs + _noise(generators, inputs.shape) * batch[2]
             yield self._tensor(inputs), self._tensor(batch[1])
 
     def validation_batches(self):
@@ -192,6 +221,26 @@ class _KeptData(TrainingData):
                 noise = self._torch.from_numpy(noise_rng.standard_normal(inputs.shape))
                 inputs = inputs + noise.to(inputs.device) * rows[2][order]
             yield from self._batches(inputs, rows[1][order])
+
+    def group_batches(self, *, shuffle_seed, noise_seeds):
+        if not self.noise_columns:
+            yield from self.train_batches(shuffle_seed=shuffle_seed, noise_seed=None)
+            return
+        generators = [np.random.default_rng(seed) for seed in noise_seeds]
+        size = self.preparation.batch_size
+        values = size * len(generators) * len(self.preparation.input_columns)
+        block = size * max(1, NOISE_VALUES // values)
+        for rows, whole in zip(self._train, self._orders(self._train, shuffle_seed)):
+            for first in range(0, len(whole), block):
+                order = whole[first : first + block]
+                inputs = rows[0][order]
+                noise = self._torch.from_numpy(_noise(generators, inputs.shape))
+                inputs = inputs + noise.to(inputs.device) * rows[2][order]
+                inputs = inputs.to(device=self.device, dtype=self._torch.float32)
+                targets = rows[1][order].to(self.device)
+                for start in range(0, len(order), size):
+                    stop = start + size
+                    yield inputs[:, start:stop], targets[start:stop]
 
     def validation_batches(self):
         return iter(self._validation)

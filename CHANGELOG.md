@@ -29,6 +29,17 @@ The release checklist is in
   noise are the same as before, so on the same device the trained networks are
   too, and a paused run can still be resumed. Comparing candidate networks uses
   the same faster way. The progress message says where the data is.
+- **All networks of a committee train at the same time** instead of one after
+  another, for every output type. They stay separate: each has its own weights,
+  learning rate, early stopping and best epoch, and a network that has stopped
+  no longer takes time. The results match training them in turn up to rounding,
+  which grows slowly over many epochs, so the last digits of a retrained model
+  can differ. A run paused by an older version still resumes, one network at a
+  time.
+- **The live training window shows every network.** The chart has one coloured
+  validation line per network. A table below it gives each network's status,
+  epoch, lowest validation loss, learning rate and early stopping count. Click a
+  network to see its training loss and learning rate too.
 
 ## [5.13.0] - 2026-12-29
 

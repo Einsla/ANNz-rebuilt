@@ -7,7 +7,9 @@ Reading guide (see docs/learn/ml-guide.md for the ideas behind each step):
 * split_mixture        - for mixture networks, weights, means and widths.
 * train_model          - entry point: checks the settings, then trains with Adam.
     _train_adam        - the epoch loop for Adam, built from the helpers below:
-      _start_or_resume_adam, _run_one_adam_epoch, _BestModelTracker
+      _run_one_adam_epoch - show every training row once and update the weights
+      _AdamRun            - one network's scheduler, early stopping and best epoch
+      (committees use group_training.py, which trains their networks at once)
       (training_data.py keeps the rows in GPU memory or RAM between epochs)
       _make_lr_scheduler - optional ReduceLROnPlateau (off by default)
 * evaluate_model       - error metrics (MAE, RMSE, R2, photo-z) on a split.
@@ -192,7 +194,7 @@ def _mixture_nll(raw, target, architecture: Architecture, reduction: str = "mean
     z = (target.unsqueeze(2) - means) / sigmas
     # logsumexp adds the Gaussians without underflow far from every peak.
     loss = -torch.logsumexp(log_weights - sigmas.log() - 0.5 * z.square(), dim=2)
-    return loss.sum() if reduction == "sum" else loss.mean()
+    return _reduce(loss, reduction)
 
 
 def _gaussian_nll(mu, target, sigma, reduction: str = "mean", beta: float = 0.0):
@@ -208,7 +210,32 @@ def _gaussian_nll(mu, target, sigma, reduction: str = "mean", beta: float = 0.0)
     loss = 0.5 * (variance.log() + (target - mu).square() / variance)
     if beta:
         loss = loss * variance.detach() ** beta
+    return _reduce(loss, reduction)
+
+
+def _reduce(loss, reduction: str):
+    if reduction == "none":
+        return loss
     return loss.sum() if reduction == "sum" else loss.mean()
+
+
+def _training_loss(
+    raw, target, architecture, nn, *, mse_warmup, beta_nll, reduction="mean"
+):
+    """The loss that training lowers, for the raw output of a network."""
+    if architecture.is_probabilistic and mse_warmup:
+        # Warm-start: fit the mean first, before learning the width.
+        mu, _ = split_output(raw, architecture)
+        return nn.functional.mse_loss(mu, target, reduction=reduction)
+    if architecture.is_mixture:
+        # Mixture NLL trains the weights, means and widths together.
+        return _mixture_nll(raw, target, architecture, reduction=reduction)
+    if architecture.is_probabilistic:
+        # Gaussian NLL trains both the mean and the learned width.
+        mu, sigma = split_output(raw, architecture)
+        return _gaussian_nll(mu, target, sigma, beta=beta_nll, reduction=reduction)
+    # Mean squared difference between predictions and known targets.
+    return nn.functional.mse_loss(raw, target, reduction=reduction)
 
 
 def _signature(architecture: Architecture, preparation: DataPreparation) -> str:
@@ -410,6 +437,50 @@ def train_model(
         several networks. It must be loaded with the same preparation, device
         and input_noise_columns. None loads them for this network alone.
     """
+    settings = _checked_settings(
+        architecture,
+        preparation,
+        epochs=epochs,
+        learning_rate=learning_rate,
+        early_stopping_patience=early_stopping_patience,
+        early_stopping_min_improvement=early_stopping_min_improvement,
+        input_noise_columns=input_noise_columns,
+        mse_warmup_epochs=mse_warmup_epochs,
+        beta_nll=beta_nll,
+        gradient_clip_norm=gradient_clip_norm,
+        lr_scheduler=lr_scheduler,
+    )
+    return _train_adam(
+        source,
+        architecture,
+        preparation,
+        settings,
+        checkpoint_bytes=checkpoint_bytes,
+        separator=separator,
+        device=device,
+        initialization_seed=initialization_seed,
+        on_epoch=on_epoch,
+        on_run_state=on_run_state,
+        resume_state=resume_state,
+        training_data=training_data,
+    )
+
+
+def _checked_settings(
+    architecture: Architecture,
+    preparation: DataPreparation,
+    *,
+    epochs: int,
+    learning_rate: float,
+    early_stopping_patience: int | None = None,
+    early_stopping_min_improvement: float = 0.0,
+    input_noise_columns: dict[str, str] | None = None,
+    mse_warmup_epochs: int = 0,
+    beta_nll: float = 0.0,
+    gradient_clip_norm: float | None = None,
+    lr_scheduler: dict | None = None,
+) -> dict:
+    """Check the training settings (see train_model) and fill in defaults."""
     if epochs < 1:
         raise ValueError("The number of training epochs must be positive.")
     if tuple(architecture.input_columns) != preparation.input_columns:
@@ -444,29 +515,18 @@ def train_model(
         )
     if gradient_clip_norm < 0 or not np.isfinite(gradient_clip_norm):
         raise ValueError("The gradient clipping norm must be 0 (off) or positive.")
-    lr_scheduler = normalise_lr_scheduler(lr_scheduler, learning_rate)
-    return _train_adam(
-        source,
-        architecture,
-        preparation,
-        epochs=epochs,
-        learning_rate=learning_rate,
-        checkpoint_bytes=checkpoint_bytes,
-        separator=separator,
-        device=device,
-        early_stopping_patience=early_stopping_patience,
-        initialization_seed=initialization_seed,
-        on_epoch=on_epoch,
-        input_noise_columns=input_noise_columns,
-        mse_warmup_epochs=int(mse_warmup_epochs),
-        beta_nll=float(beta_nll),
-        gradient_clip_norm=float(gradient_clip_norm),
-        lr_scheduler=lr_scheduler,
-        on_run_state=on_run_state,
-        resume_state=resume_state,
-        early_stopping_min_improvement=float(early_stopping_min_improvement),
-        training_data=training_data,
-    )
+    _check_adam_settings(learning_rate, early_stopping_patience, preparation)
+    return {
+        "epochs": int(epochs),
+        "learning_rate": learning_rate,
+        "early_stopping_patience": early_stopping_patience,
+        "early_stopping_min_improvement": float(early_stopping_min_improvement),
+        "input_noise_columns": input_noise_columns,
+        "mse_warmup_epochs": int(mse_warmup_epochs),
+        "beta_nll": float(beta_nll),
+        "gradient_clip_norm": float(gradient_clip_norm),
+        "lr_scheduler": normalise_lr_scheduler(lr_scheduler, learning_rate),
+    }
 
 
 def normalise_lr_scheduler(settings: dict | None, learning_rate: float) -> dict | None:
@@ -525,7 +585,7 @@ def _make_lr_scheduler(
             f"early-stopping patience ({early_stopping_patience}): training will "
             "usually stop before the learning rate gets a chance to drop."
         )
-        warnings.warn(message, UserWarning, stacklevel=4)
+        warnings.warn(message, UserWarning, stacklevel=5)
         notes.append(message)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer,
@@ -646,20 +706,14 @@ def _run_one_adam_epoch(
     ):
         # Clear gradients from the previous mini-batch; PyTorch otherwise adds them up.
         optimizer.zero_grad(set_to_none=True)
-        if architecture.is_probabilistic and mse_warmup:
-            # Warm-start: fit the mean first, before learning the width.
-            mu, _ = split_output(model(x), architecture)
-            loss = nn.functional.mse_loss(mu, y)
-        elif architecture.is_mixture:
-            # Mixture NLL trains the weights, means and widths together.
-            loss = _mixture_nll(model(x), y, architecture)
-        elif architecture.is_probabilistic:
-            # Gaussian NLL trains both the mean and the learned width.
-            mu, sigma = split_output(model(x), architecture)
-            loss = _gaussian_nll(mu, y, sigma, beta=beta_nll)
-        else:
-            # Mean squared difference between predictions and known targets.
-            loss = nn.functional.mse_loss(model(x), y)
+        loss = _training_loss(
+            model(x),
+            y,
+            architecture,
+            nn,
+            mse_warmup=mse_warmup,
+            beta_nll=beta_nll,
+        )
         # backward() uses automatic differentiation to find each weight's gradient.
         loss.backward()
         if gradient_clip_norm:
@@ -721,27 +775,253 @@ class _PatienceCounter:
             self.count += 1
 
 
+class _AdamRun:
+    """One network's training run: everything about it except the arithmetic.
+
+    It holds the network and its Adam optimiser, the learning-rate scheduler,
+    the loss history, the best epoch so far and the early-stopping count. Whoever
+    computes the epochs calls start_score once (unless the run is resumed) and
+    then finish_epoch after every epoch until next_epoch is None.
+    """
+
+    def __init__(
+        self,
+        architecture,
+        preparation,
+        settings,
+        *,
+        torch,
+        model_device,
+        reported_device,
+        seed,
+        data_location,
+        checkpoint_bytes=None,
+        resume_state=None,
+        on_epoch=None,
+    ):
+        self.architecture = architecture
+        self.settings = settings
+        self.seed = seed
+        self._torch = torch
+        self._device = reported_device
+        self._data_location = data_location
+        self._on_epoch = on_epoch
+        # The seed fixes the random starting weights, so runs are repeatable.
+        torch.manual_seed(seed)
+        self.model = build_network(architecture).to(model_device)
+        # Adam adjusts every weight and bias returned by model.parameters().
+        self.optimizer = torch.optim.Adam(
+            self.model.parameters(), lr=settings["learning_rate"]
+        )
+        self._signature = _signature(architecture, preparation)
+        start = _start_or_resume_adam(
+            resume_state["latest"] if resume_state else checkpoint_bytes,
+            self.model,
+            self.optimizer,
+            settings["learning_rate"],
+            torch,
+            model_device,
+            self._signature,
+            keep_learning_rate=resume_state is not None,
+        )
+        self.history = start["history"]
+        self.scheduler, self.training_notes = _make_lr_scheduler(
+            torch,
+            self.optimizer,
+            settings["lr_scheduler"],
+            start["lr_scheduler_state"],
+            has_validation=preparation.validation_fraction > 0,
+            early_stopping_patience=settings["early_stopping_patience"],
+        )
+        self._latest = start["checkpoint"]
+        self.completed_epoch = start["epoch"]
+        self._first_best_epoch = start["best_epoch"]
+        self.resumed = resume_state is not None
+        if resume_state:
+            # A paused run: the best epoch so far and the early-stopping count
+            # are known, and the last epoch was fixed when the run started.
+            self._best = _BestModelTracker(
+                resume_state["best_score"],
+                resume_state["best_epoch"],
+                resume_state["best"],
+            )
+            self._waiting = _PatienceCounter(
+                settings["early_stopping_min_improvement"],
+                # Runs paused by older versions have no reference of their own.
+                resume_state.get("improvement_reference", resume_state["best_score"]),
+                int(resume_state["epochs_without_improvement"]),
+            )
+            self._last_epoch = int(resume_state["last_epoch"])
+        else:
+            self._last_epoch = start["epoch"] + settings["epochs"]
+            self.start_score(None)
+
+    def start_score(self, score) -> None:
+        """The validation score before the first epoch."""
+        if self.is_warmup(self.completed_epoch + 1):
+            # Warm-start epochs are not comparable with NLL epochs, so the best
+            # epoch is only chosen once the NLL phase has started.
+            score = None
+        self._best = _BestModelTracker(score, self._first_best_epoch, self._latest)
+        self._waiting = _PatienceCounter(
+            self.settings["early_stopping_min_improvement"], score
+        )
+
+    def is_warmup(self, epoch) -> bool:
+        return (
+            self.architecture.is_probabilistic
+            and epoch <= self.settings["mse_warmup_epochs"]
+        )
+
+    @property
+    def learning_rate(self) -> float:
+        return self.optimizer.param_groups[0]["lr"]
+
+    @property
+    def stopped_early(self) -> bool:
+        patience = self.settings["early_stopping_patience"]
+        return patience is not None and self._waiting.count >= patience
+
+    @property
+    def next_epoch(self) -> int | None:
+        """The epoch to train next, or None when the run is over."""
+        if self.stopped_early or self.completed_epoch >= self._last_epoch:
+            return None
+        return self.completed_epoch + 1
+
+    def finish_epoch(self, training_loss, validation_loss, validation_mse) -> None:
+        """Record an epoch whose weights are in the model and the optimiser."""
+        architecture, settings = self.architecture, self.settings
+        epoch = self.completed_epoch + 1
+        warmup = self.is_warmup(epoch)
+        record = {
+            "epoch": epoch,
+            "training_loss": training_loss,
+            "validation_loss": validation_loss,
+            # The rate used for this epoch's updates (before any drop).
+            "learning_rate": self.learning_rate,
+        }
+        if architecture.is_probabilistic:
+            record["loss_type"] = (
+                "mse_warmup"
+                if warmup
+                else "mixture_nll"
+                if architecture.is_mixture
+                else ("beta_nll" if settings["beta_nll"] else "gaussian_nll")
+            )
+            record["validation_mse"] = validation_mse
+        self.history.append(record)
+        if self.scheduler is not None and not warmup and validation_loss is not None:
+            # Lowers the learning rate if the validation loss has plateaued.
+            _step_lr_scheduler(self.scheduler, validation_loss)
+        self._latest = _pack_checkpoint(
+            self._torch,
+            self.model,
+            self.optimizer,
+            epoch,
+            self._signature,
+            self.history,
+            None
+            if self.scheduler is None
+            else {LR_SCHEDULER_STATE_KEY: self.scheduler.state_dict()},
+        )
+        self.completed_epoch = epoch
+        if not warmup:
+            # Warm-start epochs are never selected and never count down.
+            self._best.offer(epoch, validation_loss, self._latest)
+            if settings["early_stopping_patience"] is not None:
+                self._waiting.add(validation_loss)
+        if self._on_epoch:
+            self._on_epoch(
+                {
+                    **record,
+                    "checkpoint_bytes": self._latest,
+                    "device": str(self._device),
+                    "data_location": self._data_location,
+                    "epochs_without_improvement": self._waiting.count,
+                    "last": self.next_epoch is None,
+                }
+            )
+
+    def state(self) -> dict:
+        """What resume_state needs to go on from here (see train_model)."""
+        best, reference = self._best, self._waiting.reference
+        return {
+            "latest": self._latest,
+            "best": best.checkpoint,
+            "best_epoch": best.epoch,
+            "best_score": best.score if best.has_score else None,
+            "epochs_without_improvement": self._waiting.count,
+            "improvement_reference": reference if reference < float("inf") else None,
+            "last_epoch": self._last_epoch,
+        }
+
+    def result(self) -> dict:
+        """The best-validation weights (or the last ones if there is no
+        validation split), packed with the complete history of this run."""
+        architecture, settings, best = self.architecture, self.settings, self._best
+        selected_state = _read_checkpoint(
+            best.checkpoint if best.has_score else self._latest,
+            self._torch,
+            next(self.model.parameters()).device,
+            self._signature,
+        )
+        self.model.load_state_dict(selected_state["model_state"])
+        self.optimizer.load_state_dict(selected_state["optimizer_state"])
+        best_epoch = best.epoch if best.has_score else self.completed_epoch
+        final_extra = {"best_epoch": best_epoch}
+        if self.scheduler is not None and selected_state.get(LR_SCHEDULER_STATE_KEY):
+            # Keep the scheduler memory that belongs to the selected weights.
+            final_extra[LR_SCHEDULER_STATE_KEY] = selected_state[LR_SCHEDULER_STATE_KEY]
+        return {
+            "checkpoint_bytes": _pack_checkpoint(
+                self._torch,
+                self.model,
+                self.optimizer,
+                self.completed_epoch,
+                self._signature,
+                self.history,
+                final_extra,
+            ),
+            "history": pd.DataFrame(self.history),
+            "completed_epoch": self.completed_epoch,
+            "best_epoch": best_epoch,
+            "best_validation_loss": best.score if best.has_score else None,
+            "stopped_early": self.stopped_early,
+            "device": str(self._device),
+            "data_location": self._data_location,
+            "training_notes": self.training_notes,
+            "training_settings": {
+                "output_mode": architecture.output_mode,
+                "n_components": architecture.n_components
+                if architecture.is_mixture
+                else None,
+                "sigma_floor": architecture.sigma_floor
+                if architecture.is_probabilistic
+                else None,
+                "mse_warmup_epochs": settings["mse_warmup_epochs"],
+                "beta_nll": settings["beta_nll"],
+                "gradient_clip_norm": settings["gradient_clip_norm"] or None,
+                "lr_scheduler": dict(settings["lr_scheduler"])
+                if self.scheduler is not None
+                else None,
+            },
+        }
+
+
 def _train_adam(
     source,
     architecture,
     preparation,
+    settings,
     *,
-    epochs,
-    learning_rate,
     checkpoint_bytes,
     separator,
     device,
-    early_stopping_patience,
     initialization_seed,
     on_epoch,
-    input_noise_columns=None,
-    mse_warmup_epochs=0,
-    beta_nll=0.0,
-    gradient_clip_norm=0.0,
-    lr_scheduler=None,
     on_run_state=None,
     resume_state=None,
-    early_stopping_min_improvement=0.0,
     training_data=None,
 ) -> dict:
     """Train the network with PyTorch's mini-batch Adam optimiser.
@@ -758,225 +1038,64 @@ def _train_adam(
     negative log-likelihood, and the best epoch is chosen by validation NLL.
     The returned checkpoint holds the best weights but the full history.
     """
-    _check_adam_settings(learning_rate, early_stopping_patience, preparation)
     torch, nn = _torch()
     target_device = _device(torch, device)
-    seed = (
-        preparation.random_seed
-        if initialization_seed is None
-        else int(initialization_seed)
-    )
-    # The seed fixes the random starting weights, so runs are repeatable.
-    torch.manual_seed(seed)
-    model = build_network(architecture).to(target_device)
-    # Adam adjusts every weight and bias returned by model.parameters().
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
-    signature = _signature(architecture, preparation)
+    noise_columns = settings["input_noise_columns"]
     if training_data is None:
         training_data = load_training_data(
             source,
             preparation,
             separator=separator,
             device=device,
-            noise_columns=input_noise_columns,
+            noise_columns=noise_columns,
         )
     else:
-        training_data.check(preparation, target_device, input_noise_columns)
-    start = _start_or_resume_adam(
-        resume_state["latest"] if resume_state else checkpoint_bytes,
-        model,
-        optimizer,
-        learning_rate,
-        torch,
-        target_device,
-        signature,
-        keep_learning_rate=resume_state is not None,
+        training_data.check(preparation, target_device, noise_columns)
+    run = _AdamRun(
+        architecture,
+        preparation,
+        settings,
+        torch=torch,
+        model_device=target_device,
+        reported_device=target_device,
+        seed=preparation.random_seed
+        if initialization_seed is None
+        else int(initialization_seed),
+        data_location=training_data.location,
+        checkpoint_bytes=checkpoint_bytes,
+        resume_state=resume_state,
+        on_epoch=on_epoch,
     )
-    history = start["history"]
-    scheduler, training_notes = _make_lr_scheduler(
-        torch,
-        optimizer,
-        lr_scheduler,
-        start["lr_scheduler_state"],
-        has_validation=preparation.validation_fraction > 0,
-        early_stopping_patience=early_stopping_patience,
-    )
-
-    def scheduler_extra():
-        if scheduler is None:
-            return None
-        return {LR_SCHEDULER_STATE_KEY: scheduler.state_dict()}
 
     def score_on_validation():
         """Return (selection score, validation MSE) for the current weights."""
         if not architecture.is_probabilistic:
-            mse = _validation_loss(model, training_data, torch)
+            mse = _validation_loss(run.model, training_data, torch)
             return mse, mse
-        mse, nll = _validation_losses(model, training_data, torch, architecture)
+        mse, nll = _validation_losses(run.model, training_data, torch, architecture)
         return nll, mse
 
-    def is_warmup(epoch):
-        return architecture.is_probabilistic and epoch <= mse_warmup_epochs
-
-    if resume_state:
-        # A paused run: the best epoch so far and the early-stopping count
-        # are known, and the last epoch was fixed when the run started.
-        best = _BestModelTracker(
-            resume_state["best_score"], resume_state["best_epoch"], resume_state["best"]
-        )
-        waiting = _PatienceCounter(
-            early_stopping_min_improvement,
-            # Runs paused by older versions have no reference of their own.
-            resume_state.get("improvement_reference", resume_state["best_score"]),
-            int(resume_state["epochs_without_improvement"]),
-        )
-        last_epoch = int(resume_state["last_epoch"])
-    else:
-        initial_score = score_on_validation()[0]
-        if is_warmup(start["epoch"] + 1):
-            # Warm-start epochs are not comparable with NLL epochs, so the best
-            # epoch is only chosen once the NLL phase has started.
-            initial_score = None
-        best = _BestModelTracker(
-            initial_score, start["best_epoch"], start["checkpoint"]
-        )
-        waiting = _PatienceCounter(early_stopping_min_improvement, initial_score)
-        last_epoch = start["epoch"] + epochs
-
-    def patience_used_up():
-        return (
-            early_stopping_patience is not None
-            and waiting.count >= early_stopping_patience
-        )
-
-    latest = start["checkpoint"]
-    completed_epoch = start["epoch"]
-    # True here only for a run paused at the very epoch that ended it.
-    stopped_early = patience_used_up()
-    for epoch in range(start["epoch"] + 1, last_epoch + 1):
-        if stopped_early:
-            break
-        # The learning rate used for this epoch's updates (before any drop).
-        epoch_learning_rate = optimizer.param_groups[0]["lr"]
+    if not run.resumed:
+        run.start_score(score_on_validation()[0])
+    while run.next_epoch is not None:
+        epoch = run.next_epoch
         training_loss = _run_one_adam_epoch(
-            model,
-            optimizer,
+            run.model,
+            run.optimizer,
             architecture,
             training_data,
             epoch=epoch,
             torch=torch,
             nn=nn,
-            noise_seed=seed,
-            mse_warmup=is_warmup(epoch),
-            beta_nll=beta_nll,
-            gradient_clip_norm=gradient_clip_norm,
+            noise_seed=run.seed,
+            mse_warmup=run.is_warmup(epoch),
+            beta_nll=settings["beta_nll"],
+            gradient_clip_norm=settings["gradient_clip_norm"],
         )
-        validation_loss, validation_mse = score_on_validation()
-        record = {
-            "epoch": epoch,
-            "training_loss": training_loss,
-            "validation_loss": validation_loss,
-            "learning_rate": epoch_learning_rate,
-        }
-        if architecture.is_probabilistic:
-            record["loss_type"] = (
-                "mse_warmup"
-                if is_warmup(epoch)
-                else "mixture_nll"
-                if architecture.is_mixture
-                else ("beta_nll" if beta_nll else "gaussian_nll")
-            )
-            record["validation_mse"] = validation_mse
-        history.append(record)
-        if (
-            scheduler is not None
-            and not is_warmup(epoch)
-            and validation_loss is not None
-        ):
-            # Lowers the learning rate if the validation loss has plateaued.
-            _step_lr_scheduler(scheduler, validation_loss)
-        latest = _pack_checkpoint(
-            torch, model, optimizer, epoch, signature, history, scheduler_extra()
-        )
-        completed_epoch = epoch
-        if not is_warmup(epoch):
-            # Warm-start epochs are never selected and never count down.
-            best.offer(epoch, validation_loss, latest)
-            if early_stopping_patience is not None:
-                waiting.add(validation_loss)
-        if on_epoch:
-            on_epoch(
-                {
-                    **record,
-                    "checkpoint_bytes": latest,
-                    "device": str(target_device),
-                    "data_location": training_data.location,
-                    "epochs_without_improvement": waiting.count,
-                }
-            )
+        run.finish_epoch(training_loss, *score_on_validation())
         if on_run_state:
-            on_run_state(
-                {
-                    "latest": latest,
-                    "best": best.checkpoint,
-                    "best_epoch": best.epoch,
-                    "best_score": best.score if best.has_score else None,
-                    "epochs_without_improvement": waiting.count,
-                    "improvement_reference": waiting.reference
-                    if waiting.reference < float("inf")
-                    else None,
-                    "last_epoch": last_epoch,
-                }
-            )
-        stopped_early = patience_used_up()
-
-    # Return the best-validation weights (or the last ones if there is no
-    # validation split), packed with the complete history of this run.
-    selected_state = _read_checkpoint(
-        best.checkpoint if best.has_score else latest,
-        torch,
-        target_device,
-        signature,
-    )
-    model.load_state_dict(selected_state["model_state"])
-    optimizer.load_state_dict(selected_state["optimizer_state"])
-    best_epoch = best.epoch if best.has_score else completed_epoch
-    final_extra = {"best_epoch": best_epoch}
-    if scheduler is not None and selected_state.get(LR_SCHEDULER_STATE_KEY):
-        # Keep the scheduler memory that belongs to the selected weights.
-        final_extra[LR_SCHEDULER_STATE_KEY] = selected_state[LR_SCHEDULER_STATE_KEY]
-    return {
-        "checkpoint_bytes": _pack_checkpoint(
-            torch,
-            model,
-            optimizer,
-            completed_epoch,
-            signature,
-            history,
-            final_extra,
-        ),
-        "history": pd.DataFrame(history),
-        "completed_epoch": completed_epoch,
-        "best_epoch": best_epoch,
-        "best_validation_loss": best.score if best.has_score else None,
-        "stopped_early": stopped_early,
-        "device": str(target_device),
-        "data_location": training_data.location,
-        "training_notes": training_notes,
-        "training_settings": {
-            "output_mode": architecture.output_mode,
-            "n_components": architecture.n_components
-            if architecture.is_mixture
-            else None,
-            "sigma_floor": architecture.sigma_floor
-            if architecture.is_probabilistic
-            else None,
-            "mse_warmup_epochs": mse_warmup_epochs,
-            "beta_nll": beta_nll,
-            "gradient_clip_norm": gradient_clip_norm or None,
-            "lr_scheduler": dict(lr_scheduler) if scheduler is not None else None,
-        },
-    }
+            on_run_state(run.state())
+    return run.result()
 
 
 def evaluate_model(

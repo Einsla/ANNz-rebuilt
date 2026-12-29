@@ -223,7 +223,9 @@ same device the resumed run repeats exactly what an unbroken one would do.
 
 Training starts from random weights, so two networks trained on the same
 data give slightly different answers. A **committee** (or **ensemble**)
-trains several (`train_committee`) and averages them.
+trains several (`train_committee`) and averages them. They train at the same
+time (`group_training.py`), because one large calculation keeps a GPU busier
+than many small ones, but no network ever sees another one's weights.
 
 - How much the members **disagree** tells us how unsure the model itself is
   (`sigma_model`); it is large where training data was sparse.

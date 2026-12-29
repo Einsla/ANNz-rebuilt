@@ -27,6 +27,7 @@ import pandas as pd
 
 from .architecture import Architecture
 from .data_preparation import DataPreparation, iter_prepared_batches
+from .group_training import train_together
 from .mixture import (
     MAX_REPORTED_PEAKS,
     describe_density,
@@ -99,6 +100,146 @@ def unpack_committee(blob: bytes) -> tuple[list[bytes], dict]:
         ) from exc
 
 
+def trains_together(committee_size: int, resume_state: dict | None = None) -> bool:
+    """Whether train_committee trains the members at once or in turn."""
+    if resume_state is not None:
+        return "together" in resume_state
+    return committee_size > 1
+
+
+def _member_record(index: int, seed: int, result: dict) -> dict:
+    """What a committee keeps of a finished member."""
+    return {
+        "checkpoint_bytes": result["checkpoint_bytes"],
+        "summary": {
+            "member": index + 1,
+            "seed": seed,
+            "completed_epoch": result["completed_epoch"],
+            "best_epoch": result["best_epoch"],
+            "best_validation_loss": result["best_validation_loss"],
+            "device": result["device"],
+        },
+        "notes": list(result.get("training_notes", [])),
+        "data_location": result["data_location"],
+    }
+
+
+def _train_members_together(
+    source,
+    architecture,
+    preparation,
+    *,
+    seeds,
+    options,
+    on_member,
+    on_epoch,
+    on_run_state,
+    resume_state,
+) -> list[dict]:
+    """Train all members at once and return their records in order."""
+    finished = {}
+    unfinished = list(range(len(seeds)))
+    states = None
+    if resume_state is not None:
+        finished = {
+            record["summary"]["member"] - 1: record
+            for record in resume_state["finished"]
+        }
+        states = resume_state["together"]
+        unfinished = [state["member"] - 1 for state in states]
+
+    def in_order():
+        return [finished[index] for index in sorted(finished)]
+
+    def member_epoch(position, event):
+        if on_epoch:
+            member = unfinished[position] + 1
+            on_epoch({**event, "member": member, "committee_size": len(seeds)})
+
+    def after_round(running, done):
+        for position, result in done.items():
+            index = unfinished[position]
+            finished[index] = _member_record(index, seeds[index], result)
+            if on_member:
+                on_member(finished[index]["summary"])
+        if on_run_state:
+            together = [
+                {**state, "member": unfinished[position] + 1}
+                for position, state in running.items()
+            ]
+            on_run_state(
+                {"finished": in_order(), "current": None, "together": together}
+            )
+
+    if unfinished:
+        train_together(
+            source,
+            architecture,
+            preparation,
+            [seeds[index] for index in unfinished],
+            on_epoch=member_epoch,
+            on_round=after_round,
+            resume_states=states,
+            **options,
+        )
+    return in_order()
+
+
+def _train_members_in_turn(
+    source,
+    architecture,
+    preparation,
+    *,
+    seeds,
+    options,
+    on_member,
+    on_epoch,
+    on_run_state,
+    resume_state,
+) -> list[dict]:
+    """Train one member after another and return their records."""
+    finished = list(resume_state["finished"]) if resume_state else []
+    current_state = resume_state["current"] if resume_state else None
+    # The catalogue is read once and every member trains on the same rows.
+    training_data = None
+    if len(finished) < len(seeds):
+        training_data = load_training_data(
+            source,
+            preparation,
+            separator=options["separator"],
+            device=options["device"],
+            noise_columns=options["input_noise_columns"],
+        )
+    for index in range(len(finished), len(seeds)):
+
+        def member_epoch(event, member=index + 1):
+            if on_epoch:
+                on_epoch({**event, "member": member, "committee_size": len(seeds)})
+
+        def member_state(state):
+            if on_run_state:
+                on_run_state({"finished": list(finished), "current": state})
+
+        result = train_model(
+            source,
+            architecture,
+            preparation,
+            initialization_seed=seeds[index],
+            on_epoch=member_epoch,
+            on_run_state=member_state,
+            resume_state=current_state,
+            training_data=training_data,
+            **options,
+        )
+        current_state = None  # only the first member can be half trained
+        finished.append(_member_record(index, seeds[index], result))
+        if on_member:
+            on_member(finished[-1]["summary"])
+        if on_run_state:
+            on_run_state({"finished": list(finished), "current": None})
+    return finished
+
+
 def train_committee(
     source: str | Path | BinaryIO,
     architecture: Architecture,
@@ -135,11 +276,17 @@ def train_committee(
     Training notes from all members are collected (without repeats) in the
     result's "training_notes".
 
-    on_run_state is called after every epoch and after every finished member
-    with {"finished": [...], "current": ...}: the finished members and the
-    state of the one being trained (see train_model). Giving such a state back
-    as resume_state, with the same settings, carries on from there: finished
-    members are kept and the current one continues at its next epoch.
+    Two or more members are trained at the same time (group_training.py), and
+    on_epoch is called for each of them after every epoch, with its "member"
+    number.
+
+    on_run_state is called after every epoch with
+    {"finished": [...], "current": None, "together": [...]}: the finished
+    members and the state of every member still in training (see train_model),
+    with its "member" number. Giving such a state back as resume_state, with
+    the same settings, carries on from there. A committee of one member, and a
+    run paused by a version that trained the members in turn, has the state of
+    its only unfinished member in "current" and no "together".
     """
     if not 1 <= committee_size <= 100:
         raise ValueError("Committee size must be between 1 and 100.")
@@ -163,68 +310,32 @@ def train_committee(
         if noise_columns:
             raise ValueError("Training-input noise is only used by modern committees.")
     seed = preparation.random_seed if base_seed is None else int(base_seed)
-    finished = list(resume_state["finished"]) if resume_state else []
-    current_state = resume_state["current"] if resume_state else None
-    # The catalogue is read once and every member trains on the same rows.
-    training_data = (
-        load_training_data(
-            source,
-            preparation,
-            separator=separator,
-            device=device,
-            noise_columns=noise_columns,
-        )
-        if len(finished) < committee_size
-        else None
+    options = {
+        **training_options,
+        "epochs": epochs,
+        "learning_rate": learning_rate,
+        "early_stopping_patience": early_stopping_patience,
+        "early_stopping_min_improvement": early_stopping_min_improvement,
+        "input_noise_columns": noise_columns or None,
+        "separator": separator,
+        "device": device,
+    }
+    train_members = (
+        _train_members_together
+        if trains_together(committee_size, resume_state)
+        else _train_members_in_turn
     )
-    for index in range(len(finished), committee_size):
-        member_seed = seed + index * 104729
-
-        def member_epoch(event, member=index + 1):
-            if on_epoch:
-                on_epoch({**event, "member": member, "committee_size": committee_size})
-
-        def member_state(state):
-            if on_run_state:
-                on_run_state({"finished": list(finished), "current": state})
-
-        result = train_model(
-            source,
-            architecture,
-            preparation,
-            epochs=epochs,
-            learning_rate=learning_rate,
-            separator=separator,
-            device=device,
-            early_stopping_patience=early_stopping_patience,
-            early_stopping_min_improvement=early_stopping_min_improvement,
-            initialization_seed=member_seed,
-            on_epoch=member_epoch,
-            input_noise_columns=noise_columns or None,
-            on_run_state=member_state,
-            resume_state=current_state,
-            training_data=training_data,
-            **training_options,
-        )
-        current_state = None  # only the first member can be half trained
-        finished.append(
-            {
-                "checkpoint_bytes": result["checkpoint_bytes"],
-                "summary": {
-                    "member": index + 1,
-                    "seed": member_seed,
-                    "completed_epoch": result["completed_epoch"],
-                    "best_epoch": result["best_epoch"],
-                    "best_validation_loss": result["best_validation_loss"],
-                    "device": result["device"],
-                },
-                "notes": list(result.get("training_notes", [])),
-            }
-        )
-        if on_member:
-            on_member(finished[-1]["summary"])
-        if on_run_state:
-            on_run_state({"finished": list(finished), "current": None})
+    finished = train_members(
+        source,
+        architecture,
+        preparation,
+        seeds=[seed + index * 104729 for index in range(committee_size)],
+        options=options,
+        on_member=on_member,
+        on_epoch=on_epoch,
+        on_run_state=on_run_state,
+        resume_state=resume_state,
+    )
 
     checkpoints = [member["checkpoint_bytes"] for member in finished]
     member_summaries = [member["summary"] for member in finished]
@@ -263,7 +374,7 @@ def train_committee(
             (row["completed_epoch"] for row in member_summaries), default=0
         ),
         "device": member_summaries[0]["device"] if member_summaries else str(device),
-        "data_location": training_data.location if training_data else None,
+        "data_location": finished[-1].get("data_location"),
         "training_notes": training_notes,
     }
 

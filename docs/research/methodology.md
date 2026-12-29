@@ -229,7 +229,9 @@ validation loss may not be meaningful.
 A committee of $M$ Gaussian networks (default 5) is a deep ensemble
 (Lakshminarayanan et al. 2017). All members see the same training rows in the
 same order. They differ in their random starting weights and, if input noise is
-on, in their noise draws. For each galaxy:
+on, in their noise draws. They are computed at the same time for speed, but each
+has its own gradients, optimiser state, learning rate and early stopping, so no
+network influences another. For each galaxy:
 
 ```math
 \hat{y} = \frac{1}{M}\sum_m \mu_m, \qquad
@@ -651,7 +653,7 @@ own to these steps. How the app itself is built is in
 | Network and output | `neural_network.py` | `build_network`, `split_output` |
 | Loss and training | `neural_network.py` | `_gaussian_nll`, `train_model`, `_train_adam` |
 | Candidate comparison | `optimisation.py` | `run_candidate_search` |
-| Committee | `committee.py` | `train_committee`, `combine_modern_committee` |
+| Committee | `committee.py`, `group_training.py` | `train_committee`, `train_together`, `combine_modern_committee` |
 | Mixture output | `neural_network.py`, `committee.py`, `mixture.py` | `split_mixture`, `_mixture_nll`; `_predict_mixture`; `find_peaks` |
 | Saved PDFs and their curves | `committee.py`, `mixture.py` | `write_modern_predictions_csv`, `pdf_columns`, `pdf_row_curves`, `describe_density` |
 | Input errors | `committee.py` | `_predict_modern` (Jacobian), `_monte_carlo_sigma_input` |

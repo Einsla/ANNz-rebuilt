@@ -13,6 +13,8 @@ What is inside::
     finished/000.pt     the networks already trained
     current/latest.pt   the network being trained, after its last epoch
     current/best.pt     the same network at its best epoch so far
+    together/000/...    the same two files for each network, when several are
+                        trained at the same time (there is no current/ then)
 
 This module does not need pandas or PyTorch, so the start screen can show an
 unfinished run right away.
@@ -30,7 +32,8 @@ from pathlib import Path
 from typing import Any
 
 AUTOSAVE_FILE = "training_run.zip"
-AUTOSAVE_FORMAT_VERSION = 1
+# Version 2 (networks trained at the same time) is written only for such runs.
+AUTOSAVE_FORMAT_VERSION = 2
 # Seconds between two saves during a run. A save that turns out to be slow is
 # made less often, so saving never takes more than about 5% of the time.
 SAVE_EVERY = 60.0
@@ -64,19 +67,24 @@ class TrainingAutosave:
         leaves one whole file: the new one or the one before it.
         """
         started = time.monotonic()
-        current = state["current"]
+        # The unfinished networks, each with the folder of its weights.
+        unfinished = {}
+        if state["current"] is not None:
+            unfinished["current"] = state["current"]
+        for index, network in enumerate(state.get("together", ())):
+            unfinished[f"together/{index:03d}"] = network
         manifest = {
             **details,
-            "format_version": AUTOSAVE_FORMAT_VERSION,
+            "format_version": 2 if "together" in state else 1,
             "saved_at": time.time(),
             "finished": [
-                {"summary": member["summary"], "notes": member["notes"]}
+                {k: v for k, v in member.items() if k != "checkpoint_bytes"}
                 for member in state["finished"]
             ],
-            "current": None
-            if current is None
-            else {k: v for k, v in current.items() if k not in ("latest", "best")},
+            "current": _figures(state["current"]),
         }
+        if "together" in state:
+            manifest["together"] = [_figures(n) for n in state["together"]]
         try:
             with self._lock:
                 with self._temporary.open("wb") as handle:
@@ -92,9 +100,9 @@ class TrainingAutosave:
                             archive.writestr(
                                 f"finished/{index:03d}.pt", member["checkpoint_bytes"]
                             )
-                        if current is not None:
-                            archive.writestr("current/latest.pt", current["latest"])
-                            archive.writestr("current/best.pt", current["best"])
+                        for name, network in unfinished.items():
+                            archive.writestr(f"{name}/latest.pt", network["latest"])
+                            archive.writestr(f"{name}/best.pt", network["best"])
                     handle.flush()
                     os.fsync(handle.fileno())  # really on the disk, not in a cache
                 _patiently(lambda: os.replace(self._temporary, self.path))
@@ -121,6 +129,16 @@ class TrainingAutosave:
                 raise ValueError("There is no unfinished training to resume.")
             with _readable(), zipfile.ZipFile(self.path) as archive:
                 manifest = _manifest(archive)
+
+                def network(figures, name):
+                    if figures is None:
+                        return None
+                    return {
+                        **figures,
+                        "latest": archive.read(f"{name}/latest.pt"),
+                        "best": archive.read(f"{name}/best.pt"),
+                    }
+
                 state: dict[str, Any] = {
                     "finished": [
                         {
@@ -129,20 +147,26 @@ class TrainingAutosave:
                         }
                         for index, member in enumerate(manifest["finished"])
                     ],
-                    "current": None
-                    if manifest["current"] is None
-                    else {
-                        **manifest["current"],
-                        "latest": archive.read("current/latest.pt"),
-                        "best": archive.read("current/best.pt"),
-                    },
+                    "current": network(manifest["current"], "current"),
                 }
+                if "together" in manifest:
+                    state["together"] = [
+                        network(figures, f"together/{index:03d}")
+                        for index, figures in enumerate(manifest["together"])
+                    ]
                 return manifest, state, json.loads(archive.read("live.json"))
 
     def discard(self) -> None:
         with self._lock:
             _patiently(lambda: self.path.unlink(missing_ok=True))
             _patiently(lambda: self._temporary.unlink(missing_ok=True))
+
+
+def _figures(network: dict | None) -> dict | None:
+    """A network's state without its weights, which get files of their own."""
+    if network is None:
+        return None
+    return {k: v for k, v in network.items() if k not in ("latest", "best")}
 
 
 def _patiently(change) -> None:
@@ -182,6 +206,6 @@ class _readable:
 
 def _manifest(archive: zipfile.ZipFile) -> dict:
     manifest = json.loads(archive.read("run.json"))
-    if manifest["format_version"] != AUTOSAVE_FORMAT_VERSION:
+    if manifest["format_version"] not in (1, AUTOSAVE_FORMAT_VERSION):
         raise ValueError("The progress was saved by another version of the app.")
     return manifest

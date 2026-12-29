@@ -855,9 +855,11 @@ def test_training_job_reports_a_live_loss_curve(client):
     job = _run(client, "/api/train", {"epochs": 3, "members": 2})
     live = job["live"]
     points = [dict(zip(live["columns"], row)) for row in live["points"]]
+    assert live["together"] and live["finished"] == 2
     assert [(p["member"], p["epoch"]) for p in points] == [
-        (m, e) for m in (1, 2) for e in (1, 2, 3)
+        (m, e) for e in (1, 2, 3) for m in (1, 2)
     ]
+    points.sort(key=lambda p: p["member"])  # the history lists network 1 first
     # The live curve is the history that is kept afterwards.
     history = client.get("/api/state").json()["tables"]["history"]
     column = history["columns"].index("validation_loss")

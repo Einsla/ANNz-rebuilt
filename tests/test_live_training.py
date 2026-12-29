@@ -78,3 +78,45 @@ def test_only_new_points_are_sent():
     assert [p[1] for p in everything["points"]] == [1, 2, 3, 4]
     assert [p[-1] for p in everything["points"]] == [True, False, False, False]
     assert [p[1] for p in progress.snapshot(since=3)["points"]] == [4]
+
+
+def _round(progress, epoch, members, last=()):
+    for member in members:
+        progress.add_epoch(
+            {
+                "member": member,
+                "epoch": epoch,
+                "training_loss": 1.0,
+                "validation_loss": member + 1.0 / epoch,
+                "learning_rate": 0.001 / epoch,
+                "epochs_without_improvement": member,
+                "last": member in last,
+            }
+        )
+
+
+def test_networks_trained_at_the_same_time():
+    clock = Clock()
+    progress = TrainingProgress(
+        3, 10, can_stop_early=True, patience=5, together=True, clock=clock
+    )
+    for epoch in (1, 2, 3, 4):
+        clock.now += 2.0
+        running = (1, 2, 3) if epoch < 4 else (1, 3)
+        _round(progress, epoch, running, last=(2,) if epoch == 3 else ())
+    now = progress.snapshot()
+    assert (now["epoch"], now["finished"]) == (4, 1)
+    assert now["seconds_left"] == pytest.approx(6 * 2) and now["is_limit"]
+    assert progress.fraction == pytest.approx(0.4)
+    assert [n["epoch"] for n in now["networks"]] == [4, 3, 4]
+    assert [n["running"] for n in now["networks"]] == [True, False, True]
+    first = now["networks"][0]
+    assert (first["lowest"], first["lowest_epoch"], first["waited"]) == (1.25, 4, 1)
+    assert (first["first_rate"], first["learning_rate"]) == (0.001, 0.00025)
+
+    resumed = TrainingProgress(3, 10, can_stop_early=True, together=True, clock=clock)
+    resumed.restore(progress.export())
+    assert resumed.snapshot()["networks"] == now["networks"]
+    # The last networks stop before the limit: the job is over.
+    _round(resumed, 5, (1, 3), last=(1, 3))
+    assert resumed.fraction == 1.0

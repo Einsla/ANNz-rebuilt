@@ -226,13 +226,23 @@ training says whether it stopped early and which epoch was kept. The chart
 shows training and validation loss per epoch, and the learning rate on a
 log axis when the scheduler is on.
 
+The members of a committee train at the same time, which is several times faster
+than one after another. They do not affect each other: each has its own weights,
+learning rate, early stopping and best epoch.
+
 When training starts, **Training now** opens as a pop-up and the page behind it
-goes dark. It draws the same chart live for the network being trained (earlier
-ones are faint), with the network and epoch number, the lowest validation loss
-so far, the early stopping count ("12 of 30 epochs without improvement"), the
-current learning rate (and the one it was lowered from) and the time left. Nobody can know when early stopping will end a
-network, so the time left says "at most" until the first network has finished,
-then "about", based on how many epochs the finished networks needed.
+goes dark. The chart has one coloured line per network, its validation loss. The
+table below gives each network's status, epoch, lowest validation loss, learning
+rate (and the one it was lowered from) and early stopping count ("12 of 30"
+epochs without improvement). Click a network to see its training loss and
+learning rate in the chart; click it again to go back to all of them. The lines
+often rise and fall together, because every network sees the rows in the same
+order.
+
+The time left is for the whole group. Nobody can know when early stopping will
+end a network, so it is an upper limit ("at most") while networks train
+together. The training ends when the last network has stopped. With one member,
+the pop-up draws that network's training and validation loss straight away.
 
 **Collapse** (or Escape, or a click on the dark page) brightens the page and
 leaves the slim progress bar at the bottom; **Show live chart** there opens the

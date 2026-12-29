@@ -45,6 +45,7 @@ from ..committee import (
     pdf_row_curves,
     read_pdf_row,
     train_committee,
+    trains_together,
     write_committee_predictions_csv,
     write_modern_predictions_csv,
 )
@@ -1357,6 +1358,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 can_stop_early=patience is not None,
                 patience=patience,
                 min_improvement=min_improvement,
+                together=mode != "single" and trains_together(members, saved_state),
             )
             if saved_live:
                 live.restore(saved_live)
@@ -1364,13 +1366,16 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             runner.live = live
             on_epoch = report_epoch(runner, epochs * members, live)
             autosave.start()
+            finished = {"networks": len(saved_state["finished"]) if saved_state else 0}
 
             def on_run_state(state):
                 """Save the run when it is time to, and end it after Pause."""
                 if mode == "single":
                     state = {"finished": [], "current": state}
                 pausing = runner.pausing
-                if not (pausing or autosave.due or state["current"] is None):
+                one_more = len(state["finished"]) > finished["networks"]
+                finished["networks"] = len(state["finished"])
+                if not (pausing or autosave.due or one_more):
                     return
                 details = {
                     "identity": identity,

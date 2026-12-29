@@ -485,15 +485,21 @@
   </header>
   <progress id="live-progress" max="1" value="0" aria-label="Training progress"></progress>
   <dl class="live-figures">
-    <div><dt>Network</dt><dd id="live-network"></dd></div>
+    <div><dt id="live-network-label">Network</dt><dd id="live-network"></dd></div>
     <div><dt>Epoch</dt><dd id="live-epoch"></dd></div>
     <div><dt>Time left</dt><dd id="live-left"></dd></div>
     <div><dt>Time so far</dt><dd id="live-elapsed"></dd></div>
-    <div><dt>Lowest validation loss</dt><dd id="live-best"></dd></div>
-    <div><dt>Early stopping</dt><dd id="live-stopping"></dd></div>
-    <div><dt>Learning rate</dt><dd id="live-rate"></dd></div>
+    <div class="live-one"><dt>Lowest validation loss</dt><dd id="live-best"></dd></div>
+    <div class="live-one"><dt>Early stopping</dt><dd id="live-stopping"></dd></div>
+    <div class="live-one"><dt>Learning rate</dt><dd id="live-rate"></dd></div>
   </dl>
   <div id="live-chart" class="chart"></div>
+  <div id="live-networks" class="live-networks" hidden>
+    <table>
+      <thead><tr><th>Network</th><th>Status</th><th>Epoch</th><th>Lowest validation loss</th><th>Learning rate</th><th>Epochs without improvement</th></tr></thead>
+      <tbody id="live-networks-rows"></tbody>
+    </table>
+  </div>
   <p class="hint" id="live-hint"></p>
   <p class="hint" id="live-saved" role="status"></p>
 </dialog>

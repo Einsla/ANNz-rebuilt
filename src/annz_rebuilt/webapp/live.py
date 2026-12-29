@@ -33,6 +33,11 @@ class TrainingProgress:
     limit until one network has finished; after that, the remaining networks
     are assumed to need as many epochs as the finished ones did on average.
     ``patience`` and ``min_improvement`` are its settings, shown with the count.
+
+    With ``together`` all networks are trained at the same time: every epoch
+    brings one event for each network still in training. The job then lasts as
+    long as its longest network, and ``networks`` in the snapshot has the
+    figures of each one.
     """
 
     def __init__(
@@ -43,6 +48,7 @@ class TrainingProgress:
         can_stop_early: bool = False,
         patience: int | None = None,
         min_improvement: float = 0.0,
+        together: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._lock = threading.Lock()
@@ -52,6 +58,20 @@ class TrainingProgress:
         self._can_stop_early = can_stop_early
         self._patience = patience
         self._min_improvement = min_improvement
+        self._together = together
+        self._networks: list[dict[str, Any]] = [
+            {
+                "member": number,
+                "epoch": 0,
+                "running": True,
+                "lowest": None,
+                "lowest_epoch": None,
+                "first_rate": None,
+                "learning_rate": None,
+                "waited": None,
+            }
+            for number in range(1, members + 1)
+        ]
         # Epochs without improvement of the current network, once known.
         self._waited: int | None = None
         self._started = clock()
@@ -74,6 +94,7 @@ class TrainingProgress:
                 "finished": list(self._finished),
                 "waited": self._waited,
                 "points": list(self._points),
+                "networks": [dict(network) for network in self._networks],
             }
 
     def restore(self, saved: dict) -> None:
@@ -87,6 +108,9 @@ class TrainingProgress:
             # Unknown until the next epoch in a run saved by an older version.
             self._waited = saved.get("waited")
             self._points = list(saved["points"])
+            # Runs of older versions trained in turn and do not have them.
+            if "networks" in saved:
+                self._networks = [dict(network) for network in saved["networks"]]
 
     def mark_saved(self, error: str | None = None) -> None:
         """The run was just saved, or could not be (``error`` says why)."""
@@ -99,13 +123,19 @@ class TrainingProgress:
         """Record one finished epoch (the ``on_epoch`` event of the library)."""
         member = int(event.get("member", 1))
         with self._lock:
-            if member != self._member:
-                self._finished.append(self._done)
-                self._member = member
-                self._done = 0
-            self._done += 1
-            self._waited = event.get("epochs_without_improvement")
-            self._times.append(self._clock())
+            self._note_network(member, event)
+            if self._together:
+                if event["epoch"] > self._done:  # the first network of an epoch
+                    self._done = event["epoch"]
+                    self._times.append(self._clock())
+            else:
+                if member != self._member:
+                    self._finished.append(self._done)
+                    self._member = member
+                    self._done = 0
+                self._done += 1
+                self._waited = event.get("epochs_without_improvement")
+                self._times.append(self._clock())
             self._points.append(
                 [
                     member,
@@ -117,10 +147,33 @@ class TrainingProgress:
                 ]
             )
 
+    def _note_network(self, member: int, event: dict) -> None:
+        network = self._networks[member - 1]
+        rate, loss = event.get("learning_rate"), event["validation_loss"]
+        network["epoch"] = event["epoch"]
+        network["running"] = not event.get("last", False)
+        network["learning_rate"] = rate
+        if network["first_rate"] is None:
+            network["first_rate"] = rate
+        network["waited"] = event.get("epochs_without_improvement")
+        # Warm-start epochs use another loss (MSE) and are never the best.
+        if loss is None or event.get("loss_type") == "mse_warmup":
+            return
+        if network["lowest"] is None or loss < network["lowest"]:
+            network["lowest"], network["lowest_epoch"] = loss, event["epoch"]
+
+    def _finished_count(self) -> int:
+        if self._together:
+            return sum(not network["running"] for network in self._networks)
+        return self._member - 1
+
     @property
     def fraction(self) -> float:
         """Finished share of the job; a network that stops early counts fully."""
         with self._lock:
+            if self._together:
+                over = self._finished_count() == self._members
+                return 1.0 if over else self._done / self._epochs
             return (self._member - 1 + self._done / self._epochs) / self._members
 
     def progress(self) -> dict:
@@ -128,6 +181,8 @@ class TrainingProgress:
         fraction = self.fraction
         with self._lock:
             return {
+                "together": self._together,
+                "finished": self._finished_count(),
                 "member": self._member,
                 "members": self._members,
                 "epoch": self._done,
@@ -141,6 +196,12 @@ class TrainingProgress:
         if len(self._times) < 2:
             return None, False
         per_epoch = (self._times[-1] - self._times[0]) / (len(self._times) - 1)
+        if self._together:
+            running = self._finished_count() < self._members
+            epochs_left = self._epochs - self._done if running else 0
+            since_last = min(now - self._times[-1], per_epoch)
+            left = max(0.0, epochs_left * per_epoch - since_last)
+            return left, running and self._can_stop_early
         typical = self._epochs
         is_limit = self._can_stop_early
         if self._can_stop_early and self._finished:
@@ -162,6 +223,9 @@ class TrainingProgress:
             now = self._clock()
             seconds_left, is_limit = self._time_left(now)
             return {
+                "together": self._together,
+                "networks": [dict(network) for network in self._networks],
+                "finished": self._finished_count(),
                 "member": self._member,
                 "members": self._members,
                 "epoch": self._done,

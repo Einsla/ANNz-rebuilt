@@ -21,6 +21,7 @@ from annz_rebuilt import (  # noqa: E402
     fit_data_preparation,
     train_model,
 )
+from annz_rebuilt import committee as committee_module  # noqa: E402
 from annz_rebuilt.committee import train_committee, unpack_committee  # noqa: E402
 from annz_rebuilt.webapp import autosave as autosave_module  # noqa: E402
 from annz_rebuilt.webapp import create_app  # noqa: E402
@@ -112,7 +113,8 @@ def test_a_run_that_continues_a_model_resumes_to_its_own_last_epoch(data):
     _assert_same_weights(resumed["checkpoint_bytes"], whole["checkpoint_bytes"])
 
 
-def test_a_committee_keeps_finished_members_and_goes_on(data):
+def test_a_run_of_an_older_version_still_trains_in_turn(data, monkeypatch):
+    """Up to 5.13.0 a committee was trained one member after another."""
     source, preparation = data
     network = NetworkStructure(("g", "r"), ("logsigma",), (5,)).with_activations(
         ("tanh",), "gaussian"
@@ -129,7 +131,9 @@ def test_a_committee_keeps_finished_members_and_goes_on(data):
         )
 
     states = []
-    whole = train(on_run_state=states.append)
+    with monkeypatch.context() as older:
+        older.setattr(committee_module, "trains_together", lambda *_: False)
+        whole = train(on_run_state=states.append)
     assert [len(s["finished"]) for s in states] == [0] * 4 + [1] * 5 + [2] * 5 + [3]
     for index in (1, 4, 7, len(states) - 1):
         events = []
@@ -164,6 +168,17 @@ def test_the_file_gives_back_what_was_saved(tmp_path):
     assert state == _state() and live == {"points": [[1, 0.1]]}
     assert details["saved_at"] <= time.time()
     assert [p.name for p in tmp_path.iterdir()] == [AUTOSAVE_FILE]
+
+
+def test_the_file_keeps_networks_trained_at_the_same_time(tmp_path):
+    network = {"latest": b"latest", "best": b"best", "best_score": 0.3}
+    state = {
+        **_state(),
+        "current": None,
+        "together": [{**network, "member": 2}, {**network, "member": 3, "best": b"b3"}],
+    }
+    TrainingAutosave(tmp_path).save(DETAILS, state, {})
+    assert TrainingAutosave(tmp_path).load()[1] == state
 
 
 def test_a_save_that_is_cut_off_leaves_the_one_before(tmp_path, monkeypatch):
@@ -278,9 +293,9 @@ TRAINING = {
 }
 
 
-def _pause(client, member=2, epoch=3):
+def _pause(client, epoch=3):
     _post(client, "/api/train", TRAINING)
-    _wait_for(client, lambda live: (live["member"], live["epoch"]) >= (member, epoch))
+    _wait_for(client, lambda live: live["epoch"] >= epoch)
     _post(client, "/api/job/pause")
     return _finish(client, "paused")
 
@@ -302,7 +317,8 @@ def test_pause_close_the_app_and_resume(tmp_path):
     state = client.get("/api/state").json()
     run = state["unfinished_training"]
     assert not state["has_model"] and run["problem"] is None
-    assert (run["member"], run["members"], run["epochs"]) == (2, 2, 40)
+    assert run["together"] and 3 <= run["epoch"] < 40
+    assert (run["finished"], run["members"], run["epochs"]) == (0, 2, 40)
     assert run["training_config"]["learning_rate"] == 0.01
     # Settings of the Train step may change meanwhile; the run keeps its own.
     _post(client, "/api/settings", {"gradient_clip_norm": 1.0})
@@ -310,7 +326,8 @@ def test_pause_close_the_app_and_resume(tmp_path):
     _post(client, "/api/train/resume")
     job = _finish(client)
     points = [p[:2] for p in job["live"]["points"]]
-    assert points == [[m, e] for m in (1, 2) for e in range(1, 41)]
+    assert points == [[m, e] for e in range(1, 41) for m in (1, 2)]
+    assert [n["epoch"] for n in job["live"]["networks"]] == [40, 40]
     assert _unfinished(client) is None
     assert not (tmp_path / "paused" / AUTOSAVE_FILE).exists()
     histories = [
@@ -356,7 +373,7 @@ def test_resume_refuses_another_network_until_it_is_changed_back(tmp_path):
 
 def test_a_new_analysis_forgets_the_unfinished_run(tmp_path):
     client = _prepared_app(tmp_path / "workspace")
-    _pause(client, member=1, epoch=1)
+    _pause(client, epoch=1)
     _post(client, "/api/reset")
     assert _unfinished(client) is None
 

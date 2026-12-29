@@ -21,6 +21,7 @@ annz_rebuilt library
   optimisation.py      candidate comparison
   neural_network.py    train / evaluate / predict one network
   committee.py         committees and uncertainties
+  group_training.py    trains a committee's networks at the same time
   mixture.py           peaks and curves of mixture output
   baseline.py          Gaussian-vs-point health check
   model_bundle.py      .annzmodel files
@@ -42,6 +43,8 @@ and draws results; every calculation happens in the library. The Streamlit
    `_train_adam`, then `train_model`. The module docstring is a map.
 4. `committee.py`: `train_committee`, `combine_modern_committee`,
    `_monte_carlo_sigma_input`.
+   `group_training.py` holds the faster training of all members at once; its
+   steps are the ones of `_train_adam`.
 5. `optimisation.py` and `baseline.py`: both reuse `train_model`.
 6. `model_bundle.py` and `project.py`: saving and loading.
 7. `webapp/server.py`: each `@app.post("/api/...")` function is one button in

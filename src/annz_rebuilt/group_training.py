@@ -1,0 +1,266 @@
+"""Train the networks of a committee at the same time.
+
+A small network keeps a GPU busy for a moment only; most of the time goes into
+starting each mini-batch. Here one start computes a mini-batch for all
+networks, so a committee takes little longer than a single network.
+
+The networks share the rows and nothing else. Their weights are the rows of one
+table, one row per network, and every calculation keeps the rows apart: the
+losses are only added up to get all gradients in one call, and the gradient of
+such a sum with respect to one network's weights is the gradient of its own
+loss. Each network has its own starting weights, input noise, gradient
+clipping, Adam memory, learning rate, early stopping and best epoch, exactly as
+in train_model. The results differ from training one after another by rounding
+only.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import BinaryIO, Callable, Sequence
+
+from .architecture import Architecture
+from .data_preparation import DataPreparation
+from .neural_network import (
+    _AdamRun,
+    _checked_settings,
+    _gaussian_nll,
+    _mixture_nll,
+    _torch,
+    _training_loss,
+    split_output,
+)
+from .training_data import TrainingData, load_training_data
+
+# The defaults of torch.optim.Adam, which train_model uses.
+BETA_1, BETA_2, EPSILON = 0.9, 0.999, 1e-8
+
+
+class _Group:
+    """The weights and Adam memory of several networks as tables on one device.
+
+    They are taken from the runs, which stay on the CPU, and write_back puts
+    them there again.
+    """
+
+    def __init__(self, runs: Sequence[_AdamRun], data: TrainingData, torch, nn):
+        self.runs = runs
+        self._data = data
+        self._torch = torch
+        self._nn = nn
+        self._architecture = runs[0].architecture
+        self._settings = runs[0].settings
+        parameters = list(runs[0].model.parameters())
+        self._shapes = [p.shape for p in parameters]
+        self._sizes = [p.numel() for p in parameters]
+        self._step = self._memory(runs[0], "step")
+
+        def table(values_of):
+            rows = [torch.cat([v.reshape(-1) for v in values_of(r)]) for r in runs]
+            return torch.stack(rows).to(data.device)
+
+        self._weights = table(lambda r: [p.detach() for p in r.model.parameters()])
+        self._weights.requires_grad_(True)
+        self._mean = table(lambda r: self._memory(r, "exp_avg"))
+        self._square = table(lambda r: self._memory(r, "exp_avg_sq"))
+
+    def _memory(self, run, name):
+        """Adam's memory in a run; zeros before the first update."""
+        states = [run.optimizer.state.get(p) for p in run.model.parameters()]
+        if name == "step":
+            return int(states[0]["step"]) if states[0] else 0
+        return [
+            state[name] if state else self._torch.zeros_like(p)
+            for state, p in zip(states, run.model.parameters())
+        ]
+
+    def write_back(self) -> None:
+        """Copy the weights and Adam's memory into the runs."""
+        torch = self._torch
+        tables = torch.stack([self._weights.detach(), self._mean, self._square]).cpu()
+        for index, run in enumerate(self.runs):
+            parts = tables[:, index].split(self._sizes, dim=1)
+            for parameter, part in zip(run.model.parameters(), parts):
+                weights, mean, square = (
+                    # Copies, so that a checkpoint does not hold the whole table.
+                    values.reshape(parameter.shape).clone()
+                    for values in part
+                )
+                with torch.no_grad():
+                    parameter.copy_(weights)
+                run.optimizer.state[parameter] = {
+                    "step": torch.tensor(float(self._step)),
+                    "exp_avg": mean,
+                    "exp_avg_sq": square,
+                }
+
+    def _forward(self, inputs):
+        """Raw outputs, the rows of network 1 first, then those of network 2..."""
+        count = len(self.runs)
+        parts = iter(
+            part.reshape(count, *shape)
+            for part, shape in zip(
+                self._weights.split(self._sizes, dim=1), self._shapes
+            )
+        )
+        if inputs.dim() == 2:
+            inputs = inputs.expand(count, *inputs.shape)
+        for layer in self.runs[0].model:
+            if isinstance(layer, self._nn.Linear):
+                weight, bias = next(parts), next(parts)
+                inputs = self._torch.baddbmm(
+                    bias.unsqueeze(1), inputs, weight.transpose(1, 2)
+                )
+            else:
+                inputs = layer(inputs)  # activations work value by value
+        return inputs.reshape(-1, inputs.shape[-1])
+
+    def train_epoch(self, epoch: int) -> list[float]:
+        """Show every training row to every network; the mean loss of each."""
+        torch, settings, count = self._torch, self._settings, len(self.runs)
+        clip = settings["gradient_clip_norm"]
+        rates = torch.tensor(
+            [run.learning_rate for run in self.runs], dtype=self._weights.dtype
+        )
+        rates = rates.to(self._data.device).unsqueeze(1)
+        losses, batch_rows = [], []
+        for x, y in self._data.group_batches(
+            shuffle_seed=self._data.preparation.random_seed + epoch,
+            noise_seeds=[[run.seed, epoch] for run in self.runs],
+        ):
+            values = _training_loss(
+                self._forward(x),
+                y.repeat(count, 1),
+                self._architecture,
+                self._nn,
+                mse_warmup=self.runs[0].is_warmup(epoch),
+                beta_nll=settings["beta_nll"],
+                reduction="none",
+            )
+            loss = values.reshape(count, -1).mean(dim=1)
+            (gradient,) = torch.autograd.grad(loss.sum(), self._weights)
+            with torch.no_grad():
+                if clip:
+                    norm = torch.linalg.vector_norm(gradient, dim=1, keepdim=True)
+                    gradient = gradient * torch.clamp(clip / (norm + 1e-6), max=1.0)
+                self._adam_step(gradient, rates)
+            losses.append(loss.detach())
+            batch_rows.append(len(y))
+        if not batch_rows:
+            raise ValueError("The training split contains no usable rows.")
+        weights = torch.tensor(batch_rows, dtype=torch.float64)
+        table = torch.stack(losses).cpu().double() * weights.unsqueeze(1)
+        return (table.sum(dim=0) / weights.sum()).tolist()
+
+    def _adam_step(self, gradient, rates) -> None:
+        """torch.optim.Adam's update, with a learning rate for each row."""
+        self._step += 1
+        self._mean.lerp_(gradient, 1 - BETA_1)
+        self._square.mul_(BETA_2).addcmul_(gradient, gradient, value=1 - BETA_2)
+        size = (self._square.sqrt() / (1 - BETA_2**self._step) ** 0.5).add_(EPSILON)
+        self._weights.sub_(rates / (1 - BETA_1**self._step) * self._mean / size)
+
+    def validate(self) -> list[tuple[float | None, float | None]]:
+        """(selection score, validation MSE) of every network."""
+        torch, architecture, count = self._torch, self._architecture, len(self.runs)
+        totals, rows = [], 0
+        with torch.no_grad():
+            for x, y in self._data.validation_batches():
+                raw, target = self._forward(x), y.repeat(count, 1)
+                mu, sigma = split_output(raw, architecture)
+                squares = torch.square(mu - target)
+                if architecture.is_mixture:
+                    scores = _mixture_nll(raw, target, architecture, reduction="none")
+                elif architecture.is_probabilistic:
+                    scores = _gaussian_nll(mu, target, sigma, reduction="none")
+                else:
+                    scores = squares
+                totals.append(
+                    torch.stack([scores, squares]).reshape(2, count, -1).sum(dim=2)
+                )
+                rows += len(y)
+        if not rows:
+            return [(None, None)] * count
+        values = rows * architecture.n_outputs
+        score, mse = (torch.stack(totals).cpu().double().sum(dim=0) / values).tolist()
+        return list(zip(score, mse))
+
+
+def train_together(
+    source: str | Path | BinaryIO,
+    architecture: Architecture,
+    preparation: DataPreparation,
+    seeds: Sequence[int],
+    *,
+    separator: str = ",",
+    device: str = "auto",
+    on_epoch: Callable[[int, dict], None] | None = None,
+    on_round: Callable[[dict[int, dict], dict[int, dict]], None] | None = None,
+    resume_states: Sequence[dict] | None = None,
+    **training_options,
+) -> list[dict]:
+    """Train one network per seed, all at once; a train_model result for each.
+
+    training_options are those of train_model. on_epoch(index, event) is called
+    for every network after every epoch. on_round(states, results) follows once
+    per epoch: the state of every network still in training and the result of
+    every network that just finished, by index. Those states, given back in
+    order as resume_states with the matching seeds, carry on from there.
+    """
+    settings = _checked_settings(architecture, preparation, **training_options)
+    torch, nn = _torch()
+    data = load_training_data(
+        source,
+        preparation,
+        separator=separator,
+        device=device,
+        noise_columns=settings["input_noise_columns"],
+    )
+    runs = []
+    for index, seed in enumerate(seeds):
+
+        def report(event, index=index):
+            if on_epoch:
+                on_epoch(index, event)
+
+        runs.append(
+            _AdamRun(
+                architecture,
+                preparation,
+                settings,
+                torch=torch,
+                model_device=torch.device("cpu"),
+                reported_device=data.device,
+                seed=int(seed),
+                data_location=data.location,
+                resume_state=resume_states[index] if resume_states else None,
+                on_epoch=report,
+            )
+        )
+    group = _Group(runs, data, torch, nn)
+    if not resume_states:
+        for run, (score, _) in zip(runs, group.validate()):
+            run.start_score(score)
+
+    results: dict[int, dict] = {}
+    while True:
+        active = [run for run in runs if run.next_epoch is not None]
+        if not active:
+            break
+        if active != group.runs:
+            # A network has finished: the others go on without its row.
+            group = _Group(active, data, torch, nn)
+        losses = group.train_epoch(active[0].next_epoch)
+        scores = group.validate()
+        group.write_back()
+        for run, loss, score in zip(active, losses, scores):
+            run.finish_epoch(loss, *score)
+        states, finished = {}, {}
+        for index, run in enumerate(runs):
+            if run.next_epoch is not None:
+                states[index] = run.state()
+            elif run in active:
+                finished[index] = results[index] = run.result()
+        if on_round:
+            on_round(states, finished)
+    return [results[index] for index in range(len(runs))]
