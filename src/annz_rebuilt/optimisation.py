@@ -27,6 +27,7 @@ from .architecture import (
 )
 from .data_preparation import DataPreparation
 from .neural_network import train_model
+from .training_data import load_training_data
 
 MAX_SEARCH_CANDIDATES = 24
 SELECTION_METRICS = {
@@ -99,6 +100,13 @@ def run_activation_search(
     rows = []
     best = None
     best_score = float("inf")
+    training_data = load_training_data(
+        source,
+        preparation,
+        separator=separator,
+        device=device,
+        noise_columns=training_options.get("input_noise_columns"),
+    )
     for index, (activations, rate) in enumerate(candidates):
         if on_candidate:
             on_candidate(index, len(candidates), activations, rate)
@@ -126,6 +134,7 @@ def run_activation_search(
             early_stopping_patience=int(patience) if patience else None,
             on_epoch=candidate_epoch,
             lr_scheduler=search_scheduler,
+            training_data=training_data,
             **training_options,
         )
         score = result["best_validation_loss"]
@@ -342,6 +351,7 @@ def run_candidate_search(
     rows = []
     best = None
     reused = trained = 0
+    training_data = None  # read when the first network has to be trained
     for index, (layers, activations, rate) in enumerate(planned):
         key = candidate_result_key(full_identity, layers, activations, rate)
         saved = load_candidate_result(folder, key, full_identity)
@@ -369,6 +379,14 @@ def run_candidate_search(
                         {**event, "candidate": index + 1, "candidates": len(planned)}
                     )
 
+            if training_data is None:
+                training_data = load_training_data(
+                    source,
+                    preparation,
+                    separator=separator,
+                    device=device,
+                    noise_columns=training_options.get("input_noise_columns"),
+                )
             result = train_model(
                 source,
                 architecture,
@@ -380,6 +398,7 @@ def run_candidate_search(
                 early_stopping_patience=int(patience) if patience else None,
                 on_epoch=candidate_epoch,
                 lr_scheduler=search_scheduler,
+                training_data=training_data,
                 **training_options,
             )
             outcome = {

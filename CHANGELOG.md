@@ -20,6 +20,16 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Changed
+- **Training reads the catalogue once instead of twice in every epoch.** The
+  training and validation rows are filtered and scaled once, then kept in GPU
+  memory (or in RAM without a GPU, or when they do not fit) for every epoch
+  and every network of the committee. A catalogue that fits in neither is read
+  from the file in every epoch, as before. The rows, their order and the input
+  noise are the same as before, so on the same device the trained networks are
+  too, and a paused run can still be resumed. Comparing candidate networks uses
+  the same faster way. The progress message says where the data is.
+
 ## [5.13.0] - 2026-12-29
 
 ### Added

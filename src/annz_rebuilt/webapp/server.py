@@ -79,6 +79,12 @@ from .live import TrainingProgress
 from .workspace import TABLE_FILES, Workspace, training_mode_from_config
 
 STATIC_FOLDER = Path(__file__).parent / "static"
+# Where the training rows are kept between epochs (training_data.py).
+DATA_PLACES = {
+    "gpu": "data in GPU memory",
+    "ram": "data in RAM",
+    "file": "data read from the file every epoch",
+}
 
 
 class PageFiles(StaticFiles):
@@ -1039,7 +1045,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 f"{event['training_loss']:.6g}; validation loss "
                 + (f"{loss:.6g}" if loss is not None else "n/a")
                 + learning_rate_text(event)
-                + f" ({event['device']})",
+                + f" ({event['device']}, {DATA_PLACES[event['data_location']]})",
                 done["steps"] / total_steps if live is None else live.fraction,
             )
 
@@ -1473,6 +1479,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             return {
                 "completed_epoch": result["completed_epoch"],
                 "device": result["device"],
+                "data_place": DATA_PLACES.get(result.get("data_location")),
                 "best_epochs": best_epochs,
                 "stopped_early": stopped_early,
             }

@@ -642,40 +642,22 @@ def fit_data_preparation(
     )
 
 
-def iter_prepared_batches(
+def iter_prepared_chunks(
     source: str | Path | BinaryIO,
     preparation: DataPreparation,
     *,
-    split: str = "train",
-    batch_size: int | None = None,
+    splits: Sequence[str] = ("train",),
     separator: str | None = ",",
-    shuffle_seed: int | None = None,
     error_columns: Mapping[str, str] | None = None,
-) -> Iterator[tuple[np.ndarray, ...]]:
-    """Yield normalized input and target arrays for one split in bounded batches.
+) -> Iterator[dict[str, tuple[np.ndarray, np.ndarray, np.ndarray | None]]]:
+    """Read the catalogue once, giving {split: (inputs, targets, errors)} per chunk.
 
-    Rows are shuffled within each source chunk. Supplying a different
-    shuffle_seed each epoch changes mini-batch order while remaining
-    reproducible for a fixed seed and catalogue.
-
-    When error_columns maps input names to 1-sigma error columns, a third array
-    of input errors (divided by the input scale, i.e. in normalized units) is
-    yielded in the same row order. Inputs without a mapping, and missing,
-    non-finite or negative error values, get an error of zero. Rows are never
-    dropped because of their error values, so split assignments are unchanged.
+    Values are normalized and rows are in file order. The errors are None
+    without error_columns; iter_prepared_batches explains their values.
     """
-    if batch_size is None:
-        batch_size = preparation.batch_size
-    if split not in SPLITS:
+    if any(split not in SPLITS for split in splits):
         raise ValueError("Split must be train, validation, or test.")
-    if batch_size < 1:
-        raise ValueError("Batch size must be at least 1.")
-
     split_rng = np.random.default_rng(preparation.random_seed)
-    effective_shuffle_seed = (
-        preparation.random_seed + 1 if shuffle_seed is None else shuffle_seed
-    )
-    shuffle_rng = np.random.default_rng(effective_shuffle_seed)
     input_mean = np.asarray(preparation.input_mean)
     input_scale = np.asarray(preparation.input_scale)
     target_mean = np.asarray(preparation.target_mean)
@@ -712,27 +694,76 @@ def iter_prepared_batches(
         target_values, valid_targets = _numeric_matrix(
             chunk, preparation.target_columns
         )
-        chosen = masks[split] & valid_inputs & valid_targets
+        usable_rows = valid_inputs & valid_targets
         if preparation.row_filters:
-            chosen &= row_filter_mask(chunk, preparation.row_filters)
-        inputs = (input_values[chosen] - input_mean) / input_scale
-        targets = (target_values[chosen] - target_mean) / target_scale
-        errors = None
+            usable_rows &= row_filter_mask(chunk, preparation.row_filters)
+        all_errors = None
         if error_columns:
             missing = [n for n in error_columns.values() if n not in chunk.columns]
             if missing:
                 raise ValueError("Missing error columns: " + ", ".join(missing))
-            errors = np.zeros((int(chosen.sum()), len(preparation.input_columns)))
+            all_errors = np.zeros((len(chunk), len(preparation.input_columns)))
             for index, name in enumerate(preparation.input_columns):
                 error_name = error_columns.get(name)
                 if error_name:
                     column = pd.to_numeric(chunk[error_name], errors="coerce").to_numpy(
                         dtype=np.float64
-                    )[chosen]
+                    )
                     usable = np.isfinite(column) & (column >= 0)
-                    errors[:, index] = np.where(usable, column, 0.0)
-            errors /= input_scale
+                    all_errors[:, index] = np.where(usable, column, 0.0)
+            all_errors /= input_scale
+        parts = {}
+        for split in splits:
+            chosen = masks[split] & usable_rows
+            parts[split] = (
+                (input_values[chosen] - input_mean) / input_scale,
+                (target_values[chosen] - target_mean) / target_scale,
+                None if all_errors is None else all_errors[chosen],
+            )
+        yield parts
 
+
+def iter_prepared_batches(
+    source: str | Path | BinaryIO,
+    preparation: DataPreparation,
+    *,
+    split: str = "train",
+    batch_size: int | None = None,
+    separator: str | None = ",",
+    shuffle_seed: int | None = None,
+    error_columns: Mapping[str, str] | None = None,
+) -> Iterator[tuple[np.ndarray, ...]]:
+    """Yield normalized input and target arrays for one split in bounded batches.
+
+    Rows are shuffled within each source chunk. Supplying a different
+    shuffle_seed each epoch changes mini-batch order while remaining
+    reproducible for a fixed seed and catalogue.
+
+    When error_columns maps input names to 1-sigma error columns, a third array
+    of input errors (divided by the input scale, i.e. in normalized units) is
+    yielded in the same row order. Inputs without a mapping, and missing,
+    non-finite or negative error values, get an error of zero. Rows are never
+    dropped because of their error values, so split assignments are unchanged.
+    """
+    if batch_size is None:
+        batch_size = preparation.batch_size
+    if split not in SPLITS:
+        raise ValueError("Split must be train, validation, or test.")
+    if batch_size < 1:
+        raise ValueError("Batch size must be at least 1.")
+
+    effective_shuffle_seed = (
+        preparation.random_seed + 1 if shuffle_seed is None else shuffle_seed
+    )
+    shuffle_rng = np.random.default_rng(effective_shuffle_seed)
+    for parts in iter_prepared_chunks(
+        source,
+        preparation,
+        splits=(split,),
+        separator=separator,
+        error_columns=error_columns,
+    ):
+        inputs, targets, errors = parts[split]
         if len(inputs):
             order = shuffle_rng.permutation(len(inputs))
             inputs = inputs[order]

@@ -42,6 +42,9 @@ scaled = (value - training_mean) / training_std
 
 `iter_prepared_batches()` reads the catalogue in chunks, applies this scaling
 and hands out small groups of rows called **mini-batches** (default 512 rows).
+For training, `training_data.py` reads the catalogue only once and keeps the
+scaled rows in GPU memory or RAM, so every epoch starts at once. The
+mini-batches are the same as when they are read from the file.
 Predictions are converted back with `value = scaled * std + mean`.
 
 ---

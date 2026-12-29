@@ -8,6 +8,7 @@ Reading guide (see docs/learn/ml-guide.md for the ideas behind each step):
 * train_model          - entry point: checks the settings, then trains with Adam.
     _train_adam        - the epoch loop for Adam, built from the helpers below:
       _start_or_resume_adam, _run_one_adam_epoch, _BestModelTracker
+      (training_data.py keeps the rows in GPU memory or RAM between epochs)
       _make_lr_scheduler - optional ReduceLROnPlateau (off by default)
 * evaluate_model       - error metrics (MAE, RMSE, R2, photo-z) on a split.
 * predict_single       - predictions plus Jacobian input-error propagation.
@@ -31,6 +32,7 @@ import pandas as pd
 
 from .architecture import Architecture
 from .data_preparation import DataPreparation, iter_prepared_batches
+from .training_data import TrainingData, load_training_data
 
 # Default gradient-norm limit for Gaussian training (point training: off).
 # The 1/sigma^2 term of the NLL can produce very large gradients early on.
@@ -302,46 +304,45 @@ def _restore_model(blob: bytes, architecture, preparation, torch, device):
 
 
 def _validation_losses(
-    model, source, preparation, separator, torch, device, architecture=None
+    model, data: TrainingData, torch, architecture=None
 ) -> tuple[float | None, float | None]:
     """Return validation (MSE of the mean, Gaussian/mixture NLL or None)."""
     probabilistic = architecture is not None and architecture.is_probabilistic
-    total = 0.0
-    nll_total = 0.0
+    squares = []
+    nlls = []
     rows = 0
     model.eval()
     with torch.no_grad():
-        for x_np, y_np in iter_prepared_batches(
-            source, preparation, split="validation", separator=separator
-        ):
-            if not len(x_np):
-                continue
-            parameter_dtype = next(model.parameters()).dtype
-            x = torch.as_tensor(x_np, dtype=parameter_dtype, device=device)
-            y = torch.as_tensor(y_np, dtype=parameter_dtype, device=device)
+        for x, y in data.validation_batches():
             raw = model(x)
             if probabilistic:
                 mu, sigma = split_output(raw, architecture)
-                nll_total += (
+                nlls.append(
                     _mixture_nll(raw, y, architecture, reduction="sum")
                     if architecture.is_mixture
                     else _gaussian_nll(mu, y, sigma, reduction="sum")
-                ).item()
+                )
             else:
                 mu = raw
-            total += torch.square(mu - y).sum().item()
-            rows += len(x_np)
+            squares.append(torch.square(mu - y).sum())
+            rows += len(x)
     if not rows:
         return None, None
-    values = rows * len(preparation.target_columns)
-    return total / values, (nll_total / values if probabilistic else None)
+    values = rows * len(data.preparation.target_columns)
+    return (
+        sum(_to_numbers(squares, torch)) / values,
+        sum(_to_numbers(nlls, torch)) / values if probabilistic else None,
+    )
 
 
-def _validation_loss(
-    model, source, preparation, separator, torch, device
-) -> float | None:
+def _to_numbers(losses: list, torch) -> list[float]:
+    """Fetch many one-number tensors at once: the GPU is waited for only here."""
+    return torch.stack(losses).tolist() if losses else []
+
+
+def _validation_loss(model, data: TrainingData, torch) -> float | None:
     """Validation MSE of the network's (mean) prediction."""
-    return _validation_losses(model, source, preparation, separator, torch, device)[0]
+    return _validation_losses(model, data, torch)[0]
 
 
 def train_model(
@@ -365,6 +366,7 @@ def train_model(
     on_run_state: Callable[[dict], None] | None = None,
     resume_state: dict | None = None,
     early_stopping_min_improvement: float = 0.0,
+    training_data: TrainingData | None = None,
 ) -> dict:
     """Check the settings, then train the network with Adam.
 
@@ -403,6 +405,10 @@ def train_model(
         same settings as before; epochs is not used. This differs from
         checkpoint_bytes, which starts a new run of more epochs from a
         finished model.
+
+    training_data - the rows from load_training_data, to share them between
+        several networks. It must be loaded with the same preparation, device
+        and input_noise_columns. None loads them for this network alone.
     """
     if epochs < 1:
         raise ValueError("The number of training epochs must be positive.")
@@ -459,6 +465,7 @@ def train_model(
         on_run_state=on_run_state,
         resume_state=resume_state,
         early_stopping_min_improvement=float(early_stopping_min_improvement),
+        training_data=training_data,
     )
 
 
@@ -608,15 +615,11 @@ def _run_one_adam_epoch(
     model,
     optimizer,
     architecture,
-    source,
-    preparation,
+    data: TrainingData,
     *,
     epoch,
-    separator,
     torch,
     nn,
-    device,
-    noise_columns,
     noise_seed,
     mse_warmup=False,
     beta_nll=0.0,
@@ -624,7 +627,7 @@ def _run_one_adam_epoch(
 ) -> float:
     """Show every training row to the network once and return the mean loss.
 
-    The training split is read in mini-batches. For each mini-batch the
+    The training split comes in mini-batches. For each mini-batch the
     network predicts, the loss measures how wrong it was, backward() works out
     which direction to move each weight, and optimizer.step() moves them.
 
@@ -633,29 +636,14 @@ def _run_one_adam_epoch(
     limits the size of each update.
     """
     model.train()
-    loss_sum = 0.0
-    row_count = 0
-    # A fresh, reproducible noise stream for every (seed, epoch) pair.
-    noise_rng = np.random.default_rng([noise_seed, epoch]) if noise_columns else None
-    for batch in iter_prepared_batches(
-        source,
-        preparation,
-        split="train",
-        separator=separator,
-        shuffle_seed=preparation.random_seed + epoch,
-        error_columns=noise_columns or None,
+    losses = []
+    batch_rows = []
+    # A new row order every epoch; input noise has its own reproducible stream
+    # for every (seed, epoch) pair.
+    for x, y in data.train_batches(
+        shuffle_seed=data.preparation.random_seed + epoch,
+        noise_seed=[noise_seed, epoch],
     ):
-        inputs_scaled, targets_scaled = batch[0], batch[1]
-        if not len(inputs_scaled):
-            continue
-        if noise_rng is not None:
-            # batch[2] holds 1-sigma input errors already in scaled units.
-            inputs_scaled = (
-                inputs_scaled
-                + noise_rng.standard_normal(inputs_scaled.shape) * batch[2]
-            )
-        x = torch.as_tensor(inputs_scaled, dtype=torch.float32, device=device)
-        y = torch.as_tensor(targets_scaled, dtype=torch.float32, device=device)
         # Clear gradients from the previous mini-batch; PyTorch otherwise adds them up.
         optimizer.zero_grad(set_to_none=True)
         if architecture.is_probabilistic and mse_warmup:
@@ -680,11 +668,12 @@ def _run_one_adam_epoch(
         # step() nudges every weight a little in the direction that lowers the loss.
         optimizer.step()
         # The loss is already a mean over rows and targets, so weight it by rows.
-        loss_sum += loss.detach().item() * len(inputs_scaled)
-        row_count += len(inputs_scaled)
-    if row_count == 0:
+        losses.append(loss.detach())
+        batch_rows.append(len(x))
+    if not batch_rows:
         raise ValueError("The training split contains no usable rows.")
-    return loss_sum / row_count
+    values = _to_numbers(losses, torch)
+    return sum(v * n for v, n in zip(values, batch_rows)) / sum(batch_rows)
 
 
 class _BestModelTracker:
@@ -753,6 +742,7 @@ def _train_adam(
     on_run_state=None,
     resume_state=None,
     early_stopping_min_improvement=0.0,
+    training_data=None,
 ) -> dict:
     """Train the network with PyTorch's mini-batch Adam optimiser.
 
@@ -782,6 +772,16 @@ def _train_adam(
     # Adam adjusts every weight and bias returned by model.parameters().
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     signature = _signature(architecture, preparation)
+    if training_data is None:
+        training_data = load_training_data(
+            source,
+            preparation,
+            separator=separator,
+            device=device,
+            noise_columns=input_noise_columns,
+        )
+    else:
+        training_data.check(preparation, target_device, input_noise_columns)
     start = _start_or_resume_adam(
         resume_state["latest"] if resume_state else checkpoint_bytes,
         model,
@@ -810,13 +810,9 @@ def _train_adam(
     def score_on_validation():
         """Return (selection score, validation MSE) for the current weights."""
         if not architecture.is_probabilistic:
-            mse = _validation_loss(
-                model, source, preparation, separator, torch, target_device
-            )
+            mse = _validation_loss(model, training_data, torch)
             return mse, mse
-        mse, nll = _validation_losses(
-            model, source, preparation, separator, torch, target_device, architecture
-        )
+        mse, nll = _validation_losses(model, training_data, torch, architecture)
         return nll, mse
 
     def is_warmup(epoch):
@@ -866,14 +862,10 @@ def _train_adam(
             model,
             optimizer,
             architecture,
-            source,
-            preparation,
+            training_data,
             epoch=epoch,
-            separator=separator,
             torch=torch,
             nn=nn,
-            device=target_device,
-            noise_columns=dict(input_noise_columns or {}),
             noise_seed=seed,
             mse_warmup=is_warmup(epoch),
             beta_nll=beta_nll,
@@ -918,6 +910,7 @@ def _train_adam(
                     **record,
                     "checkpoint_bytes": latest,
                     "device": str(target_device),
+                    "data_location": training_data.location,
                     "epochs_without_improvement": waiting.count,
                 }
             )
@@ -968,6 +961,7 @@ def _train_adam(
         "best_validation_loss": best.score if best.has_score else None,
         "stopped_early": stopped_early,
         "device": str(target_device),
+        "data_location": training_data.location,
         "training_notes": training_notes,
         "training_settings": {
             "output_mode": architecture.output_mode,

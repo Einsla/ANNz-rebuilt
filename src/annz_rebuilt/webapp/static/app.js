@@ -145,7 +145,7 @@ function describeResult(job) {
         ? " Stopped early because the validation loss stopped improving."
         : ` Ran through epoch ${r.completed_epoch}.`) +
       (best.length ? ` Best epoch${best.length > 1 ? "s" : ""} kept: ${best.join(", ")}.` : "") +
-      ` Device: ${r.device}.`
+      ` Device: ${r.device}` + (r.data_place ? `, ${r.data_place}.` : ".")
     );
   }
   if (job.kind === "optimise") {

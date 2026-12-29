@@ -46,6 +46,7 @@ from .neural_network import (
     split_output,
     train_model,
 )
+from .training_data import load_training_data
 
 # Version 2 adds committee_type/output_mode metadata; version 1 is legacy-only.
 COMMITTEE_FORMAT_VERSION = 2
@@ -164,6 +165,18 @@ def train_committee(
     seed = preparation.random_seed if base_seed is None else int(base_seed)
     finished = list(resume_state["finished"]) if resume_state else []
     current_state = resume_state["current"] if resume_state else None
+    # The catalogue is read once and every member trains on the same rows.
+    training_data = (
+        load_training_data(
+            source,
+            preparation,
+            separator=separator,
+            device=device,
+            noise_columns=noise_columns,
+        )
+        if len(finished) < committee_size
+        else None
+    )
     for index in range(len(finished), committee_size):
         member_seed = seed + index * 104729
 
@@ -190,6 +203,7 @@ def train_committee(
             input_noise_columns=noise_columns or None,
             on_run_state=member_state,
             resume_state=current_state,
+            training_data=training_data,
             **training_options,
         )
         current_state = None  # only the first member can be half trained
@@ -249,6 +263,7 @@ def train_committee(
             (row["completed_epoch"] for row in member_summaries), default=0
         ),
         "device": member_summaries[0]["device"] if member_summaries else str(device),
+        "data_location": training_data.location if training_data else None,
         "training_notes": training_notes,
     }
 
