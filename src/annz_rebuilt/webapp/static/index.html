@@ -334,6 +334,8 @@
         <div class="row">
           <label>Early-stopping patience (0 = off) <span class="term" tabindex="0" data-tip="Training stops when the validation loss has not improved for this many epochs, and the best epoch is kept. Needs a validation split.">?</span>
             <input type="number" id="early-stopping" min="0" max="1000"></label>
+          <label>Minimum improvement <span class="term" tabindex="0" data-tip="How much the validation loss must drop to count as progress for early stopping. Smaller drops do not restart the count, unless they add up to this much. The network with the lowest loss is always kept. 0 = any drop counts. If the loss is itself very small (Point output), use a smaller value.">?</span>
+            <input type="number" id="min-improvement" step="0.0001" min="0" max="1"></label>
           <label>Starting learning rate <span class="term" tabindex="0" data-tip="How big each update step is at the start. 0.001 is a safe default for Adam, and the scheduler below lowers it when training stalls.">?</span>
             <input type="number" id="learning-rate" step="0.0001" min="0.000001"></label>
           <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
@@ -488,6 +490,7 @@
     <div><dt>Time left</dt><dd id="live-left"></dd></div>
     <div><dt>Time so far</dt><dd id="live-elapsed"></dd></div>
     <div><dt>Lowest validation loss</dt><dd id="live-best"></dd></div>
+    <div><dt>Early stopping</dt><dd id="live-stopping"></dd></div>
     <div><dt>Learning rate</dt><dd id="live-rate"></dd></div>
   </dl>
   <div id="live-chart" class="chart"></div>

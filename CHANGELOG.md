@@ -32,6 +32,15 @@ The release checklist is in
   the graph can be saved as PNG or SVG.
 - `plot_pdf.py`, a small stand-alone Python script that draws the same graphs
   from the same file with numpy and matplotlib.
+- **Early stopping count** in the training pop-up, such as "12 of 30 epochs
+  without improvement". It goes back to 0 when the network improves; at 30 of
+  30 that network stops. It says "off" when early stopping is off.
+- **Minimum improvement** for early stopping (Train step, Advanced settings,
+  default 0.0001; API: `early_stopping_min_improvement` on `/api/train`). A
+  smaller drop of the validation loss no longer restarts the count, unless
+  small drops add up to it. The network with the lowest loss is still the one
+  kept. Training can therefore end sooner than before; 0 restarts the count at
+  any drop, as before. Runs paused by an older version go on without a minimum.
 
 ### Changed
 - **The random split now gives exact shares.** With *Stratify by* on None, the

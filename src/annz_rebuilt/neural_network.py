@@ -364,6 +364,7 @@ def train_model(
     lr_scheduler: dict | None = None,
     on_run_state: Callable[[dict], None] | None = None,
     resume_state: dict | None = None,
+    early_stopping_min_improvement: float = 0.0,
 ) -> dict:
     """Check the settings, then train the network with Adam.
 
@@ -388,6 +389,12 @@ def train_model(
         MSE warm-start epochs. Without a validation split it is switched off
         and the result's "training_notes" says so.
 
+    early_stopping_min_improvement - how much the validation loss must drop,
+        in total since the count last restarted, before the early-stopping
+        count restarts. 0 (default) restarts it at any drop. The network with
+        the lowest loss is kept either way. The on_epoch event holds the count
+        as "epochs_without_improvement".
+
     on_run_state - called after every epoch (after on_epoch) with everything
         needed to carry on from there: the latest and the best weights and the
         early-stopping count. Raise an exception in it to pause the run.
@@ -405,6 +412,11 @@ def train_model(
         raise ValueError("Network targets do not match the prepared data.")
     if early_stopping_patience is not None and early_stopping_patience < 1:
         raise ValueError("Early-stopping patience must be at least one.")
+    if not (
+        np.isfinite(early_stopping_min_improvement)
+        and early_stopping_min_improvement >= 0
+    ):
+        raise ValueError("The minimum improvement must be 0 or positive.")
     input_noise_columns = dict(input_noise_columns or {})
     unknown_noise = set(input_noise_columns).difference(architecture.input_columns)
     if unknown_noise:
@@ -446,6 +458,7 @@ def train_model(
         lr_scheduler=lr_scheduler,
         on_run_state=on_run_state,
         resume_state=resume_state,
+        early_stopping_min_improvement=float(early_stopping_min_improvement),
     )
 
 
@@ -678,6 +691,31 @@ class _BestModelTracker:
         return False
 
 
+class _PatienceCounter:
+    """Count the epochs without a real improvement, for early stopping.
+
+    ``reference`` is the score at which the count last restarted. It only moves
+    when a score is at least ``min_improvement`` lower, so small gains that add
+    up to that amount count as progress. It can therefore be a little above the
+    best score, which any lower score replaces.
+    """
+
+    def __init__(self, min_improvement, reference, count=0):
+        self.min_improvement = min_improvement
+        self.reference = reference if reference is not None else float("inf")
+        self.count = count
+
+    def add(self, score) -> None:
+        if score is None:
+            return
+        gain = self.reference - score
+        if gain > 0 and gain >= self.min_improvement:
+            self.reference = score
+            self.count = 0
+        else:
+            self.count += 1
+
+
 def _train_adam(
     source,
     architecture,
@@ -698,13 +736,15 @@ def _train_adam(
     lr_scheduler=None,
     on_run_state=None,
     resume_state=None,
+    early_stopping_min_improvement=0.0,
 ) -> dict:
     """Train the network with PyTorch's mini-batch Adam optimiser.
 
     Each epoch: (1) run every training mini-batch through the network and
     update the weights, (2) score the network on the validation split,
     (3) remember the best-scoring weights, (4) optionally stop early when the
-    validation score has not improved for `early_stopping_patience` epochs.
+    validation score has not improved by `early_stopping_min_improvement` for
+    `early_stopping_patience` epochs.
     With the optional scheduler, step (2) is also used to lower the learning
     rate when the validation score stops improving.
 
@@ -772,7 +812,12 @@ def _train_adam(
         best = _BestModelTracker(
             resume_state["best_score"], resume_state["best_epoch"], resume_state["best"]
         )
-        epochs_without_improvement = int(resume_state["epochs_without_improvement"])
+        waiting = _PatienceCounter(
+            early_stopping_min_improvement,
+            # Runs paused by older versions have no reference of their own.
+            resume_state.get("improvement_reference", resume_state["best_score"]),
+            int(resume_state["epochs_without_improvement"]),
+        )
         last_epoch = int(resume_state["last_epoch"])
     else:
         initial_score = score_on_validation()[0]
@@ -783,13 +828,13 @@ def _train_adam(
         best = _BestModelTracker(
             initial_score, start["best_epoch"], start["checkpoint"]
         )
-        epochs_without_improvement = 0
+        waiting = _PatienceCounter(early_stopping_min_improvement, initial_score)
         last_epoch = start["epoch"] + epochs
 
     def patience_used_up():
         return (
             early_stopping_patience is not None
-            and epochs_without_improvement >= early_stopping_patience
+            and waiting.count >= early_stopping_patience
         )
 
     latest = start["checkpoint"]
@@ -846,15 +891,19 @@ def _train_adam(
             torch, model, optimizer, epoch, signature, history, scheduler_extra()
         )
         completed_epoch = epoch
-        if is_warmup(epoch):
-            pass  # warm-start epochs are never selected and never count down
-        elif best.offer(epoch, validation_loss, latest):
-            epochs_without_improvement = 0
-        elif early_stopping_patience is not None and validation_loss is not None:
-            epochs_without_improvement += 1
+        if not is_warmup(epoch):
+            # Warm-start epochs are never selected and never count down.
+            best.offer(epoch, validation_loss, latest)
+            if early_stopping_patience is not None:
+                waiting.add(validation_loss)
         if on_epoch:
             on_epoch(
-                {**record, "checkpoint_bytes": latest, "device": str(target_device)}
+                {
+                    **record,
+                    "checkpoint_bytes": latest,
+                    "device": str(target_device),
+                    "epochs_without_improvement": waiting.count,
+                }
             )
         if on_run_state:
             on_run_state(
@@ -863,7 +912,10 @@ def _train_adam(
                     "best": best.checkpoint,
                     "best_epoch": best.epoch,
                     "best_score": best.score if best.has_score else None,
-                    "epochs_without_improvement": epochs_without_improvement,
+                    "epochs_without_improvement": waiting.count,
+                    "improvement_reference": waiting.reference
+                    if waiting.reference < float("inf")
+                    else None,
                     "last_epoch": last_epoch,
                 }
             )

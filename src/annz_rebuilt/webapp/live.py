@@ -32,6 +32,7 @@ class TrainingProgress:
     nobody knows in advance when a network stops, so the time left is an upper
     limit until one network has finished; after that, the remaining networks
     are assumed to need as many epochs as the finished ones did on average.
+    ``patience`` and ``min_improvement`` are its settings, shown with the count.
     """
 
     def __init__(
@@ -40,6 +41,8 @@ class TrainingProgress:
         epochs: int,
         *,
         can_stop_early: bool = False,
+        patience: int | None = None,
+        min_improvement: float = 0.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._lock = threading.Lock()
@@ -47,6 +50,10 @@ class TrainingProgress:
         self._members = members
         self._epochs = epochs
         self._can_stop_early = can_stop_early
+        self._patience = patience
+        self._min_improvement = min_improvement
+        # Epochs without improvement of the current network, once known.
+        self._waited: int | None = None
         self._started = clock()
         self._times: deque[float] = deque(maxlen=SPEED_WINDOW + 1)
         self._member = 1
@@ -65,6 +72,7 @@ class TrainingProgress:
                 "member": self._member,
                 "done": self._done,
                 "finished": list(self._finished),
+                "waited": self._waited,
                 "points": list(self._points),
             }
 
@@ -76,6 +84,8 @@ class TrainingProgress:
             self._member = saved["member"]
             self._done = saved["done"]
             self._finished = list(saved["finished"])
+            # Unknown until the next epoch in a run saved by an older version.
+            self._waited = saved.get("waited")
             self._points = list(saved["points"])
 
     def mark_saved(self, error: str | None = None) -> None:
@@ -94,6 +104,7 @@ class TrainingProgress:
                 self._member = member
                 self._done = 0
             self._done += 1
+            self._waited = event.get("epochs_without_improvement")
             self._times.append(self._clock())
             self._points.append(
                 [
@@ -156,6 +167,9 @@ class TrainingProgress:
                 "epoch": self._done,
                 "epochs": self._epochs,
                 "can_stop_early": self._can_stop_early,
+                "patience": self._patience,
+                "min_improvement": self._min_improvement,
+                "epochs_without_improvement": self._waited,
                 "elapsed": now - self._started,
                 "seconds_left": seconds_left,
                 "is_limit": is_limit,

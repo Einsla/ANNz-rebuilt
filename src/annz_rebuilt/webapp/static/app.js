@@ -195,6 +195,7 @@ function followTraining(job) {
   live.rows = live.rows.concat(t.points);
   $("live-network").textContent = `${t.member} of ${t.members}`;
   $("live-epoch").textContent = `${t.epoch} of ${t.can_stop_early ? "up to " : ""}${t.epochs}`;
+  $("live-stopping").textContent = earlyStoppingText(t, !running);
   $("live-elapsed").textContent = durationText(t.elapsed);
   $("live-progress").value = job.progress || 0;
   if (!running) {
@@ -317,6 +318,17 @@ function learningRateText(t) {
   return text(now) + (now < first ? ` (was ${text(first)})` : "");
 }
 
+// How close the current network is to being stopped. In a finished run it is
+// the count of the last network.
+function earlyStoppingText(t, finished) {
+  if (!t.patience) return "off";
+  if (t.epochs_without_improvement === null) return "not yet";
+  return (
+    `${t.epochs_without_improvement} of ${t.patience} epochs without improvement` +
+    (finished && t.members > 1 ? ` (network ${t.member})` : "")
+  );
+}
+
 // With finished, every network counts and is drawn alike.
 function drawLiveChart(t, finished = false) {
   const [epoch, validation, warmup] = ["epoch", "validation_loss", "warmup"].map((c) => t.columns.indexOf(c));
@@ -335,7 +347,10 @@ function drawLiveChart(t, finished = false) {
     (hasValidation
       ? "Both lines should fall and then level off. If the validation loss climbs while the training loss " +
         "keeps falling, the network is overfitting." +
-        (t.can_stop_early ? " Early stopping then ends this network and keeps its best epoch." : "")
+        (t.can_stop_early ? " Early stopping then ends this network and keeps its best epoch." : "") +
+        (t.patience && t.min_improvement
+          ? ` Its count restarts when the loss has dropped by at least ${t.min_improvement}.`
+          : "")
       : "The line should fall and then level off. This split has no validation rows, so overfitting cannot be seen here.") +
     " The scale follows the later epochs, so the first ones can run off the top." +
     (t.member > 1 ? " Faint lines are the networks already trained." : "");
@@ -2134,6 +2149,7 @@ function fillTrainingForm(config) {
     config.early_stopping_patience === undefined || config.early_stopping_patience === null
       ? d.early_stopping_patience
       : config.early_stopping_patience;
+  $("min-improvement").value = config.early_stopping_min_improvement ?? d.early_stopping_min_improvement;
 }
 
 // ---------------------------------------------------------------------------
@@ -3039,6 +3055,7 @@ $("train").onclick = () => {
       learning_rate: Number($("learning-rate").value),
       members: Number($("members").value),
       early_stopping_patience: Number($("early-stopping").value),
+      early_stopping_min_improvement: Number($("min-improvement").value),
       input_noise: current.state.output_mode !== "point" && $("input-noise").checked,
     }),
   );

@@ -155,7 +155,10 @@ the web page):
   validation loss starts rising the network is memorising the training rows
   (**overfitting**); the best-validation weights are the ones returned.
 - **Early stopping** (optional `patience`) ends training when the validation
-  loss has not improved for that many epochs.
+  loss has not improved for that many epochs. `_PatienceCounter` counts them. With
+  `early_stopping_min_improvement` above 0, the count restarts only when the
+  loss is at least that much below its value at the last restart, so tiny gains
+  cannot keep a run going. `_BestModelTracker` still keeps the lowest loss.
 
 ### Learning-rate scheduler
 

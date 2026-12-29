@@ -218,7 +218,10 @@ learning rates, the box shows the winner.
 | Point | 2 or more | a legacy ANNzPlus committee |
 
 Early stopping (patience 30) ends each member when its validation loss has
-not improved for 30 epochs and keeps the best epoch. The message after
+not improved for 30 epochs and keeps the best epoch. A drop counts as an
+improvement once it reaches the **minimum improvement** (0.0001), in one epoch or
+added up over several; the epoch with the lowest loss is kept even when its
+last gain was smaller. The message after
 training says whether it stopped early and which epoch was kept. The chart
 shows training and validation loss per epoch, and the learning rate on a
 log axis when the scheduler is on.
@@ -226,8 +229,8 @@ log axis when the scheduler is on.
 When training starts, **Training now** opens as a pop-up and the page behind it
 goes dark. It draws the same chart live for the network being trained (earlier
 ones are faint), with the network and epoch number, the lowest validation loss
-so far, the current learning rate (and the one it was lowered from) and the
-time left. Nobody can know when early stopping will end a
+so far, the early stopping count ("12 of 30 epochs without improvement"), the
+current learning rate (and the one it was lowered from) and the time left. Nobody can know when early stopping will end a
 network, so the time left says "at most" until the first network has finished,
 then "about", based on how many epochs the finished networks needed.
 
@@ -270,8 +273,8 @@ notification if you are in another window by then (allow it when the browser
 asks). Keep the app's tab open; in a background tab the notification can come
 up to a minute late. The tab's title shows the progress too.
 
-Under **Advanced settings**: early-stopping patience, the starting learning
-rate, training-input noise from the error columns, the Gaussian safeguards,
+Under **Advanced settings**: early-stopping patience, its minimum improvement,
+the starting learning rate, training-input noise from the error columns, the Gaussian safeguards,
 the compute device (Auto, CPU or GPU) and the learning-rate scheduler. See the [settings reference](settings-reference.md).
 
 ### 6. Evaluate

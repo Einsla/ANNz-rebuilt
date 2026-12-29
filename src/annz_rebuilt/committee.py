@@ -116,6 +116,7 @@ def train_committee(
     input_noise_columns: dict[str, str] | None = None,
     on_run_state: Callable[[dict], None] | None = None,
     resume_state: dict | None = None,
+    early_stopping_min_improvement: float = 0.0,
     **training_options,
 ) -> dict:
     """Train independent members against the same fixed data splits.
@@ -183,6 +184,7 @@ def train_committee(
             separator=separator,
             device=device,
             early_stopping_patience=early_stopping_patience,
+            early_stopping_min_improvement=early_stopping_min_improvement,
             initialization_seed=member_seed,
             on_epoch=member_epoch,
             input_noise_columns=noise_columns or None,
