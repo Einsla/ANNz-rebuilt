@@ -3,8 +3,8 @@
 How ANNzPlus Python turns a catalogue into predictions with uncertainties:
 the statistical model, the network, the training procedure, the committee, the
 error propagation and the evaluation. It is written for researchers who want
-to understand, check or cite the method. It describes version 5.12.1, with the
-defaults of the web app, and the PDF graph viewer that was added after it.
+to understand, check or cite the method. It describes version 5.13.0, with the
+defaults of the web app.
 
 New to machine learning? Start with the [ML guide](../learn/ml-guide.md).
 Every setting and its limits are in the
@@ -185,11 +185,13 @@ and layer initialisation. Rows are reshuffled every epoch within each block of
 
 **Learning-rate schedule.** `ReduceLROnPlateau` multiplies the rate by 0.5 once
 the validation loss has gone more than 10 epochs without improving, down to a
-minimum of $10^{-6}$.
+minimum of $10^{-6}$. An improvement here is a drop of at least 0.01% of the size
+of the best loss. Up to version 5.12.1 this went wrong for negative losses
+([bug 8](../history/bug-fix-log.md#8-learning-rate-stayed-high-with-a-negative-loss)).
 
 **Stopping and selection.** After every epoch the loss is computed on the
-validation set. Training stops after 30 epochs without a new best, or at 2000
-epochs. The weights kept are those of the **best validation epoch**, not the
+validation set. Training stops after 30 epochs in which the loss has not
+dropped by at least 0.0001 in total, or at 2000 epochs. The weights kept are those of the **best validation epoch**, not the
 last one. This is the only protection against overfitting besides the small
 network size.
 

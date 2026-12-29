@@ -20,6 +20,8 @@ The release checklist is in
 
 ## [Unreleased]
 
+## [5.13.0] - 2026-12-29
+
 ### Added
 - **PDF graph viewer**: a separate page that opens a saved `pdf_<time>.csv`
   file and draws the predicted PDF of any galaxy, with its Gaussians, a value
@@ -58,6 +60,16 @@ The release checklist is in
   that is trained. Gaussian stays the default.
 - Changing the output asks first when there is a trained model, because the
   change clears it.
+
+### Fixed
+- **The learning rate now drops when a negative loss goes flat.** With Gaussian
+  or Mixture output the validation loss can be negative; a flat or very
+  slightly worse loss then counted as an improvement, so the scheduler could
+  keep the rate high for too long. Positive losses behave as before. A paused
+  run follows the corrected rule from the epoch it resumes at. Candidate
+  comparisons made with the scheduler on and Gaussian or Mixture output are
+  trained again instead of reused.
+  ([bug 8](docs/history/bug-fix-log.md#8-learning-rate-stayed-high-with-a-negative-loss))
 
 ### Documentation
 - The methodology explains how to read a PDF graph: one graph is one galaxy, how

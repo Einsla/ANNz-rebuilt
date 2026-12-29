@@ -12,6 +12,7 @@ recorded" or "not known", never guessed.
 
 | No. | Reported | Fixed | Bug | Status |
 |---|---|---|---|---|
+| [8](#8-learning-rate-stayed-high-with-a-negative-loss) | 2026-12-29 15:56 | 2026-12-29 16:01 | Learning rate stayed high with a negative loss | Fixed in 5.13.0 |
 | [7](#7-blank-page-when-started-from-the-launcher) | 2026-12-28 18:57 | 2026-12-28 19:02 | Blank page when started from the launcher | Fixed in 5.12.0 |
 | [6](#6-page-updates-did-not-show-without-ctrlf5) | 2026-12-28 17:55 | 2026-12-28 17:58 | Page updates did not show without Ctrl+F5 | Fixed in 5.12.0 |
 | [5](#5-split-check-training-header-out-of-line) | 2026-12-28 16:58 | 2026-12-28 17:00 | Split check: "Training" header out of line | Fixed in 5.11.0 |
@@ -25,6 +26,26 @@ the changelog and the commits. Bugs that were fixed before the version
 containing them was released are not listed.
 
 ## Reports
+
+### 8. Learning rate stayed high with a negative loss
+
+- **Reported:** 2026-12-29 15:56, found while adding the minimum improvement
+- **Fixed:** 2026-12-29 16:01
+- **Status:** fixed in 5.13.0
+- **What went wrong:** with Gaussian or Mixture output, the learning rate could
+  stay high long after the validation loss had gone flat. In a test, a flat loss
+  of -0.885 never lowered the rate in 200 epochs; a flat loss of 0.885 lowered it
+  after 11.
+- **Cause:** PyTorch's scheduler compares each loss with 0.9999 times the best
+  loss. For a negative loss that is a slightly higher value, so an unchanged or
+  slightly worse loss counted as better.
+- **Fix:** a loss now has to be lower than the best one by 0.01% of its size,
+  whatever its sign. Positive losses behave as before.
+- **In 5.12.1 and earlier:** models trained this way are valid, because the
+  epoch with the lowest validation loss was always kept, but training may have
+  taken longer or ended at a slightly higher loss.
+- **Commit:** [ac6cb01](https://github.com/Einsla/ANNz-rebuilt/commit/ac6cb01)
+  (with tests)
 
 ### 7. Blank page when started from the launcher
 

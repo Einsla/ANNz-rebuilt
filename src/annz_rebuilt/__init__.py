@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import importlib
 
-__version__ = "5.12.1"
+__version__ = "5.13.0"
 
 # Each public name and the module (in this package) that defines it.
 _PUBLIC = {
