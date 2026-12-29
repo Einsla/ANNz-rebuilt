@@ -69,7 +69,9 @@ def _train(data, mode="gaussian", activations=("tanh", "leaky_relu"), **more):
 def _weights(result):
     members, _ = unpack_committee(result["checkpoint_bytes"])
     return [
-        torch.load(io.BytesIO(blob), weights_only=True)["model_state"]
+        torch.load(io.BytesIO(blob), map_location="cpu", weights_only=True)[
+            "model_state"
+        ]
         for blob in members
     ]
 
