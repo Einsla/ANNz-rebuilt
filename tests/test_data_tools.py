@@ -16,6 +16,7 @@ from annz_rebuilt.data_preparation import (
     fit_data_preparation,
     iter_prepared_batches,
     normalise_row_filters,
+    split_counts,
     stratified_labels,
 )
 
@@ -103,11 +104,77 @@ def test_row_filters_keep_only_rows_in_range_and_are_saved():
     assert restored == preparation
 
 
-def test_plain_random_split_is_saved_as_before():
-    preparation = fit_data_preparation(io.BytesIO(_catalogue()), ["g"], ["y"])
-    config = preparation.to_config_dict()
-    assert "row_filters" not in config and "split_method" not in config
-    assert DataPreparation.from_config_dict(config) == preparation
+@pytest.mark.parametrize(
+    "count, shares, expected",
+    [
+        (20, (0.70, 0.15, 0.15), [14, 3, 3]),
+        (26_389, (0.70, 0.15, 1 - 0.70 - 0.15), [18_472, 3_959, 3_958]),
+        (10, (0.75, 0.25, 0.0), [8, 2, 0]),
+        (100, (0.29, 0.57, 1 - 0.29 - 0.57), [29, 57, 14]),
+        (0, (0.70, 0.15, 0.15), [0, 0, 0]),
+    ],
+)
+def test_split_counts_follow_the_shares(count, shares, expected):
+    assert split_counts(count, shares).tolist() == expected
+
+
+def _rows_seen(data, preparation, split):
+    """The rows of one split, back in catalogue units and sorted."""
+    batches = [
+        batch[0]
+        for batch in iter_prepared_batches(io.BytesIO(data), preparation, split=split)
+    ]
+    scaled = np.concatenate(batches)[:, 0]
+    return np.sort(scaled * preparation.input_scale[0] + preparation.input_mean[0])
+
+
+def test_random_split_has_exact_shares_of_the_usable_rows():
+    data = _catalogue()
+    filters = [{"column": "z", "min": 0.1, "max": 2.0}]
+    preparation = fit_data_preparation(
+        io.BytesIO(data), ["g", "r"], ["y"], rows_per_batch=500, row_filters=filters
+    )
+    assert preparation.split_method == "exact"
+    counts = preparation.rows_by_split
+    assert list(counts.values()) == split_counts(
+        preparation.usable_rows, (0.70, 0.15, 0.15)
+    ).tolist()
+    assert abs(counts["validation"] - counts["test"]) <= 1
+    # The batches hold every usable row once.
+    frame = pd.read_csv(io.BytesIO(data))
+    usable = frame[frame["z"].between(0.1, 2.0)].dropna(subset=["g", "r", "y"])
+    seen = [_rows_seen(data, preparation, split) for split in counts]
+    assert [len(rows) for rows in seen] == list(counts.values())
+    assert np.allclose(np.sort(np.concatenate(seen)), np.sort(usable["g"]))
+    restored = DataPreparation.from_config_dict(preparation.to_config_dict())
+    assert restored == preparation
+    # The seed fixes the rows.
+    options = dict(rows_per_batch=500, row_filters=filters)
+    again = fit_data_preparation(io.BytesIO(data), ["g", "r"], ["y"], **options)
+    other = fit_data_preparation(
+        io.BytesIO(data), ["g", "r"], ["y"], random_seed=1, **options
+    )
+    assert again == preparation
+    assert other.rows_by_split == counts and other.input_mean != preparation.input_mean
+
+
+def test_split_saved_by_an_older_version_keeps_its_rows():
+    data = _catalogue()
+    config = fit_data_preparation(
+        io.BytesIO(data), ["g"], ["y"], rows_per_batch=500
+    ).to_config_dict()
+    # Files written before the exact split do not name a method.
+    del config["split_method"], config["stratify_column"]
+    old = DataPreparation.from_config_dict(config)
+    assert old.split_method == "random"
+    assert "split_method" not in old.to_config_dict()
+    # The rows are those of one uniform draw per catalogue row.
+    frame = pd.read_csv(io.BytesIO(data))
+    draws = np.random.default_rng(42).random(len(frame))
+    limits = {"train": (0, 0.70), "validation": (0.70, 0.85), "test": (0.85, 1)}
+    for split, (low, high) in limits.items():
+        rows = frame[(draws >= low) & (draws < high)].dropna(subset=["g", "y"])
+        assert np.allclose(_rows_seen(data, old, split), np.sort(rows["g"]))
 
 
 def test_bad_filters_are_refused():

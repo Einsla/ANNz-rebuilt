@@ -794,7 +794,7 @@ def test_split_percentages_below_fifty_are_allowed(client):
     assert response.status_code == 400
     _run(client, "/api/prepare", {"train_percent": 34, "validation_percent": 33})
     prep = client.get("/api/state").json()["preparation"]
-    assert prep["split_method"] == "random" and prep["usable_rows"] == 300
+    assert prep["split_method"] == "exact" and prep["usable_rows"] == 300
 
 
 def test_data_check_records_the_filters_it_used(client):

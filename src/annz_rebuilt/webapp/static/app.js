@@ -2052,7 +2052,7 @@ function updateSplitPercent() {
       `Sorted by ${column}, then dealt in blocks of ${size} rows: ${counts[0]} training, ${counts[1]} validation, ${counts[2]} test. ` +
       `Rows where ${column} is missing or bad are skipped.`;
   } else {
-    $("stratify-hint").textContent = column ? "" : "Each row goes to a split at random (with the seed above).";
+    $("stratify-hint").textContent = column ? "" : "The usable rows are shuffled (with the seed above) and cut at exactly these percentages.";
   }
 }
 
@@ -2074,7 +2074,9 @@ function preparationText(prep) {
   const method =
     prep.split_method === "stratified"
       ? ` Stratified by <strong>${esc(prep.stratify_column)}</strong> (sorted dealing).`
-      : " Random split.";
+      : prep.split_method === "exact"
+        ? " Random split."
+        : " Random split made by an earlier version (row by row, so the counts are only close to the percentages).";
   return (
     `<p>${prep.usable_rows.toLocaleString()} usable rows, ${prep.dropped_rows.toLocaleString()} skipped.${filtered}` +
     ` Training ${prep.rows_by_split.train.toLocaleString()}, validation ${prep.rows_by_split.validation.toLocaleString()},` +

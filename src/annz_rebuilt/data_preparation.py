@@ -10,6 +10,10 @@ Two extras (5.9.0):
   gives blocks of 20 holding 14/3/3 rows), and each block's rows are dealt to
   training, validation and test in a seeded random order. Every split then
   covers the whole range of that column.
+
+Without a stratify column the usable rows are shuffled with the seed and cut
+at the exact shares (split method "exact"). Splits saved by older versions use
+the method "random", an independent draw per row, and are still read that way.
 """
 
 from __future__ import annotations
@@ -49,7 +53,9 @@ class DataPreparation:
     # 5.9.0 (optional, so preparations saved by older versions still load).
     # Each filter: {"column": name, "min": number or None, "max": ...}.
     row_filters: tuple[dict, ...] = ()
-    # "random" (independent draw per row) or "stratified" (sorted dealing).
+    # "exact" (seeded shuffle cut at the exact shares), "stratified" (sorted
+    # dealing) or "random" (independent draw per row; only in splits saved by
+    # older versions, whose files do not name a method).
     split_method: str = "random"
     stratify_column: str | None = None
     # Rows left after the row filters (None = no filters were used).
@@ -224,6 +230,27 @@ def stratified_labels(
     return labels
 
 
+def split_counts(count: int, fractions: Sequence[float]) -> np.ndarray:
+    """Rows per split: each share of count, rounded so they add up to count.
+
+    Rows left over after rounding down go to the splits with the largest
+    remainders, so every split is within one row of its exact share.
+    """
+    exact = np.asarray(fractions, dtype="float64") * count
+    counts = np.floor(exact + 1e-9).astype(np.int64)
+    # Rounding makes equal shares tie, so the earlier split gets the extra row.
+    remainders = np.round(exact - counts, 6)
+    for index in np.argsort(-remainders, kind="stable")[: count - counts.sum()]:
+        counts[index] += 1
+    return counts
+
+
+def exact_labels(count: int, fractions: Sequence[float], seed: int) -> np.ndarray:
+    """Split labels in random order, with exactly split_counts rows per split."""
+    labels = np.repeat(np.arange(3, dtype=np.int8), split_counts(count, fractions))
+    return np.random.default_rng(seed).permutation(labels)
+
+
 def _read_chunks(
     source: str | Path | BinaryIO,
     *,
@@ -258,7 +285,10 @@ def _split_masks(
     train_fraction: float,
     validation_fraction: float,
 ) -> dict[str, np.ndarray]:
-    """Assign each row to one split using a repeatable random sequence."""
+    """Assign each row to one split with an independent draw (older versions).
+
+    Kept unchanged so that saved projects get back the split they were made with.
+    """
     draws = rng.random(row_count)
     validation_end = train_fraction + validation_fraction
     return {
@@ -321,13 +351,13 @@ def _mean_and_scale(
     return tuple(mean.tolist()), tuple(scale.tolist())
 
 
-def _stratified_assignment(
+def _split_assignment(
     source: str | Path | BinaryIO,
     *,
     inputs: Sequence[str],
     targets: Sequence[str],
     row_filters: Sequence[Mapping[str, Any]],
-    stratify_column: str,
+    stratify_column: str | None,
     fractions: Sequence[float],
     seed: int,
     separator: str | None,
@@ -339,22 +369,25 @@ def _stratified_assignment(
     for chunk in _read_chunks(source, separator=separator, rows_per_batch=rows_per_batch):
         _, valid_inputs = _numeric_matrix(chunk, inputs)
         _, valid_targets = _numeric_matrix(chunk, targets)
-        strat, valid_strat = _numeric_matrix(chunk, (stratify_column,))
-        valid = valid_inputs & valid_targets & valid_strat & row_filter_mask(
-            chunk, row_filters
-        )
+        valid = valid_inputs & valid_targets & row_filter_mask(chunk, row_filters)
+        if stratify_column is not None:
+            strat, valid_strat = _numeric_matrix(chunk, (stratify_column,))
+            valid &= valid_strat
+            values.append(strat[:, 0])
         validity.append(valid)
-        values.append(strat[:, 0])
     if not validity:
         return np.empty(0, dtype=np.int8)
     valid = np.concatenate(validity)
-    column = np.concatenate(values)
     labels = np.full(len(valid), -1, dtype=np.int8)
-    labels[valid] = stratified_labels(column[valid], fractions, seed)
+    if stratify_column is None:
+        labels[valid] = exact_labels(int(valid.sum()), fractions, seed)
+    else:
+        column = np.concatenate(values)
+        labels[valid] = stratified_labels(column[valid], fractions, seed)
     return labels
 
 
-# Stratified labels are reused between epochs: key -> labels. A key holds the
+# Split labels are reused between epochs: key -> labels. A key holds the
 # file's path, size and modification time, so a changed file is re-read.
 _ASSIGNMENT_CACHE: dict[tuple, np.ndarray] = {}
 _ASSIGNMENT_LOCK = threading.Lock()
@@ -362,12 +395,12 @@ _ASSIGNMENT_LOCK = threading.Lock()
 
 def _cached_assignment(source, preparation: "DataPreparation", separator) -> np.ndarray:
     def compute() -> np.ndarray:
-        return _stratified_assignment(
+        return _split_assignment(
             source,
             inputs=preparation.input_columns,
             targets=preparation.target_columns,
             row_filters=preparation.row_filters,
-            stratify_column=str(preparation.stratify_column),
+            stratify_column=preparation.stratify_column,
             fractions=(
                 preparation.train_fraction,
                 preparation.validation_fraction,
@@ -462,7 +495,8 @@ def fit_data_preparation(
 
     A row is dropped if a selected input or target is missing, non-numeric, or
     infinite, or if a row filter removes it. Validation and test rows are
-    never used to calculate scaling. With ``stratify_column`` the rows are
+    never used to calculate scaling. The usable rows are shuffled with the seed
+    and cut at the exact shares. With ``stratify_column`` they are instead
     dealt to the splits in order of that column (see the module docstring);
     rows where it is missing or not a finite number are then dropped too.
     """
@@ -487,19 +521,17 @@ def fit_data_preparation(
     filters = normalise_row_filters(row_filters)
     stratify = (stratify_column or "").strip() or None
 
-    labels = None
-    if stratify is not None:
-        labels = _stratified_assignment(
-            source,
-            inputs=inputs,
-            targets=targets,
-            row_filters=filters,
-            stratify_column=stratify,
-            fractions=(train_fraction, validation_fraction, test_fraction),
-            seed=random_seed,
-            separator=separator,
-            rows_per_batch=rows_per_batch,
-        )
+    labels = _split_assignment(
+        source,
+        inputs=inputs,
+        targets=targets,
+        row_filters=filters,
+        stratify_column=stratify,
+        fractions=(train_fraction, validation_fraction, test_fraction),
+        seed=random_seed,
+        separator=separator,
+        rows_per_batch=rows_per_batch,
+    )
 
     # Split-check variables: inputs, targets, then the stratify column.
     check_names = list(inputs) + list(targets)
@@ -513,7 +545,6 @@ def fit_data_preparation(
     split_sums = np.zeros((len(SPLITS), len(check_names)), dtype="float64")
     strat_squares = 0.0
 
-    rng = np.random.default_rng(random_seed)
     total_rows = 0
     kept_rows = 0
     usable_rows = 0
@@ -532,22 +563,13 @@ def fit_data_preparation(
     ):
         start = total_rows
         total_rows += len(chunk)
-        if labels is None:
-            masks = _split_masks(
-                len(chunk),
-                rng=rng,
-                train_fraction=train_fraction,
-                validation_fraction=validation_fraction,
-            )
-        else:
-            masks = _masks_from_labels(labels[start:total_rows])
+        masks = _masks_from_labels(labels[start:total_rows])
         input_values, valid_inputs = _numeric_matrix(chunk, inputs)
         target_values, valid_targets = _numeric_matrix(chunk, targets)
         kept = row_filter_mask(chunk, filters)
         kept_rows += int(kept.sum())
         valid_rows = valid_inputs & valid_targets & kept
-        if labels is not None:
-            valid_rows &= labels[start:total_rows] >= 0
+        valid_rows &= labels[start:total_rows] >= 0
         usable_rows += int(valid_rows.sum())
         check_values = np.concatenate([input_values, target_values], axis=1)
         if len(check_names) > check_values.shape[1]:
@@ -613,7 +635,7 @@ def fit_data_preparation(
         target_mean=target_mean,
         target_scale=target_scale,
         row_filters=filters,
-        split_method="random" if stratify is None else "stratified",
+        split_method="exact" if stratify is None else "stratified",
         stratify_column=stratify,
         kept_rows=kept_rows if filters else None,
         split_check=split_check_rows(check_names, check_roles, means, counts, scales),
@@ -667,7 +689,7 @@ def iter_prepared_batches(
 
     labels = (
         _cached_assignment(source, preparation, separator)
-        if preparation.split_method == "stratified"
+        if preparation.split_method != "random"
         else None
     )
     row = 0

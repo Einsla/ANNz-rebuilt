@@ -109,8 +109,10 @@ so it must be removed with a filter.
 **Splitting.** Rows go to training, validation or test (70/15/15) in one of two
 ways, both fixed by a seed (42):
 
-- **Random:** each row is assigned by an independent uniform draw, so the
-  actual fractions vary slightly around the requested ones.
+- **Random:** the usable rows are shuffled and cut at the requested fractions,
+  so every set is within one row of its share. Up to version 5.12.1 each row was
+  assigned by an independent uniform draw, so the actual fractions varied
+  slightly around the requested ones; splits saved then are kept as they were.
 - **Stratified:** usable rows are sorted by one chosen column and cut into small
   blocks (20 rows for 70/15/15). Each block is dealt 14/3/3 in random order, so
   all three sets cover the same range of that column.

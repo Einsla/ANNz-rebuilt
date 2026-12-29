@@ -34,6 +34,14 @@ The release checklist is in
   from the same file with numpy and matplotlib.
 
 ### Changed
+- **The random split now gives exact shares.** With *Stratify by* on None, the
+  usable rows are shuffled with the seed and cut at the percentages, so
+  validation and test at 15% each differ by at most one row. Before, each row
+  was drawn on its own and the counts could differ by hundreds. Saved projects
+  and trained models keep the split they were made with. A new split has
+  different rows than before, even with the same seed. Open projects with a new
+  split in this version or later: older versions would divide the rows
+  differently, so test rows could be ones the model was trained on.
 - **The output choice is now three tabs**, like the tabs of a browser. In
   Describe the network, Gaussian, Mixture and Point sit on top of the network
   settings; the open tab is bright and the others are darker. The settings

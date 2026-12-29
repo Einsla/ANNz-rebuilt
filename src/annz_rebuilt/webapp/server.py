@@ -149,7 +149,7 @@ class PrepareBody(BaseModel):
     random_seed: int = Field(42, ge=0)
     rows_per_batch: int = Field(50_000, ge=1_000, le=1_000_000)
     batch_size: int = Field(512, ge=1, le=65_536)
-    # None or "" = random split; a column name = stratified (sorted dealing).
+    # None or "" = random split with exact shares; a column name = stratified (sorted dealing).
     stratify_column: Optional[str] = None
 
 

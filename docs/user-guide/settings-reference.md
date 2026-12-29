@@ -19,6 +19,10 @@ the [ML guide](../learn/ml-guide.md#scaling)).
 
 The test set is whatever is left (default 15%).
 
+With **Stratify by** on none, the usable rows are shuffled with the seed and
+cut at the percentages, so each count is within one row of its share. Splits
+made up to version 5.12.1 were drawn row by row, so their counts are only close.
+
 With **Stratify by**, the rows are sorted by that column and dealt out in
 blocks sized by the percentages: 70/15/15 gives blocks of 20 rows (14
 training, 3 validation, 3 test), 80/10/10 blocks of 10, 33/33/34 blocks of 3.
