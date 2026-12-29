@@ -23,13 +23,17 @@ from . import __version__
 from .architecture import (
     DEFAULT_MIXTURE_COMPONENTS,
     DEFAULT_SIGMA_FLOOR,
+    Architecture,
     NetworkStructure,
 )
 from .data_preparation import DataPreparation
+from .group_training import train_together
 from .neural_network import train_model
 from .training_data import load_training_data
 
 MAX_SEARCH_CANDIDATES = 24
+# The largest network of a group trained together, relative to the smallest.
+MAX_SIZE_RATIO = 4
 SELECTION_METRICS = {
     "gaussian": "validation_gaussian_nll",
     "mixture": "validation_mixture_nll",
@@ -284,6 +288,46 @@ def load_candidate_result(folder: Path | None, key: str, identity: dict) -> dict
     return None
 
 
+def _parameter_count(network: Architecture) -> int:
+    sizes = [network.n_inputs, *network.hidden_layers, network.n_network_outputs]
+    return sum((a + 1) * b for a, b in zip(sizes, sizes[1:]))
+
+
+def _groups(architectures: dict[int, Architecture]) -> list[list[int]]:
+    """Which candidates to train at the same time.
+
+    They need the same number of layers. A small network takes the space of the
+    largest one in its group, so very different sizes are kept apart.
+    """
+    order = sorted(
+        architectures,
+        key=lambda index: (
+            len(architectures[index].hidden_layers),
+            _parameter_count(architectures[index]),
+            architectures[index].hidden_activations,
+        ),
+    )
+    groups: list[list[int]] = []
+    for index in order:
+        network = architectures[index]
+        first = architectures[groups[-1][0]] if groups else None
+        if (
+            first is not None
+            and len(first.hidden_layers) == len(network.hidden_layers)
+            and _parameter_count(network) <= MAX_SIZE_RATIO * _parameter_count(first)
+        ):
+            groups[-1].append(index)
+        else:
+            groups.append([index])
+    # Networks with the same activations next to each other run fastest.
+    return [
+        sorted(
+            group, key=lambda index: (architectures[index].hidden_activations, index)
+        )
+        for group in groups
+    ]
+
+
 def run_candidate_search(
     source: str | Path | BinaryIO,
     input_columns: Sequence[str],
@@ -313,6 +357,8 @@ def run_candidate_search(
     looked up (None = never save or reuse). identity: what the results depend
     on; a saved file is reused only when its identity is identical (the
     search settings below are always added to it).
+    Networks with the same number of layers and similar sizes are trained at
+    the same time; every result is saved as soon as its network has finished.
     Returned keys: results (DataFrame ranked by validation loss, with a
     "result" column saying "saved" or "trained"), hidden_layers,
     hidden_activations and learning_rate of the winner, best_validation_loss,
@@ -348,86 +394,112 @@ def run_candidate_search(
         # saved with it then are not reused.
         full_identity["lr_scheduler_rule"] = 2
     folder = Path(results_folder) if results_folder is not None else None
+    keys = [
+        candidate_result_key(full_identity, layers, activations, rate)
+        for layers, activations, rate in planned
+    ]
+    outcomes: dict[int, dict] = {}
+    for index, key in enumerate(keys):
+        saved = load_candidate_result(folder, key, full_identity)
+        if saved is not None:
+            outcomes[index] = saved["result"]
+            if on_candidate:
+                on_candidate(index, len(planned), *planned[index], True)
+    from_file = set(outcomes)
+
+    def keep(index, result) -> None:
+        """Note the result of a network that has just been trained, and save it."""
+        layers, activations, rate = planned[index]
+        outcome = outcomes[index] = {
+            "validation_loss": result["best_validation_loss"],
+            "best_epoch": result["best_epoch"],
+            "epochs_run": result["completed_epoch"],
+            "stopped_early": result["stopped_early"],
+            "lr_scheduler": result["training_settings"]["lr_scheduler"],
+        }
+        if folder is None or outcome["validation_loss"] is None:
+            return
+        folder.mkdir(parents=True, exist_ok=True)
+        record = {
+            "format": CANDIDATE_RESULT_FORMAT,
+            "key": keys[index],
+            "hidden_layers": list(layers),
+            "hidden_activations": list(activations),
+            "learning_rate": rate,
+            "result": outcome,
+            "identity": full_identity,
+            "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "annzplus_version": __version__,
+        }
+        name = candidate_result_filename(layers, activations, rate, keys[index])
+        (folder / name).write_text(
+            json.dumps(record, indent=2) + "\n", encoding="utf-8"
+        )
+
+    def architecture_of(index):
+        layers, activations, _ = planned[index]
+        return NetworkStructure(
+            tuple(input_columns), tuple(target_columns), tuple(layers)
+        ).with_activations(
+            activations,
+            output_mode,
+            sigma_floor=sigma_floor,
+            n_components=n_components,
+        )
+
+    to_train = [index for index in range(len(planned)) if index not in outcomes]
+    if to_train:
+        training_data = load_training_data(
+            source,
+            preparation,
+            separator=separator,
+            device=device,
+            noise_columns=training_options.get("input_noise_columns"),
+        )
+    groups = _groups({index: architecture_of(index) for index in to_train})
+    for group in groups:
+
+        def candidate_epoch(position, event, group=group):
+            if on_epoch:
+                on_epoch(
+                    {
+                        **event,
+                        "candidate": group[position] + 1,
+                        "candidates": len(planned),
+                        "group": [index + 1 for index in group],
+                    }
+                )
+
+        def finished(states, results, group=group):
+            for position, result in results.items():
+                keep(group[position], result)
+
+        if on_candidate:
+            for index in group:
+                on_candidate(index, len(planned), *planned[index], False)
+        train_together(
+            source,
+            [architecture_of(index) for index in group],
+            preparation,
+            # The same seed for every candidate, as in train_model.
+            [preparation.random_seed] * len(group),
+            epochs=int(max_epochs),
+            learning_rate=[planned[index][2] for index in group],
+            separator=separator,
+            device=device,
+            early_stopping_patience=int(patience) if patience else None,
+            on_epoch=candidate_epoch,
+            on_round=finished,
+            lr_scheduler=search_scheduler,
+            training_data=training_data,
+            **training_options,
+        )
+
     rows = []
     best = None
-    reused = trained = 0
-    training_data = None  # read when the first network has to be trained
+    reused, trained = len(from_file), len(to_train)
     for index, (layers, activations, rate) in enumerate(planned):
-        key = candidate_result_key(full_identity, layers, activations, rate)
-        saved = load_candidate_result(folder, key, full_identity)
-        if on_candidate:
-            on_candidate(
-                index, len(planned), layers, activations, rate, saved is not None
-            )
-        if saved is not None:
-            outcome = saved["result"]
-            reused += 1
-        else:
-            structure = NetworkStructure(
-                tuple(input_columns), tuple(target_columns), tuple(layers)
-            )
-            architecture = structure.with_activations(
-                activations,
-                output_mode,
-                sigma_floor=sigma_floor,
-                n_components=n_components,
-            )
-
-            def candidate_epoch(event, index=index):
-                if on_epoch:
-                    on_epoch(
-                        {**event, "candidate": index + 1, "candidates": len(planned)}
-                    )
-
-            if training_data is None:
-                training_data = load_training_data(
-                    source,
-                    preparation,
-                    separator=separator,
-                    device=device,
-                    noise_columns=training_options.get("input_noise_columns"),
-                )
-            result = train_model(
-                source,
-                architecture,
-                preparation,
-                epochs=int(max_epochs),
-                learning_rate=rate,
-                separator=separator,
-                device=device,
-                early_stopping_patience=int(patience) if patience else None,
-                on_epoch=candidate_epoch,
-                lr_scheduler=search_scheduler,
-                training_data=training_data,
-                **training_options,
-            )
-            outcome = {
-                "validation_loss": result["best_validation_loss"],
-                "best_epoch": result["best_epoch"],
-                "epochs_run": result["completed_epoch"],
-                "stopped_early": result["stopped_early"],
-                "lr_scheduler": result["training_settings"]["lr_scheduler"],
-            }
-            trained += 1
-            if folder is not None and outcome["validation_loss"] is not None:
-                folder.mkdir(parents=True, exist_ok=True)
-                record = {
-                    "format": CANDIDATE_RESULT_FORMAT,
-                    "key": key,
-                    "hidden_layers": list(layers),
-                    "hidden_activations": list(activations),
-                    "learning_rate": rate,
-                    "result": outcome,
-                    "identity": full_identity,
-                    "saved_at": datetime.now(timezone.utc).isoformat(
-                        timespec="seconds"
-                    ),
-                    "annzplus_version": __version__,
-                }
-                name = candidate_result_filename(layers, activations, rate, key)
-                (folder / name).write_text(
-                    json.dumps(record, indent=2) + "\n", encoding="utf-8"
-                )
+        outcome = outcomes[index]
         score = outcome["validation_loss"]
         rows.append(
             {
@@ -438,7 +510,7 @@ def run_candidate_search(
                 "best_epoch": outcome["best_epoch"],
                 "epochs_run": outcome["epochs_run"],
                 "stopped_early": outcome["stopped_early"],
-                "result": "saved" if saved is not None else "trained",
+                "result": "saved" if index in from_file else "trained",
             }
         )
         if score is not None and (best is None or score < best["score"]):

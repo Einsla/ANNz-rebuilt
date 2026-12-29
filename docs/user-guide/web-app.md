@@ -196,6 +196,10 @@ says `saved` (reused) or `trained`. Any change to those settings means a fresh
 result. The folder survives **Train a new model**, and you can delete files in
 it at any time; they are only a time saver.
 
+Candidates with the same number of layers and similar sizes are trained at the
+same time, which is faster and does not change their scores beyond rounding. If
+you stop a comparison, only the networks that had already finished are kept.
+
 Under **Advanced settings**: max epochs (100) and early-stopping patience (10) per candidate,
 **Also try different learning rates** (off = every candidate uses the Train
 step's starting learning rate), whether the comparison uses the

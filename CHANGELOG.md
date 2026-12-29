@@ -40,6 +40,11 @@ The release checklist is in
   validation line per network. A table below it gives each network's status,
   epoch, lowest validation loss, learning rate and early stopping count. Click a
   network to see its training loss and learning rate too.
+- **Compare candidates trains networks at the same time too**, when they have
+  the same number of layers and similar sizes. Activations, layer sizes and
+  learning rates may differ. The scores match training each network alone up to
+  rounding, and saved results are still reused. If you stop a comparison, only
+  the networks that had already finished are kept.
 
 ## [5.13.0] - 2026-12-29
 

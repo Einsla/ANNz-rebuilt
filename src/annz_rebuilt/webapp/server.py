@@ -1133,17 +1133,48 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     f"Network {index + 1}/{total}: {describe(layers, activations)}, "
                     f"learning rate {rate:g}"
                     + (" - using the saved result" if from_saved else " - training"),
-                    index / total,
                 )
+                if from_saved:
+                    settled.add(index + 1)
+
+            settled = set()  # networks with a result
+            lowest = {}
 
             def on_epoch(event):
+                number, group = event["candidate"], event["group"]
                 loss = event["validation_loss"]
-                runner.report(
-                    f"Network {event['candidate']}/{event['candidates']} - "
-                    f"epoch {event['epoch']}"
-                    + (f" - validation loss {loss:.6g}" if loss is not None else "")
-                    + learning_rate_text(event, separator=" - ")
+                if loss is not None:
+                    lowest[number] = min(loss, lowest.get(number, loss))
+                waiting = [n for n in group if n not in settled]
+                if event["last"]:
+                    settled.add(number)
+                if number != waiting[-1]:
+                    return  # one message per epoch, after its last network
+                others = len(settled.difference(group))
+                share = max(
+                    len(settled.intersection(group)) / len(group),
+                    event["epoch"] / body.max_epochs,
                 )
+                progress = (others + len(group) * share) / event["candidates"]
+                if len(group) == 1:
+                    text = (
+                        f"Network {number}/{event['candidates']} - "
+                        f"epoch {event['epoch']}"
+                        + (f" - validation loss {loss:.6g}" if loss is not None else "")
+                        + learning_rate_text(event, separator=" - ")
+                    )
+                else:
+                    text = (
+                        f"{len(group)} of {event['candidates']} networks at the same "
+                        f"time - epoch {event['epoch']} - {len(set(group) - settled)} still training"
+                    )
+                    if lowest:
+                        best = min(lowest, key=lowest.get)
+                        text += (
+                            f" - lowest validation loss {lowest[best]:.6g} "
+                            f"(network {best})"
+                        )
+                runner.report(text, progress)
 
             search = run_candidate_search(
                 path,

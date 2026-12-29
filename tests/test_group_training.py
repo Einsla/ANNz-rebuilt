@@ -15,6 +15,9 @@ from annz_rebuilt import committee as committee_module  # noqa: E402
 from annz_rebuilt import group_training as group_module  # noqa: E402
 from annz_rebuilt import training_data as data_module  # noqa: E402
 from annz_rebuilt.committee import train_committee, unpack_committee  # noqa: E402
+from annz_rebuilt.group_training import train_together  # noqa: E402
+from annz_rebuilt.neural_network import build_network, train_model  # noqa: E402
+from annz_rebuilt.optimisation import run_candidate_search  # noqa: E402
 
 DEVICES = [
     "cpu",
@@ -164,3 +167,101 @@ def test_a_split_without_validation_rows(data):
     result = _train((source, preparation), epochs=3, early_stopping_patience=None)
     assert list(result["members"]["completed_epoch"]) == [3] * MEMBERS
     assert result["history"]["validation_loss"].isna().all()
+
+
+CANDIDATES = [
+    {"hidden_layers": [6], "activations": [["tanh", "relu"]]},
+    {"hidden_layers": [3], "activations": [["sigmoid"]]},
+    {"hidden_layers": [5, 4], "activations": [["tanh", "softplus"], ["silu"]]},
+    {"hidden_layers": [3, 6], "activations": [["mish"], ["leaky_relu"]]},
+    {"hidden_layers": [60], "activations": [["tanh"]]},
+]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("mode", ["point", "gaussian", "mixture"])
+def test_candidates_score_the_same_as_on_their_own(data, mode, device, tmp_path):
+    """Other sizes, activations and learning rates in the group change nothing."""
+    source, preparation = data
+    more = {} if mode == "point" else {"input_noise_columns": {"g": "g_err"}}
+    groups = {}
+    search = run_candidate_search(
+        io.BytesIO(source),
+        ["g", "r"],
+        ["logsigma"],
+        preparation,
+        candidates=CANDIDATES,
+        learning_rates=[0.02, 0.005],
+        output_mode=mode,
+        max_epochs=25,
+        patience=4,
+        device=device,
+        results_folder=tmp_path,
+        on_epoch=lambda event: groups.setdefault(event["candidate"], event["group"]),
+        **more,
+    )
+    assert len(search["results"]) == 14 == len(list(tmp_path.glob("*.json")))
+    # One hidden layer, the much larger network, and two hidden layers.
+    assert {len(group) for group in groups.values()} == {2, 6}
+    assert len({tuple(group) for group in groups.values()}) == 3
+    assert search["results"]["epochs_run"].nunique() > 1
+    for row in search["results"].itertuples():
+        layers = tuple(int(n) for n in row.hidden_layers.split("-"))
+        alone = train_model(
+            io.BytesIO(source),
+            NetworkStructure(("g", "r"), ("logsigma",), layers).with_activations(
+                tuple(row.activations.split(" / ")), mode
+            ),
+            preparation,
+            epochs=25,
+            learning_rate=row.learning_rate,
+            early_stopping_patience=4,
+            device=device,
+            **more,
+        )
+        assert alone["best_validation_loss"] == pytest.approx(
+            row.validation_loss, rel=1e-3, abs=1e-4
+        )
+        assert (row.best_epoch, row.epochs_run) == (
+            alone["best_epoch"],
+            alone["completed_epoch"],
+        )
+
+
+def test_extra_weights_of_smaller_networks_stay_out_of_the_result(data):
+    source, preparation = data
+    networks = [
+        NetworkStructure(("g", "r"), ("logsigma",), layers).with_activations(
+            ("tanh", "relu"), "mixture"
+        )
+        for layers in ((3, 6), (6, 2))
+    ]
+    results = train_together(
+        io.BytesIO(source),
+        networks,
+        preparation,
+        [3, 3],
+        learning_rate=[0.01, 0.02],
+        epochs=2,
+        device="cpu",
+    )
+    for network, result in zip(networks, results):
+        saved = torch.load(io.BytesIO(result["checkpoint_bytes"]), weights_only=True)
+        shapes = [tuple(value.shape) for value in saved["model_state"].values()]
+        expected = build_network(network).state_dict().values()
+        assert shapes == [tuple(value.shape) for value in expected]
+
+
+def test_networks_with_different_outputs_are_refused(data):
+    source, preparation = data
+    structure = NetworkStructure(("g", "r"), ("logsigma",), (3,))
+    networks = [structure.with_activations(("tanh",), m) for m in ("point", "mixture")]
+    with pytest.raises(ValueError, match="same variables, output"):
+        train_together(
+            io.BytesIO(source),
+            networks,
+            preparation,
+            [1, 2],
+            learning_rate=0.01,
+            epochs=1,
+        )

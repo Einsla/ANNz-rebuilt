@@ -1,4 +1,4 @@
-"""Train the networks of a committee at the same time.
+"""Train several networks at the same time: a committee or candidate networks.
 
 A small network keeps a GPU busy for a moment only; most of the time goes into
 starting each mini-batch. Here one start computes a mini-batch for all
@@ -12,10 +12,16 @@ loss. Each network has its own starting weights, input noise, gradient
 clipping, Adam memory, learning rate, early stopping and best epoch, exactly as
 in train_model. The results differ from training one after another by rounding
 only.
+
+Candidate networks may also differ in their activations and layer sizes, as long
+as they have the same number of layers. A smaller layer is filled up with zeros
+to the size of the largest one, and these extra weights are kept at zero, so
+they change nothing.
 """
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import BinaryIO, Callable, Sequence
 
@@ -24,6 +30,7 @@ from .data_preparation import DataPreparation
 from .neural_network import (
     _AdamRun,
     _checked_settings,
+    _device,
     _gaussian_nll,
     _mixture_nll,
     _torch,
@@ -50,19 +57,47 @@ class _Group:
         self._nn = nn
         self._architecture = runs[0].architecture
         self._settings = runs[0].settings
-        parameters = list(runs[0].model.parameters())
-        self._shapes = [p.shape for p in parameters]
-        self._sizes = [p.numel() for p in parameters]
+        # Every weight and bias gets the size of the largest one in the group.
+        shapes = [[tuple(p.shape) for p in r.model.parameters()] for r in runs]
+        self._shapes = [
+            tuple(max(sizes) for sizes in zip(*same)) for same in zip(*shapes)
+        ]
+        self._sizes = [math.prod(shape) for shape in self._shapes]
         self._step = self._memory(runs[0], "step")
 
         def table(values_of):
-            rows = [torch.cat([v.reshape(-1) for v in values_of(r)]) for r in runs]
+            rows = [
+                torch.cat(
+                    [
+                        self._filled_up(value, shape).reshape(-1)
+                        for value, shape in zip(values_of(run), self._shapes)
+                    ]
+                )
+                for run in runs
+            ]
             return torch.stack(rows).to(data.device)
 
         self._weights = table(lambda r: [p.detach() for p in r.model.parameters()])
         self._weights.requires_grad_(True)
         self._mean = table(lambda r: self._memory(r, "exp_avg"))
         self._square = table(lambda r: self._memory(r, "exp_avg_sq"))
+        self._real = None  # 1 for a network's own weights, 0 for extra ones
+        if any(own != shapes[0] for own in shapes):
+            self._real = table(
+                lambda r: [torch.ones_like(p) for p in r.model.parameters()]
+            )
+        # Per hidden layer: the blocks of rows with the same activation.
+        self._activations = [
+            _blocks([run.architecture.hidden_activations[layer] for run in runs])
+            for layer in range(len(self._architecture.hidden_layers))
+        ]
+
+    def _filled_up(self, value, shape):
+        if tuple(value.shape) == shape:
+            return value
+        larger = self._torch.zeros(shape, dtype=value.dtype)
+        larger[tuple(slice(size) for size in value.shape)] = value
+        return larger
 
     def _memory(self, run, name):
         """Adam's memory in a run; zeros before the first update."""
@@ -80,10 +115,13 @@ class _Group:
         tables = torch.stack([self._weights.detach(), self._mean, self._square]).cpu()
         for index, run in enumerate(self.runs):
             parts = tables[:, index].split(self._sizes, dim=1)
-            for parameter, part in zip(run.model.parameters(), parts):
+            for parameter, part, shape in zip(
+                run.model.parameters(), parts, self._shapes
+            ):
+                own = tuple(slice(size) for size in parameter.shape)
                 weights, mean, square = (
                     # Copies, so that a checkpoint does not hold the whole table.
-                    values.reshape(parameter.shape).clone()
+                    values.reshape(shape)[own].clone()
                     for values in part
                 )
                 with torch.no_grad():
@@ -105,14 +143,24 @@ class _Group:
         )
         if inputs.dim() == 2:
             inputs = inputs.expand(count, *inputs.shape)
-        for layer in self.runs[0].model:
+        for number, layer in enumerate(self.runs[0].model):
             if isinstance(layer, self._nn.Linear):
                 weight, bias = next(parts), next(parts)
                 inputs = self._torch.baddbmm(
                     bias.unsqueeze(1), inputs, weight.transpose(1, 2)
                 )
+                continue
+            # Activations work value by value, each on the rows that use it.
+            blocks = self._activations[number // 2]
+            if len(blocks) == 1:
+                inputs = layer(inputs)
             else:
-                inputs = layer(inputs)  # activations work value by value
+                inputs = self._torch.cat(
+                    [
+                        self.runs[first].model[number](inputs[first:end])
+                        for first, end in blocks
+                    ]
+                )
         return inputs.reshape(-1, inputs.shape[-1])
 
     def train_epoch(self, epoch: int) -> list[float]:
@@ -140,6 +188,8 @@ class _Group:
             loss = values.reshape(count, -1).mean(dim=1)
             (gradient,) = torch.autograd.grad(loss.sum(), self._weights)
             with torch.no_grad():
+                if self._real is not None:
+                    gradient = gradient * self._real
                 if clip:
                     norm = torch.linalg.vector_norm(gradient, dim=1, keepdim=True)
                     gradient = gradient * torch.clamp(clip / (norm + 1e-6), max=1.0)
@@ -186,9 +236,26 @@ class _Group:
         return list(zip(score, mse))
 
 
+def _shared_part(architecture: Architecture) -> tuple:
+    return (
+        architecture.input_columns,
+        architecture.target_columns,
+        architecture.output_mode,
+        architecture.sigma_floor,
+        architecture.n_components,
+        len(architecture.hidden_layers),
+    )
+
+
+def _blocks(names: Sequence[str]) -> list[tuple[int, int]]:
+    """(first, end) of every stretch of equal names."""
+    starts = [i for i in range(len(names)) if i == 0 or names[i] != names[i - 1]]
+    return list(zip(starts, [*starts[1:], len(names)]))
+
+
 def train_together(
     source: str | Path | BinaryIO,
-    architecture: Architecture,
+    architecture: Architecture | Sequence[Architecture],
     preparation: DataPreparation,
     seeds: Sequence[int],
     *,
@@ -197,25 +264,51 @@ def train_together(
     on_epoch: Callable[[int, dict], None] | None = None,
     on_round: Callable[[dict[int, dict], dict[int, dict]], None] | None = None,
     resume_states: Sequence[dict] | None = None,
+    learning_rate: float | Sequence[float],
+    training_data: TrainingData | None = None,
     **training_options,
 ) -> list[dict]:
     """Train one network per seed, all at once; a train_model result for each.
 
-    training_options are those of train_model. on_epoch(index, event) is called
+    architecture and learning_rate may be a list with one item per seed. The
+    architectures must agree in everything but the activations and the size of
+    the hidden layers. training_data, from load_training_data, saves reading the
+    rows again. training_options are those of train_model. on_epoch(index, event) is called
     for every network after every epoch. on_round(states, results) follows once
     per epoch: the state of every network still in training and the result of
     every network that just finished, by index. Those states, given back in
     order as resume_states with the matching seeds, carry on from there.
     """
-    settings = _checked_settings(architecture, preparation, **training_options)
+    count = len(seeds)
+    if isinstance(architecture, Architecture):
+        architecture = [architecture] * count
+    if not isinstance(learning_rate, Sequence):
+        learning_rate = [learning_rate] * count
+    if not count or len(architecture) != count or len(learning_rate) != count:
+        raise ValueError("Give one architecture and learning rate for every seed.")
+    if len({_shared_part(item) for item in architecture}) > 1:
+        raise ValueError(
+            "Networks trained together need the same variables, output and number "
+            "of layers."
+        )
+    settings = [
+        _checked_settings(item, preparation, learning_rate=rate, **training_options)
+        for item, rate in zip(architecture, learning_rate)
+    ]
     torch, nn = _torch()
-    data = load_training_data(
-        source,
-        preparation,
-        separator=separator,
-        device=device,
-        noise_columns=settings["input_noise_columns"],
-    )
+    data = training_data
+    if data is None:
+        data = load_training_data(
+            source,
+            preparation,
+            separator=separator,
+            device=device,
+            noise_columns=settings[0]["input_noise_columns"],
+        )
+    else:
+        data.check(
+            preparation, _device(torch, device), settings[0]["input_noise_columns"]
+        )
     runs = []
     for index, seed in enumerate(seeds):
 
@@ -225,9 +318,9 @@ def train_together(
 
         runs.append(
             _AdamRun(
-                architecture,
+                architecture[index],
                 preparation,
-                settings,
+                settings[index],
                 torch=torch,
                 model_device=torch.device("cpu"),
                 reported_device=data.device,

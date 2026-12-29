@@ -28,7 +28,7 @@ reading-order introduction see the [code reading guide](../learn/code-reading-gu
 | `training_data.py` | `load_training_data` | the training and validation rows, kept in GPU memory or RAM between epochs, or re-read from the file when they do not fit |
 | `neural_network.py` | `build_network`, `train_model`, `evaluate_model`, `predict_single`, `write_predictions_csv` | Adam training loop, Gaussian and mixture NLL, safeguards, scheduler, checkpoints |
 | `mixture.py` | `find_peaks`, `mixture_moments`, `mixture_quantiles`, `density_curve`, `describe_density` | NumPy maths of the pooled density for mixture output |
-| `group_training.py` | `train_together` | trains all networks of a committee at once; row n of every tensor belongs to network n, so they never mix |
+| `group_training.py` | `train_together` | trains all networks of a committee, or similar candidate networks, at once; row n of every tensor belongs to network n, so they never mix |
 | `committee.py` | `train_committee`, legacy `predict_committee` / `evaluate_committee`, modern `combine_modern_committee` / `predict_modern_committee` / `evaluate_modern_committee` | committee type follows the output mode |
 | `optimisation.py` | `plan_candidate_search`, `run_candidate_search`; older `plan_activation_search`, `run_activation_search` | ranks candidate networks by validation loss; one JSON result per candidate, reused on an exact identity match |
 | `baseline.py` | `compare_point_and_gaussian` | the health check |
