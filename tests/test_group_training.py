@@ -169,6 +169,15 @@ def test_a_split_without_validation_rows(data):
     assert result["history"]["validation_loss"].isna().all()
 
 
+@pytest.fixture
+def double_precision(monkeypatch):
+    """Rounding errors, which grow while training, stay far below 1e-9."""
+    monkeypatch.setattr(torch, "float32", torch.float64)
+    torch.set_default_dtype(torch.float64)
+    yield
+    torch.set_default_dtype(torch.float)
+
+
 CANDIDATES = [
     {"hidden_layers": [6], "activations": [["tanh", "relu"]]},
     {"hidden_layers": [3], "activations": [["sigmoid"]]},
@@ -180,7 +189,9 @@ CANDIDATES = [
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("mode", ["point", "gaussian", "mixture"])
-def test_candidates_score_the_same_as_on_their_own(data, mode, device, tmp_path):
+def test_candidates_score_the_same_as_on_their_own(
+    data, mode, device, tmp_path, double_precision
+):
     """Other sizes, activations and learning rates in the group change nothing."""
     source, preparation = data
     more = {} if mode == "point" else {"input_noise_columns": {"g": "g_err"}}
@@ -220,7 +231,7 @@ def test_candidates_score_the_same_as_on_their_own(data, mode, device, tmp_path)
             **more,
         )
         assert alone["best_validation_loss"] == pytest.approx(
-            row.validation_loss, rel=1e-3, abs=1e-4
+            row.validation_loss, rel=0, abs=1e-9
         )
         assert (row.best_epoch, row.epochs_run) == (
             alone["best_epoch"],
