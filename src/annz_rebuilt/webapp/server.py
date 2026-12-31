@@ -1140,6 +1140,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     saved={index + 1: result for index, result in saved.items()},
                     can_stop_early=bool(body.patience),
                     patience=body.patience or None,
+                    after_min_lr=search_scheduler is not None,
                 )
 
             def on_candidate(index, total, layers, activations, rate, from_saved):

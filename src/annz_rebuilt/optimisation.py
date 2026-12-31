@@ -84,7 +84,8 @@ def run_activation_search(
     The search keeps a constant learning rate by default, so candidates are
     compared on their starting learning rate alone. With use_lr_scheduler=True
     every candidate is trained with the lr_scheduler settings ({} or None
-    means the defaults).
+    means the defaults), and its early-stopping count starts only at the minimum
+    learning rate, so max_epochs usually ends it.
     Returned keys: results (DataFrame ranked by validation loss), architecture
     (winning Architecture), training (the winner's train_model result),
     learning_rate, best_validation_loss and config (a JSON-ready summary that
@@ -136,6 +137,7 @@ def run_activation_search(
             separator=separator,
             device=device,
             early_stopping_patience=int(patience) if patience else None,
+            early_stopping_after_min_lr=search_scheduler is not None,
             on_epoch=candidate_epoch,
             lr_scheduler=search_scheduler,
             training_data=training_data,
@@ -361,6 +363,8 @@ def run_candidate_search(
     search settings below are always added to it).
     Networks with the same number of layers and similar sizes are trained at
     the same time; every result is saved as soon as its network has finished.
+    With use_lr_scheduler=True the early-stopping count of a network starts only at
+    its minimum learning rate, so max_epochs usually ends it.
     on_plan(networks, groups, saved) is called once before the training: every
     (hidden layers, activations, learning rate), the indexes that train together
     in the order of training, and the reused results by index.
@@ -398,6 +402,10 @@ def run_candidate_search(
         # Up to 5.12.1 the scheduler misread negative losses, so results
         # saved with it then are not reused.
         full_identity["lr_scheduler_rule"] = 2
+    if search_scheduler is not None and patience:
+        # Before, the count started at the first epoch, so networks could stop
+        # sooner. Those saved results are not reused.
+        full_identity["early_stopping_rule"] = "after_min_lr"
     folder = Path(results_folder) if results_folder is not None else None
     keys = [
         candidate_result_key(full_identity, layers, activations, rate)
@@ -495,6 +503,7 @@ def run_candidate_search(
             separator=separator,
             device=device,
             early_stopping_patience=int(patience) if patience else None,
+            early_stopping_after_min_lr=search_scheduler is not None,
             on_epoch=candidate_epoch,
             on_round=finished,
             lr_scheduler=search_scheduler,

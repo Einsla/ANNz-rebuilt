@@ -50,6 +50,11 @@ The release checklist is in
   shows that network's losses, learning rate, lowest validation loss and early
   stopping count, and turns green when the network has finished or stopped
   early. **All** shows one coloured validation line per network, with a table.
+- **Compare candidates with the learning-rate scheduler starts each candidate's
+  early-stopping count at the minimum learning rate.** That usually takes more
+  than 100 epochs, so candidates then run until their max epochs. Results saved
+  with the scheduler on are trained again instead of reused. Without the
+  scheduler (the default) nothing changes.
 - **Compare candidates has the same live window**, with a card for every
   candidate over the darkened page. Candidates that wait for their turn and
   reused results are marked.

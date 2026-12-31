@@ -47,7 +47,7 @@ The order inside each block is random but fixed by the seed.
 | Max epochs per candidate *(Advanced)* | 100 | short on purpose: it only ranks candidates |
 | Early-stopping patience per candidate *(Advanced)* | 10 | |
 | Also try different learning rates *(Advanced)* | off | off = every candidate uses the Train step's starting learning rate; on = tick rates to try (0.0003 and 0.001 ticked), and each network is tried with each rate |
-| Also use the scheduler in the comparison *(Advanced)* | off | off compares candidates at a constant learning rate |
+| Also use the scheduler in the comparison *(Advanced)* | off | off compares candidates at a constant learning rate; on also starts each candidate's early stopping count at the minimum learning rate, so candidates usually run until their max epochs |
 | Minimum sigma *(Advanced)* | 0.001 (scaled) | the learned widths collapse to tiny values; changing it clears the trained model |
 
 One candidate is used as it is (**Use this network**).

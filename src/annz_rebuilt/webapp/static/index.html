@@ -286,6 +286,7 @@
         <label><input type="checkbox" id="search-try-rates"> Also try different learning rates (off = every candidate uses the Train step's starting learning rate)</label>
         <div id="search-rates-box" hidden><h3>Learning rates to try</h3><div id="search-rates" class="checklist inline"></div></div>
         <label><input type="checkbox" id="lr-in-search"> Also use the learning-rate scheduler in the comparison (Train step settings; off = constant learning rate)</label>
+        <p class="hint">With the scheduler, the early-stopping count of a candidate starts at the minimum learning rate. That usually takes more than 100 epochs, so candidates then run until their max epochs. If their loss is still falling there, raise the max epochs (300, for example).</p>
         <div class="row gaussian-only">
           <label>Minimum sigma (scaled units) <span class="term" tabindex="0" data-tip="The smallest width a Gaussian network may predict, in scaled units (1 = one training standard deviation of the target). Stops the loss from blowing up on perfectly fitted rows.">?</span>
             <input type="number" id="sigma-floor" min="0.000001" max="0.5" step="0.0005"></label>

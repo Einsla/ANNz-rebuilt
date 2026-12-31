@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import warnings
 
 import numpy as np
@@ -17,6 +18,7 @@ from annz_rebuilt import (  # noqa: E402
     train_model,
 )
 from annz_rebuilt.committee import train_committee  # noqa: E402
+from annz_rebuilt.optimisation import run_candidate_search  # noqa: E402
 
 # From 0.008 the rate reaches its minimum of 0.001 after three halvings.
 SCHEDULER = {"factor": 0.5, "patience": 1, "min_lr": 0.001}
@@ -175,3 +177,46 @@ def test_the_web_app_uses_and_remembers_the_setting(data, tmp_path):
     assert all(n["waited"] == 3 and n["learning_rate"] == 0.001 for n in live["networks"])
     config = client.get("/api/state").json()["state"]["training_config"]
     assert config["early_stopping_after_min_lr"] is True
+
+
+def test_a_comparison_with_the_scheduler_waits_too(data, tmp_path):
+    source, preparation = data
+
+    def compare(**more):
+        events = []
+        search = run_candidate_search(
+            io.BytesIO(source),
+            ("g", "r"),
+            ("y",),
+            preparation,
+            candidates=[
+                {"hidden_layers": [n], "activations": [["tanh"]]} for n in (4, 5)
+            ],
+            learning_rates=[0.008],
+            max_epochs=300,
+            patience=3,
+            device="cpu",
+            lr_scheduler=SCHEDULER,
+            results_folder=tmp_path,
+            on_epoch=events.append,
+            **more,
+        )
+        return search, events
+
+    scheduled, events = compare(use_lr_scheduler=True)
+    for number in (1, 2):
+        _check_events([e for e in events if e["candidate"] == number])
+    assert compare(use_lr_scheduler=True)[0]["reused"] == 2
+
+    constant, events = compare()  # as before: the count runs from the start
+    assert constant["trained"] == 2
+    assert all(e["epochs_without_improvement"] is not None for e in events)
+
+    # A result saved with the scheduler under the earlier rule is not reused.
+    for path in tmp_path.glob("*.json"):
+        record = json.loads(path.read_text())
+        rule = record["identity"].pop("early_stopping_rule", None)
+        assert (rule is None) == (record["identity"]["lr_scheduler"] is None)
+        path.write_text(json.dumps(record))
+    assert compare(use_lr_scheduler=True)[0]["trained"] == 2
+    assert compare()[0]["reused"] == 2

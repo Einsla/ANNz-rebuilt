@@ -207,7 +207,9 @@ reused result has a green card without a curve.
 Under **Advanced settings**: max epochs (100) and early-stopping patience (10) per candidate,
 **Also try different learning rates** (off = every candidate uses the Train
 step's starting learning rate), whether the comparison uses the
-learning-rate scheduler, and the Gaussian minimum sigma.
+learning-rate scheduler, and the Gaussian minimum sigma. With the scheduler, a
+candidate's early-stopping count starts only at the minimum learning rate, so
+candidates usually run until their max epochs.
 
 ### 5. Train
 
