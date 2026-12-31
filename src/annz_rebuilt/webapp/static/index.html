@@ -506,6 +506,7 @@
        screen brings a card to the front. -->
   <div id="live-card" class="live-card" role="group" aria-labelledby="live-card-title">
     <div class="live-card-head">
+      <span id="live-card-colour" class="live-card-colour"></span>
       <h3 id="live-card-title"></h3>
       <span id="live-card-status" class="live-card-status"></span>
     </div>
@@ -528,10 +529,10 @@
   <p class="hint" id="live-hint"></p>
   <p class="hint" id="live-saved" role="status"></p>
 </dialog>
-<!-- The card selector, on the dark page beside the pop-up while that is open. -->
+<!-- The card selector: a tab on the left edge of the screen beside the pop-up while that is open. -->
 <nav id="live-side" class="live-side" aria-label="Choose a card">
-  <button id="live-pick" class="secondary" aria-controls="live-numbers"></button>
   <div id="live-numbers" class="live-numbers"></div>
+  <button id="live-pick" aria-controls="live-numbers"></button>
 </nav>
 
 <footer class="job" id="job" hidden>

@@ -251,11 +251,13 @@ goes dark. Every network has its own card, and the cards lie in a stack:
 - The card in front shows that network's training and validation loss, learning
   rate (and the one it was lowered from), lowest validation loss and early
   stopping count ("12 of 30" epochs without improvement).
-- The list down the left side of the screen has every card; it scrolls when it is
-  long, and its top button ("2 of 5") folds it up. Click a card there, or the
-  edge of a card further down the stack, to bring it to the front. **All** opens
-  one chart with a coloured line per
-  network and a table of their figures.
+- The dark tab on the left edge of the screen slides out into a list of all
+  cards, which scrolls when it is long. Click a card there, or the edge of a card
+  further down the stack, to bring it to the front. **All** opens one chart with
+  a coloured line per network and a table of their figures.
+- Every network has its own colour, from red for the first to violet for the
+  last. It is the border in the list and the line in **All**. With many networks
+  the neighbouring colours are close, so go by the number.
 - A card turns green when its network has finished or stopped early, and its
   number gets a tick.
 
