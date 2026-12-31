@@ -206,7 +206,6 @@
         <label>Validation % <input type="number" id="validation-percent" value="15" min="0" max="98" step="1"></label>
         <label>Test % <span class="term" tabindex="0" data-tip="Worked out for you: 100 - training - validation.">?</span>
           <output id="test-percent" class="readout">15</output></label>
-        <label>Random seed <input type="number" id="seed" value="42" min="0"></label>
         <button id="prepare">Prepare data splits</button>
       </div>
       <p class="hint" id="split-percent-hint">Keep some validation rows: early stopping and the scheduler need them.</p>
@@ -215,8 +214,10 @@
           <select id="stratify-column"><option value="">None: random split</option></select></label>
       </div>
       <p class="hint" id="stratify-hint"></p>
-      <details class="advanced"><summary>Advanced settings</summary>
+      <details class="advanced"><summary>Advanced settings <span id="seed-note" class="badge" hidden></span></summary>
         <div class="row">
+          <label>Random seed <span class="term" tabindex="0" data-tip="Fixes the random choices: which rows go to which split, and the networks' random starts. The same seed gives the same result again. Try another one to check that your result does not depend on one particular split.">?</span>
+            <input type="number" id="seed" value="42" min="0"></label>
           <label>Rows read at a time <input type="number" id="prepare-rows" value="50000" min="1000" step="1000"></label>
           <label>Mini-batch size <span class="term" tabindex="0" data-tip="How many training rows the network sees before each weight update.">?</span> <input type="number" id="batch-size" value="512" min="1"></label>
         </div>
@@ -239,19 +240,19 @@
       <div class="output-book">
       <div class="output-tabs" id="output-choice" role="radiogroup" aria-labelledby="output-title">
         <label class="output-tab">
-          <input type="radio" name="output" value="gaussian">
-          <span class="output-tab-mark" aria-hidden="true"></span>
-          <span class="output-tab-name">Gaussian</span>
-        </label>
-        <label class="output-tab">
           <input type="radio" name="output" value="mixture">
           <span class="output-tab-mark" aria-hidden="true"></span>
-          <span class="output-tab-name">Mixture</span>
+          <span class="output-tab-name">Mixture <span class="output-tab-symbols">(<i>w</i>, <i>μ</i>, <i>σ</i>)</span></span>
+        </label>
+        <label class="output-tab">
+          <input type="radio" name="output" value="gaussian">
+          <span class="output-tab-mark" aria-hidden="true"></span>
+          <span class="output-tab-name">Gaussian <span class="output-tab-symbols">(<i>μ</i>, <i>σ</i>)</span></span>
         </label>
         <label class="output-tab">
           <input type="radio" name="output" value="point">
           <span class="output-tab-mark" aria-hidden="true"></span>
-          <span class="output-tab-name">Point</span>
+          <span class="output-tab-name">Point <span class="output-tab-symbols">(<i>ŷ</i>)</span></span>
         </label>
       </div>
       <div class="output-panel">

@@ -111,7 +111,7 @@ correlation table comes last.
 ### 3. Split the data
 
 Splits the usable rows once into training, validation and test sets (default
-70 / 15 / 15, seed 42). The same seed always gives the same split. Each
+70 / 15 / 15, seed 42; the seed is under **Advanced settings**). The same seed always gives the same split. Each
 column is then scaled using the training rows only.
 
 The **Test %** box fills itself in (100 - training - validation) and turns
@@ -134,15 +134,17 @@ end; nothing in the app uses them to make a choice.
 
 Choose the **output** with the three tabs on top of the network settings. The open
 tab, the bright one, is the output that is trained. If you already have a trained model, the app
-asks before changing the output, because the model is then cleared.
+asks before changing the output, because the model is then cleared. The symbols
+in a tab are what the network predicts: a weight w, a mean μ and a width σ per
+peak, or a single value ŷ.
 
-- **Gaussian** (default, simplest): each network predicts one peak, a value
-  and its own uncertainty (`sigma_learned`).
-- **Mixture**: each network predicts several peaks per target, each with a
-  learned width, for objects that fit more than one answer (such as a
+- **Mixture (w, μ, σ)**: each network predicts several peaks per target, each
+  with a weight and a learned width, for objects that fit more than one answer (such as a
   redshift of 0.3 or 2.0).
   See [several peaks](uncertainty.md#mixture-members-several-peaks).
-- **Point (baseline)**: one value per target, as in legacy ANNzPlus.
+- **Gaussian (μ, σ)** (default, simplest): each network predicts one peak, a value
+  and its own uncertainty (`sigma_learned`).
+- **Point (ŷ)** (baseline): one value per target, as in legacy ANNzPlus.
 
 Not sure between Gaussian and mixture? Train both and
 [compare them](reading-results.md#mixture-models-several-peaks).

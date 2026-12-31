@@ -29,6 +29,12 @@ The release checklist is in
   library this is `index_column` on the `write_..._predictions_csv` functions.
 
 ### Changed
+- **The output tabs are now in the order Mixture (w, μ, σ), Gaussian (μ, σ),
+  Point (ŷ)**, and name what each network predicts. Gaussian stays the default,
+  and projects keep the output they have.
+- **Random seed moved to Advanced settings** in Split the data, because it is
+  rarely changed. It is still 42 by default, and saved projects keep their
+  seed. Any other seed is shown next to the closed Advanced settings.
 - **Training reads the catalogue once instead of twice in every epoch.** The
   training and validation rows are filtered and scaled once, then kept in GPU
   memory (or in RAM without a GPU, or when they do not fit) for every epoch

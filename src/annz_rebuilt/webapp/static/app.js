@@ -2256,7 +2256,16 @@ function dealingBlock(shares) {
   return shares.map((p) => Math.round(p * 100));
 }
 
+// The seed sits under Advanced settings, so say there when it is not the usual one.
+const DEFAULT_SEED = "42";
+function updateSeedNote() {
+  const seed = $("seed").value;
+  $("seed-note").hidden = seed === DEFAULT_SEED;
+  $("seed-note").textContent = seed === "" ? "no random seed" : `random seed ${seed}`;
+}
+
 function updateSplitPercent() {
+  updateSeedNote();
   const train = Number($("train-percent").value) || 0;
   const validation = Number($("validation-percent").value) || 0;
   const test = 100 - train - validation;
@@ -2277,7 +2286,7 @@ function updateSplitPercent() {
       `Sorted by ${column}, then dealt in blocks of ${size} rows: ${counts[0]} training, ${counts[1]} validation, ${counts[2]} test. ` +
       `Rows where ${column} is missing or bad are skipped.`;
   } else {
-    $("stratify-hint").textContent = column ? "" : "The usable rows are shuffled (with the seed above) and cut at exactly these percentages.";
+    $("stratify-hint").textContent = column ? "" : "The usable rows are shuffled (with the random seed under Advanced settings) and cut at exactly these percentages.";
   }
 }
 
@@ -3027,7 +3036,7 @@ document.addEventListener("mousedown", (event) => {
 });
 window.addEventListener("resize", placeFilterPop);
 
-for (const id of ["train-percent", "validation-percent"]) $(id).addEventListener("input", updateSplitPercent);
+for (const id of ["train-percent", "validation-percent", "seed"]) $(id).addEventListener("input", updateSplitPercent);
 $("stratify-column").onchange = () => {
   stratifyChoice = $("stratify-column").value;
   updateSplitPercent();
