@@ -55,7 +55,11 @@ sigma and, for mixture output, the number of Gaussians (`n_components`).
 ## Prediction CSV
 
 The first column, `source_row`, is the row number in the uploaded catalogue
-(1 = first data row). Rows with missing or invalid inputs are skipped. Then,
+(1 = first data row). If you chose an index column in the Predict step, that
+column comes first instead, under its own name and with its values copied as
+text. Spreadsheets may round IDs longer than 15 digits when they open the file:
+import that column as text. In pandas, use
+`pd.read_csv(path, dtype={"objid": str})`. Rows with missing or invalid inputs are skipped. Then,
 for each target `t`:
 
 | Model | Columns |
@@ -71,7 +75,7 @@ in the [uncertainty guide](uncertainty.md).
 ### Full PDFs (mixture output)
 
 `pdf_<time>.csv` belongs to the `predictions_<time>.csv` of the same time. Each
-row holds `source_row` and then, for every target `t` and every Gaussian of
+row holds `source_row` (or your index column) and then, for every target `t` and every Gaussian of
 the committee (members × Gaussians per target, numbered from 1),
 `t_weight1`, `t_mean1`, `t_sigma1`, `t_weight2` and so on. The weights add up
 to 1. The PDF at a value `y` is the sum of
@@ -92,7 +96,8 @@ There are two ways to turn the file back into graphs:
   python plot_pdf.py pdf_<time>.csv 12 40 57 --gaussians --save galaxies.png
   ```
 
-  The numbers are catalogue rows (`source_row`). `--gaussians` also draws each
+  The numbers are catalogue rows (`source_row`). In a file with an index column,
+  give its values instead. `--gaussians` also draws each
   Gaussian on its own, `--target` picks one target and `--save` writes a
   picture instead of opening a window. Its functions can also be imported into
   a notebook.

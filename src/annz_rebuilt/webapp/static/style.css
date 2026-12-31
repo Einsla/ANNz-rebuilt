@@ -343,16 +343,39 @@ td:first-child, th:first-child { text-align: left; }
 .live-card-head h3 { margin: 0; }
 .live-card-status { margin-left: auto; font-weight: 600; font-size: 0.9rem; color: var(--muted); }
 .live-card.done .live-card-status { color: var(--good); }
-.live-card-head #live-pick { margin: 0; padding: 0.3rem 0.7rem; }
-.live-numbers { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+/* The card selector: a list down the left side of the screen. Wide screens have
+   room for the names; otherwise it has the numbers only and the pop-up moves
+   aside. */
+:root { --side: 6rem; }
+.live-side {
+  display: none; position: fixed; left: 1rem; top: 3vh; z-index: 61; width: var(--side); max-height: 94vh; box-sizing: border-box;
+  flex-direction: column; padding: 0.5rem; border: 1px solid var(--line); border-radius: 14px; background: var(--paper);
+  box-shadow: 0 18px 60px rgba(12, 18, 34, 0.35);
+}
+.live.with-side[open] + .live-side { display: flex; }
+.live.with-side { left: calc(var(--side) + 2rem); right: 1rem; width: min(62rem, 100vw - var(--side) - 3rem); }
+.live-side #live-pick { flex: none; margin: 0; padding: 0.4rem 0.3rem; white-space: nowrap; }
+.live-numbers { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; padding: 3px; overflow-y: auto; overscroll-behavior: contain; }
 .live-numbers button {
-  margin: 0; min-width: 2.1rem; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 7px;
-  background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums;
+  display: flex; flex: none; align-items: baseline; gap: 0.5rem; margin: 0; padding: 0.45rem 0.6rem; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--paper); color: var(--ink); text-align: left; font-variant-numeric: tabular-nums;
 }
 .live-numbers button:hover { border-color: var(--accent); }
 .live-numbers .done { border-color: var(--good); color: var(--good); }
 .live-numbers .waiting { border-style: dashed; color: var(--muted); }
 .live-numbers [aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.live-numbers .side-text { flex: 1; min-width: 0; font-size: 0.8rem; font-weight: 400; }
+.live-numbers .side-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-numbers .side-tick { margin-left: auto; }
+@media (max-width: 1299px) { .live-side .side-text { display: none; } }
+@media (min-width: 1300px) { :root { --side: 15.5rem; } }
+@media (min-width: 1560px) { .live.with-side { left: 0; right: 0; } }
+@media (max-width: 760px) {
+  :root { --side: 4.6rem; }
+  .live-side { left: 0.4rem; padding: 0.3rem; }
+  .live.with-side { left: calc(var(--side) + 0.8rem); right: 0.4rem; width: auto; padding: 0.8rem; }
+  .live-side #live-pick { font-size: 0.75rem; }
+}
 .live-behind { display: flex; flex-direction: column; align-items: center; margin-bottom: 0.7rem; }
 .live-behind button {
   position: relative; display: flex; justify-content: space-between; gap: 1rem; box-sizing: border-box; margin: -0.5rem 0 0; padding: 0.75rem 1rem 0.3rem;

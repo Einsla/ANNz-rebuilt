@@ -10,7 +10,7 @@ const short = (v) => String(Number(v.toPrecision(4)));
 const esc = (text) =>
   String(text).replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]);
 
-let file = null; // { name, blob, header, rows, starts, ends }
+let file = null; // { name, blob, header, index, rows, starts, ends }
 let position = 0; // index in file.rows of the galaxy on screen
 let curves = []; // its curves, one per target
 let request = 0; // so a slow, older answer never replaces a newer one
@@ -36,23 +36,27 @@ function csvValues(line) {
   }
 }
 
-// Goes through the file and notes, for every galaxy, its catalogue row and
-// where its line starts and ends.
+// Goes through the file and notes, for every galaxy, the text of its first
+// column (its catalogue row, or its index if a column was chosen in the Predict
+// step) and where its line starts and ends. IDs stay text: as numbers, long
+// ones would lose digits.
 async function indexFile(name, blob) {
   const rows = [], starts = [], ends = [];
-  let offset = 0, lineStart = 0, number = 0, reading = true, digits = 0, lines = 0;
+  const decoder = new TextDecoder();
+  let offset = 0, lineStart = 0, reading = true, quoted = false, first = [], lines = 0;
   let headerEnd = -1;
   const endLine = (end) => {
     if (lines === 0) headerEnd = end;
-    else if (digits) {
-      rows.push(number);
+    else if (!reading) {
+      rows.push(csvValues(decoder.decode(new Uint8Array(first)))[0]);
       starts.push(lineStart);
       ends.push(end);
     }
     lines += 1;
     lineStart = end + 1;
-    number = digits = 0;
+    first = [];
     reading = true;
+    quoted = false;
   };
   const reader = blob.stream().getReader();
   for (;;) {
@@ -62,31 +66,37 @@ async function indexFile(name, blob) {
       const byte = value[i];
       if (byte === 10) endLine(offset + i);
       else if (reading) {
-        if (byte >= 48 && byte <= 57) {
-          number = number * 10 + byte - 48;
-          digits += 1;
-        } else reading = false;
+        if (byte === 34) quoted = !quoted;
+        if (byte === 44 && !quoted) reading = false; // the first comma
+        else first.push(byte);
       }
     }
     offset += value.length;
   }
   if (offset > lineStart) endLine(offset);
   const header = csvValues((await blob.slice(0, Math.max(headerEnd, 0)).text()).replace(/^\uFEFF/, "").trim());
-  if (header[0] !== "source_row" && header.length) {
+  const columns = header.slice(1);
+  if (header[0] !== "source_row" && !columns.some((c) => c.endsWith("_weight1")) && header.length) {
     const count = Math.max(0, lines - 1);
     throw new Error(
       `${name} looks like a catalogue (${count.toLocaleString()} rows). It holds measurements, not predicted PDFs. ` +
         "Run it through the Predict step with a mixture model first, then open the pdf_ file that step writes.",
     );
   }
-  if (header[0] !== "source_row" || !header.some((c) => c.endsWith("_weight1"))) {
+  if (!columns.some((c) => c.endsWith("_weight1"))) {
     throw new Error(
       `${name} is not a full PDF file. Choose a file whose name starts with pdf_ (the predictions_ files do not hold the curves).`,
     );
   }
   if (!rows.length) throw new Error(`${name} holds no galaxies.`);
-  return { name, blob, header, rows, starts, ends };
+  const index = header[0] === "source_row" ? null : header[0];
+  return { name, blob, header, index, rows, starts, ends };
 }
+
+// How a galaxy is named on the page, from the text in the first column.
+const shortened = (text) => (text.length > 26 ? `${text.slice(0, 12)}…${text.slice(-13)}` : text);
+const galaxyName = (value) => (file.index ? shortened(value) || "(blank)" : `row ${value}`);
+const typedRow = (text) => (file.index ? text.trim() : String(Number(text)));
 
 async function openFile(name, getBlob, row) {
   const mine = ++request;
@@ -97,10 +107,13 @@ async function openFile(name, getBlob, row) {
     const opened = await indexFile(name, await getBlob());
     if (mine !== request) return;
     file = opened;
-    const targets = file.header.filter((c) => c.endsWith("_weight1")).length;
+    const targets = file.header.slice(1).filter((c) => c.endsWith("_weight1")).length;
     const each = (file.header.length - 1) / 3 / targets;
     $("file-note").textContent =
-      `${name}: ${file.rows.length.toLocaleString()} ${file.rows.length === 1 ? "galaxy" : "galaxies"}, ${each} Gaussian${each === 1 ? "" : "s"} for each curve.`;
+      `${name}: ${file.rows.length.toLocaleString()} ${file.rows.length === 1 ? "galaxy" : "galaxies"}, ${each} Gaussian${each === 1 ? "" : "s"} for each curve.` +
+      (file.index ? ` The galaxies are named by the column ${file.index}.` : "");
+    $("row-name").textContent = file.index || "Catalogue row";
+    $("row").type = file.index ? "text" : "number";
     $("graph-step").hidden = false;
     document.dispatchEvent(new Event("pdf-file-opened"));
     $("graphs").innerHTML = "";
@@ -129,9 +142,11 @@ function openSaved(name, row) {
 
 function missingRow(row) {
   $("row-note").classList.add("error");
-  $("row-note").textContent =
-    `Row ${row} is not in this file. Rows go from ${file.rows[0]} to ${file.rows[file.rows.length - 1]}; ` +
-    "a row is left out when one of its inputs is missing.";
+  $("row-note").textContent = file.index
+    ? `${row} is not in the ${file.index} column of this file. ` +
+      "A galaxy is left out when one of its inputs is missing."
+    : `Row ${row} is not in this file. Rows go from ${file.rows[0]} to ${file.rows[file.rows.length - 1]}; ` +
+      "a row is left out when one of its inputs is missing.";
 }
 
 // The curves of one galaxy, one per target, given its place in the file.
@@ -144,6 +159,12 @@ async function curvesOf(source, index) {
   });
 }
 
+function indexNote(value) {
+  if (!value) return `This galaxy has no value in ${file.index}.`;
+  const same = file.rows.filter((v) => v === value).length;
+  return same > 1 ? `${same} galaxies have this ${file.index}. Press Show again for the next one.` : "";
+}
+
 async function show(index) {
   const mine = ++request;
   position = index;
@@ -152,7 +173,9 @@ async function show(index) {
   $("previous").disabled = index === 0;
   $("next").disabled = index === file.rows.length - 1;
   $("row-note").classList.remove("error");
-  $("row-note").textContent = "Row 1 is the first galaxy under the header of the catalogue you predicted.";
+  $("row-note").textContent = file.index
+    ? indexNote(row)
+    : "Row 1 is the first galaxy under the header of the catalogue you predicted.";
   showPythonExample();
   try {
     const answer = await curvesOf(file, index);
@@ -170,7 +193,8 @@ async function show(index) {
 function showPythonExample() {
   const name = file ? file.name : "pdf_<time>.csv";
   const quoted = /\s/.test(name) ? `"${name}"` : name;
-  $("python-example").textContent = `python plot_pdf.py ${quoted} ${file ? file.rows[position] : 1}`;
+  const row = file ? file.rows[position] : "1";
+  $("python-example").textContent = `python plot_pdf.py ${quoted} ${/^[\w.+-]+$/.test(row) ? row : `"${row}"`}`;
 }
 
 // Round numbers for the axis: 1, 2 or 5 times a power of ten.
@@ -213,8 +237,8 @@ function graph(curve, number) {
   ].join("");
   return (
     `<figure class="pdf-graph" data-number="${number}">` +
-    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Predicted PDF of ${esc(curve.target)} for row ${row}, ${curve.peaks.length} peak${several ? "s" : ""}, prediction ${short(best.centre)}">` +
-    `<text class="graph-title" x="${LEFT}" y="22">${esc(curve.target)}, catalogue row ${row}</text>` +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Predicted PDF of ${esc(curve.target)} for ${esc(galaxyName(row))}, ${curve.peaks.length} peak${several ? "s" : ""}, prediction ${short(best.centre)}">` +
+    `<text class="graph-title" x="${LEFT}" y="22">${esc(curve.target)}, ${esc(file.index ? `${file.index} ${galaxyName(row)}` : `catalogue row ${row}`)}</text>` +
     // Also in words here, so a saved picture explains its two upright lines.
     `<text x="${W - RIGHT}" y="22" text-anchor="end">prediction ${short(best.centre)} (solid), mean ${short(curve.mean)} (dotted)</text>` +
     ticks(0, s.top, 4)
@@ -347,8 +371,10 @@ $("own-file").onchange = () => {
 $("saved-files").onchange = () => openSaved($("saved-files").value);
 $("row-form").onsubmit = (event) => {
   event.preventDefault();
-  const row = Number($("row").value);
-  const index = file.rows.indexOf(row);
+  const row = typedRow($("row").value);
+  // A repeated ID: showing it again goes on to the next galaxy that has it.
+  const after = file.rows[position] === row ? file.rows.indexOf(row, position + 1) : -1;
+  const index = after < 0 ? file.rows.indexOf(row) : after;
   if (index < 0) missingRow(row);
   else show(index);
 };
@@ -361,7 +387,7 @@ $("graphs").addEventListener("click", (event) => {
   const button = event.target.closest("[data-save]");
   if (!button) return;
   const target = curves[Number(button.dataset.save)].target;
-  savePng(button.closest(".pdf-graph").querySelector("svg"), `pdf_row${file.rows[position]}_${fileName(target)}.png`);
+  savePng(button.closest(".pdf-graph").querySelector("svg"), fileName(`pdf_${file.index ? file.rows[position] || "blank" : `row${file.rows[position]}`}_${target}`) + ".png");
 });
 
 // Offer the files the app has written, newest first, and open the one named
@@ -382,5 +408,5 @@ $("graphs").addEventListener("click", (event) => {
     `<option value="" disabled>choose a file</option>` + names.map((n) => `<option>${esc(n)}</option>`).join("");
   const name = names.includes(asked.get("file")) ? asked.get("file") : names[0];
   $("saved-files").value = name;
-  openSaved(name, Number(asked.get("row")) || undefined);
+  openSaved(name, asked.get("row") || undefined);
 })();

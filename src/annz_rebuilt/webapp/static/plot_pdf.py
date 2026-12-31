@@ -9,8 +9,9 @@ It works on its own, without ANNzPlus. It needs two packages:
 
     python -m pip install numpy matplotlib
 
-Use it from a terminal, giving the file and one or more catalogue rows (the
-source_row column; row 1 is the first galaxy under the header):
+Use it from a terminal, giving the file and one or more values of its first
+column. That is source_row, the catalogue row (row 1 is the first galaxy under
+the header), or the index column you chose in the Predict step, such as an ID:
 
     python plot_pdf.py pdf_20260101_120000.csv 12
     python plot_pdf.py pdf_20260101_120000.csv 12 40 57 --gaussians
@@ -29,24 +30,35 @@ import numpy as np
 
 
 def read_galaxy(path, row):
-    """{target: (weights, means, sigmas)} of one catalogue row."""
+    """{target: (weights, means, sigmas)} of one galaxy.
+
+    row is its value in the first column: a catalogue row or, if the file has
+    an index column, its index. A repeated index gives the first galaxy.
+    """
     with open(path, encoding="utf-8-sig", newline="") as handle:
         reader = csv.reader(handle)
         header = next(reader, [])
-        targets = [c[: -len("_weight1")] for c in header if c.endswith("_weight1")]
-        if header[:1] != ["source_row"] or not targets:
+        targets = [c[: -len("_weight1")] for c in header[1:] if c.endswith("_weight1")]
+        if not targets:
             raise ValueError(f"{path} is not a pdf_<time>.csv file.")
         for line in reader:
-            if line and int(line[0]) == row:
+            if line and line[0] == str(row):
                 # Per target: weight1, mean1, sigma1, weight2, mean2, ...
                 numbers = np.array(line[1:], dtype=float).reshape(len(targets), -1, 3)
                 return {
                     target: tuple(table.T) for target, table in zip(targets, numbers)
                 }
     raise ValueError(
-        f"Row {row} is not in this file: it is past the end of the catalogue, or "
-        "was skipped because an input is missing."
+        f"{galaxy_name(path, row)} is not in this file: it is not in the catalogue, "
+        "or was skipped because an input is missing."
     )
+
+
+def galaxy_name(path, row):
+    """How to name a galaxy in words: "Row 12", or its index, "objid 1237..."."""
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        name = next(csv.reader(handle))[0]
+    return f"Row {row}" if name == "source_row" else f"{name} {row}"
 
 
 def gaussians(x, weights, means, sigmas):
@@ -94,7 +106,7 @@ def plot_galaxies(path, rows, target=None, show_gaussians=False, save=None):
         axis.plot(x, curve, color="#2f5fd0", linewidth=2, label="predicted PDF")
         mean = np.sum(mixture[0] * mixture[1])
         axis.axvline(mean, color="#1c2230", linestyle=":", label=f"mean {mean:.4g}")
-        axis.set(title=f"Catalogue row {row}", xlabel=name, ylabel="probability density")
+        axis.set(title=galaxy_name(path, row), xlabel=name, ylabel="probability density")
         axis.set_ylim(bottom=0)
         axis.spines[["top", "right"]].set_visible(False)
         axis.legend(frameon=False)
@@ -110,7 +122,7 @@ def plot_galaxies(path, rows, target=None, show_gaussians=False, save=None):
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Draw PDFs from a pdf_<time>.csv file.")
     parser.add_argument("file", help="the pdf_<time>.csv file")
-    parser.add_argument("rows", nargs="+", type=int, help="catalogue rows (source_row)")
+    parser.add_argument("rows", nargs="+", help="catalogue rows, or values of the index column")
     parser.add_argument("--target", help="draw only this target")
     parser.add_argument(
         "--gaussians", action="store_true", help="also draw each Gaussian on its own"

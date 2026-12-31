@@ -1652,7 +1652,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
     # -- step 8: prediction -------------------------------------------------------------
 
     @app.post("/api/predict")
-    def predict(file: UploadFile = UPLOADED_FILE, save_pdf: bool = True):
+    def predict(
+        file: UploadFile = UPLOADED_FILE, save_pdf: bool = True, index_column: str = ""
+    ):
         require_idle()
         preparation = require_preparation()
         architecture = require_architecture()
@@ -1683,7 +1685,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         def work(runner):
             runner.report("Writing predictions...", 0.1)
             common = dict(
-                error_columns=errors, separator=separator, device=run_device()
+                error_columns=errors,
+                index_column=index_column,
+                separator=separator,
+                device=run_device(),
             )
             target = (upload, output, architecture, preparation, checkpoint)
             try:
@@ -1709,6 +1714,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                             "rows": result["predicted_rows"],
                             "multi_peak_rows": result["multi_peak_rows"],
                             "examples": examples,
+                            "index_column": result.get("index_column"),
                         }
                     )
                     ws.save()
@@ -1723,19 +1729,22 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         return path
 
     @app.get("/api/predictions/pdf")
-    def prediction_pdf(file: str, row: int = Query(..., ge=1)):
-        """The curves (one per target) of one catalogue row of a PDF file."""
+    def prediction_pdf(file: str, row: str = Query(..., min_length=1)):
+        """The curves (one per target) of one object of a PDF file.
+
+        row is its catalogue row, or its index if an index column was chosen.
+        """
         path = prediction_file(file)
         if not path.name.startswith("pdf_"):
             fail("This is not a PDF file.")
         curves = read_pdf_row(path, row)
         if curves is None:
             fail(
-                f"Row {row} is not in this prediction: it is past the end of the "
-                "catalogue, or was skipped because an input is missing.",
+                f"{row} is not in this prediction: it is not in the catalogue, or "
+                "was skipped because an input is missing.",
                 404,
             )
-        return clean_json([{**curve, "source_row": row} for curve in curves])
+        return clean_json(curves)
 
     @app.post("/api/pdf-curves")
     def pdf_curves(body: PdfRowBody):

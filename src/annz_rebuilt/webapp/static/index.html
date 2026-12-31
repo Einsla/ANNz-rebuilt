@@ -427,15 +427,17 @@
       <p class="hint">The catalogue needs the model's input columns (and the mapped error columns, if any). The predictions are saved in the workspace and can be downloaded below.</p>
       <div class="row">
         <input type="file" id="predict-file" accept=".csv,.tsv">
+        <label>Index column (optional) <select id="predict-index" disabled><option value="">None: use the row number</option></select></label>
         <button id="predict">Write prediction file</button>
       </div>
+      <p class="hint" id="predict-index-note">Choose a column that names each galaxy, such as an object ID, to have it in the prediction files instead of the row number.</p>
       <label class="mixture-only"><input type="checkbox" id="save-pdf" checked> Also save the full PDF of every object (a second, larger file; needed to look up any object below)</label>
       <div id="prediction-results" hidden>
         <h3>Predicted PDFs</h3>
         <p class="hint" id="prediction-text"></p>
         <div id="prediction-examples" class="density-grid"></div>
         <form id="pdf-lookup" class="row">
-          <label>Show catalogue row <input type="number" id="pdf-row" min="1" step="1" required></label>
+          <label><span id="pdf-row-name">Show catalogue row</span> <input type="number" id="pdf-row" min="1" step="1" required></label>
           <button type="submit" class="secondary">Show its PDF</button>
         </form>
         <p class="hint" id="pdf-lookup-note" role="status"></p>
@@ -500,11 +502,10 @@
     <div><dt>Time left</dt><dd id="live-left"></dd></div>
     <div><dt>Time so far</dt><dd id="live-elapsed"></dd></div>
   </dl>
-  <!-- One card per network, stacked; the numbers bring a card to the front. -->
+  <!-- One card per network, stacked; the list at the left of the
+       screen brings a card to the front. -->
   <div id="live-card" class="live-card" role="group" aria-labelledby="live-card-title">
     <div class="live-card-head">
-      <button id="live-pick" class="secondary" aria-expanded="false" aria-controls="live-numbers"></button>
-      <div id="live-numbers" class="live-numbers" role="group" aria-label="Choose a card" hidden></div>
       <h3 id="live-card-title"></h3>
       <span id="live-card-status" class="live-card-status"></span>
     </div>
@@ -527,6 +528,11 @@
   <p class="hint" id="live-hint"></p>
   <p class="hint" id="live-saved" role="status"></p>
 </dialog>
+<!-- The card selector, on the dark page beside the pop-up while that is open. -->
+<nav id="live-side" class="live-side" aria-label="Choose a card">
+  <button id="live-pick" class="secondary" aria-controls="live-numbers"></button>
+  <div id="live-numbers" class="live-numbers"></div>
+</nav>
 
 <footer class="job" id="job" hidden>
   <div class="job-text"><strong id="job-kind"></strong> <span id="job-message"></span></div>

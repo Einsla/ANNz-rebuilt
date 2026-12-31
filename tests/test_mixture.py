@@ -291,6 +291,59 @@ def test_full_pdf_file_gives_back_the_same_density(two_answers, tmp_path):
     assert [e["source_row"] for e in written["density_examples"]] == [1]
 
 
+def test_index_column_replaces_the_row_number(two_answers, tmp_path):
+    _, preparation, architecture, checkpoint = two_answers
+    # Long IDs that differ in the last digit, text, a blank, a repeat, a comma.
+    ids = ["1237648720693755918", "1237648720693755919", "007", "", "007", "NGC 1, a"]
+    x = [0.5, -0.5, None, 0.5, -0.5, 0.5]
+    frame = pd.DataFrame({"# objid": ids, "x": x})
+
+    def write(name, table=frame, **options):
+        return write_modern_predictions_csv(
+            io.BytesIO(table.to_csv(index=False).encode()),
+            tmp_path / f"{name}.csv",
+            architecture,
+            preparation,
+            checkpoint,
+            device="cpu",
+            pdf_path=tmp_path / f"{name}_pdf.csv",
+            **options,
+        )
+
+    assert "index_column" not in write("rows")
+    result = write("ids", index_column="objid")
+    assert (result["predicted_rows"], result["skipped_rows"]) == (5, 1)
+    assert (result["index_blank_rows"], result["index_repeated_rows"]) == (1, 0)
+    assert result["density_examples"][0]["index"] == ids[0]
+    kept = [ids[i] for i in (0, 1, 3, 4, 5)]
+    for name in ("", "_pdf"):
+        read = {"dtype": str, "keep_default_na": False}
+        by_row = pd.read_csv(tmp_path / f"rows{name}.csv", **read)
+        by_id = pd.read_csv(tmp_path / f"ids{name}.csv", **read)
+        assert by_id.columns[0] == "objid" and "source_row" not in by_id
+        assert by_id["objid"].tolist() == kept
+        # Only the first column differs.
+        pd.testing.assert_frame_equal(by_row.iloc[:, 1:], by_id.iloc[:, 1:])
+    path = tmp_path / "ids_pdf.csv"
+    for row, value in ((1, ids[0]), (2, ids[1]), (6, ids[5])):
+        assert read_pdf_row(path, value) == read_pdf_row(tmp_path / "rows_pdf.csv", row)
+    assert read_pdf_row(path, "7") is None
+    repeated = write("again", frame.assign(x=0.5), index_column="objid")
+    assert repeated["index_repeated_rows"] == 1
+    # An input column can be the index without changing the predictions.
+    write("input", index_column="x")
+    assert pd.read_csv(tmp_path / "input.csv")["x"].tolist() == [0.5, -0.5, 0.5, -0.5, 0.5]
+    pd.testing.assert_frame_equal(
+        pd.read_csv(tmp_path / "rows.csv").iloc[:, 1:],
+        pd.read_csv(tmp_path / "input.csv").iloc[:, 1:],
+    )
+    with pytest.raises(ValueError, match="index column 'name' is not in"):
+        write("wrong", index_column="name")
+    with pytest.raises(ValueError, match="same name as a column"):
+        table = frame.rename(columns={"# objid": "z_mean"})
+        write("clash", table, index_column="z_mean")
+
+
 def test_mixture_through_the_web_app(tmp_path):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
@@ -341,11 +394,22 @@ def test_mixture_through_the_web_app(tmp_path):
         assert client.get("/api/predictions/pdf", params=query).status_code == 404
         download = client.get(f"/api/download/predictions/{summary['pdf_file']}")
         assert download.text.startswith("source_row,z_weight1,z_mean1,z_sigma1")
+        table = pd.read_csv(io.BytesIO(data))
+        table["objid"] = [f"12376487206937{i:05d}" for i in range(len(table))]
+        files = {"file": ("ids.csv", table.to_csv(index=False).encode(), "text/csv")}
+        job = _run(client, "/api/predict?index_column=objid", files=files)
+        assert job["result"]["index_repeated_rows"] == 0
+        with_ids = client.get("/api/state").json()["state"]["prediction_summary"]
+        assert with_ids["index_column"] == "objid"
+        wanted = with_ids["examples"][0]["index"]
+        assert wanted == table["objid"][example["source_row"] - 1]
+        query = {"file": with_ids["pdf_file"], "row": wanted}
+        assert client.get("/api/predictions/pdf", params=query).json() == curves
         files = {"file": ("n.csv", data, "text/csv")}
         _run(client, "/api/predict?save_pdf=false", files=files)
         state = client.get("/api/state").json()
         assert state["state"]["prediction_summary"]["pdf_file"] is None
-        assert (len(state["predictions"]), len(state["pdf_files"])) == (2, 1)
+        assert (len(state["predictions"]), len(state["pdf_files"])) == (3, 2)
         project = client.get("/api/download/project?include_data=true").content
         # A new number of Gaussians no longer fits the trained model.
         _run(client, "/api/settings", {"n_components": 4})
@@ -428,3 +492,10 @@ def test_plot_script_draws_the_same_density(tmp_path, capsys):
     with pytest.raises(SystemExit):
         script["main"]([str(path), "2"])
     assert "Row 2 is not in this file" in capsys.readouterr().err
+    # The same file with an index column instead of the row number.
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("source_row", "objid").replace("\n1,", "\n1237648720693755918,")
+    path.write_text(text, encoding="utf-8")
+    assert script["read_galaxy"](path, "1237648720693755918").keys() == {"z", "size"}
+    with pytest.raises(ValueError, match="objid 1 is not in this file"):
+        script["read_galaxy"](path, 1)

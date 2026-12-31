@@ -477,6 +477,76 @@ def split_check_rows(
     return tuple(rows)
 
 
+class PredictionIndex:
+    """The first column of a prediction file, which says which object a line is.
+
+    Without a column it is "source_row", the object's row in the catalogue
+    (1 = first data row). With a column it is that column's own text, read
+    without turning it into a number, so long object IDs keep every digit.
+    Blank and repeated values are allowed and counted for summary().
+    """
+
+    def __init__(self, source, separator: str = ",", column: str | None = None):
+        self.column = str(column or "").strip() or None
+        self.name = self.column or "source_row"
+        self.read_options: dict[str, Any] = {}
+        self._offset = 0
+        self._blank = 0
+        self._hashes: list[np.ndarray] = []
+        if self.column:
+            if hasattr(source, "seek"):
+                source.seek(0)
+            header = pd.read_csv(source, sep=separator, nrows=0).columns
+            if hasattr(source, "seek"):
+                source.seek(0)
+            found = [c for c in header if str(c).lstrip("#").strip() == self.column]
+            if not found:
+                raise ValueError(
+                    f"The index column {self.column!r} is not in the prediction catalogue."
+                )
+            self.read_options["dtype"] = {name: str for name in found}
+
+    def values(self, chunk: pd.DataFrame, valid: np.ndarray) -> tuple:
+        """(row numbers, index values) of the valid rows of the next chunk."""
+        rows = np.arange(self._offset + 1, self._offset + len(chunk) + 1)[valid]
+        self._offset += len(chunk)
+        if not self.column:
+            return rows, rows
+        # Blank for a missing value. A line break inside a value becomes a space,
+        # so every object stays one line of the file.
+        values = np.array(
+            [
+                " ".join(str(value).splitlines()).strip() if known else ""
+                for value, known in zip(chunk[self.column], chunk[self.column].notna())
+            ],
+            dtype=object,
+        )[valid]
+        filled = values[values != ""]
+        self._blank += len(values) - len(filled)
+        self._hashes.append(pd.util.hash_array(filled, categorize=False))
+        return rows, values
+
+    def add_to(self, frame: pd.DataFrame, values: np.ndarray) -> None:
+        """Put the index in front of the other columns of an output table."""
+        if self.name in frame.columns:
+            raise ValueError(
+                f"The index column {self.name!r} has the same name as a column of "
+                "the prediction file. Choose another index column."
+            )
+        frame.insert(0, self.name, values)
+
+    def summary(self) -> dict[str, Any]:
+        """The column, and how many written rows have no value or a repeated one."""
+        if not self.column:
+            return {}
+        hashes = np.concatenate(self._hashes) if self._hashes else np.array([])
+        return {
+            "index_column": self.column,
+            "index_blank_rows": self._blank,
+            "index_repeated_rows": len(hashes) - len(np.unique(hashes)),
+        }
+
+
 def fit_data_preparation(
     source: str | Path | BinaryIO,
     input_columns: Sequence[str],
