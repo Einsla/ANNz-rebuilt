@@ -200,6 +200,10 @@ Candidates with the same number of layers and similar sizes are trained at the
 same time, which is faster and does not change their scores beyond rounding. If
 you stop a comparison, only the networks that had already finished are kept.
 
+While the candidates train, a pop-up shows one card for each of them, as in the
+[Train step](#5-train). Cards of a later group say *waiting for its turn*, and a
+reused result has a green card without a curve.
+
 Under **Advanced settings**: max epochs (100) and early-stopping patience (10) per candidate,
 **Also try different learning rates** (off = every candidate uses the Train
 step's starting learning rate), whether the comparison uses the
@@ -235,18 +239,26 @@ than one after another. They do not affect each other: each has its own weights,
 learning rate, early stopping and best epoch.
 
 When training starts, **Training now** opens as a pop-up and the page behind it
-goes dark. The chart has one coloured line per network, its validation loss. The
-table below gives each network's status, epoch, lowest validation loss, learning
-rate (and the one it was lowered from) and early stopping count ("12 of 30"
-epochs without improvement). Click a network to see its training loss and
-learning rate in the chart; click it again to go back to all of them. The lines
-often rise and fall together, because every network sees the rows in the same
-order.
+goes dark. Every network has its own card, and the cards lie in a stack:
+
+- The card in front shows that network's training and validation loss, learning
+  rate (and the one it was lowered from), lowest validation loss and early
+  stopping count ("12 of 30" epochs without improvement).
+- The button at the top left ("2 of 5") unfolds into the numbers of all
+  networks. Click a number, or the edge of a card further down the stack, to
+  bring that card to the front. **All** opens one chart with a coloured line per
+  network and a table of their figures.
+- A card turns green when its network has finished or stopped early, and its
+  number gets a tick.
+
+Until you pick a card, the pop-up shows a network that is still training, and
+the best one at the end. In **All**, the lines often rise and fall together,
+because every network sees the rows in the same order.
 
 The time left is for the whole group. Nobody can know when early stopping will
 end a network, so it is an upper limit ("at most") while networks train
-together. The training ends when the last network has stopped. With one member,
-the pop-up draws that network's training and validation loss straight away.
+together. The training ends when the last network has stopped. With one member
+there is a single card.
 
 **Collapse** (or Escape, or a click on the dark page) brightens the page and
 leaves the slim progress bar at the bottom; **Show live chart** there opens the

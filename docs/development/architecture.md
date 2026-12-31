@@ -12,7 +12,7 @@ reading-order introduction see the [code reading guide](../learn/code-reading-gu
 | Plotting script | `webapp/static/plot_pdf.py` | draws the same graphs without the app; needs only numpy and matplotlib |
 | Server | `webapp/server.py` | one FastAPI route per action; validates input, calls the library |
 | Jobs | `webapp/jobs.py` | runs one slow task at a time on a background thread, with progress and Stop |
-| Live training | `webapp/live.py` | the loss curve so far, the finished share and the time left of a training job |
+| Live training | `webapp/live.py` | the loss curves so far, the status of every network, the finished share and the time left, for Train and Compare candidates |
 | Autosave | `webapp/autosave.py` | the unfinished training run in one file, `training_run.zip`, replaced as a whole so a power cut never leaves half a file |
 | Workspace | `webapp/workspace.py` | keeps state and files on disk so a refresh or restart loses nothing |
 | Library | `src/annz_rebuilt/*.py` | all data handling and machine learning; usable without the web app |
@@ -43,7 +43,7 @@ background job and return at once; the page then polls `GET /api/job`.
 | Route | Method | Does | Background job |
 |---|---|---|---|
 | `/api/state` | GET | everything the page needs to draw itself | |
-| `/api/job` | GET | progress of the current job; a training job adds `live`, with the loss points after the first `since` | |
+| `/api/job` | GET | progress of the current job; training and comparing candidates add `live`, with the loss points after the first `since` | |
 | `/api/job/cancel` | POST | Stop button | |
 | `/api/job/pause` | POST | Pause button: save the training run after the current epoch and end the job (status `paused`) | |
 | `/api/reset` | POST | clear the workspace (Train a new model) | |

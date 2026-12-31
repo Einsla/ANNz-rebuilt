@@ -36,10 +36,14 @@ The release checklist is in
   which grows slowly over many epochs, so the last digits of a retrained model
   can differ. A run paused by an older version still resumes, one network at a
   time.
-- **The live training window shows every network.** The chart has one coloured
-  validation line per network. A table below it gives each network's status,
-  epoch, lowest validation loss, learning rate and early stopping count. Click a
-  network to see its training loss and learning rate too.
+- **The live training window has a card for every network.** The cards lie in a
+  stack; a button at the top left unfolds into their numbers. The card in front
+  shows that network's losses, learning rate, lowest validation loss and early
+  stopping count, and turns green when the network has finished or stopped
+  early. **All** shows one coloured validation line per network, with a table.
+- **Compare candidates has the same live window**, with a card for every
+  candidate over the darkened page. Candidates that wait for their turn and
+  reused results are marked.
 - **Compare candidates trains networks at the same time too**, when they have
   the same number of layers and similar sizes. Activations, layer sizes and
   learning rates may differ. The scores match training each network alone up to

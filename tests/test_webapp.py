@@ -641,6 +641,17 @@ def test_candidate_comparison_saves_and_reuses_results(client, tmp_path):
     assert job["result"]["trained"] == 3 and job["result"]["reused"] == 0
     state = client.get("/api/state").json()
     assert state["saved_candidate_results"] == 3
+    # Every candidate has its own live curve and figures.
+    networks = job["live"]["networks"]
+    assert [n["name"] for n in networks] == [
+        "4 (tanh), learning rate 0.01",
+        "4 (relu), learning rate 0.01",
+        "4-3 (tanh / tanh), learning rate 0.01",
+    ]
+    assert {n["status"] for n in networks} <= {"finished", "stopped_early"}
+    assert sorted(p[:2] for p in job["live"]["points"]) == [
+        [n["member"], e] for n in networks for e in range(1, n["epoch"] + 1)
+    ]
     assert state["state"]["network_candidates"] == rows
     table = state["tables"]["optimisation"]
     result = table["columns"].index("result")
@@ -663,6 +674,9 @@ def test_candidate_comparison_saves_and_reuses_results(client, tmp_path):
         "candidates": candidates + [{"hidden_layers": [2], "activations": [["tanh"]]}],
     }
     job = _run(client, "/api/optimise", more)
+    networks = job["live"]["networks"]
+    assert [n["status"] == "saved" for n in networks] == [True, True, True, False]
+    assert {p[0] for p in job["live"]["points"]} == {4}
     assert job["result"]["trained"] == 1 and job["result"]["reused"] == 3
     assert any("using the saved result" in line for line in job["log"])
     table = client.get("/api/state").json()["tables"]["optimisation"]

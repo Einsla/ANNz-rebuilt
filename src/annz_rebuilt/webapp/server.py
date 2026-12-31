@@ -76,7 +76,7 @@ from ..project import create_project_zip, open_project_zip
 from . import light_csv
 from .autosave import TrainingAutosave
 from .jobs import JobCancelled, JobPaused, JobRunner
-from .live import TrainingProgress
+from .live import CandidateProgress, TrainingProgress
 from .workspace import TABLE_FILES, Workspace, training_mode_from_config
 
 STATIC_FOLDER = Path(__file__).parent / "static"
@@ -553,8 +553,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
 
     @app.get("/api/job")
     def get_job(since: int = Query(0, ge=0)):
-        """Progress of the current job. A training job adds "live" with the
-        loss curve; ``since`` is how many of its points the page already has."""
+        """Progress of the current job. Training and comparing candidates add
+        "live" with the loss curves; ``since`` is how many of its points the page
+        already has."""
         job = jobs.snapshot()
         live = jobs.live
         if job is not None and live is not None:
@@ -1128,9 +1129,22 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "-".join(str(n) for n in layers) + f" ({' / '.join(activations)})"
                 )
 
+            def on_plan(networks, groups, saved):
+                runner.live = CandidateProgress(
+                    [
+                        f"{describe(layers, activations)}, learning rate {rate:g}"
+                        for layers, activations, rate in networks
+                    ],
+                    body.max_epochs,
+                    groups=[[index + 1 for index in group] for group in groups],
+                    saved={index + 1: result for index, result in saved.items()},
+                    can_stop_early=bool(body.patience),
+                    patience=body.patience or None,
+                )
+
             def on_candidate(index, total, layers, activations, rate, from_saved):
                 runner.report(
-                    f"Network {index + 1}/{total}: {describe(layers, activations)}, "
+                    f"Candidate {index + 1}/{total}: {describe(layers, activations)}, "
                     f"learning rate {rate:g}"
                     + (" - using the saved result" if from_saved else " - training"),
                 )
@@ -1141,6 +1155,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             lowest = {}
 
             def on_epoch(event):
+                runner.live.add_epoch(event)
                 number, group = event["candidate"], event["group"]
                 loss = event["validation_loss"]
                 if loss is not None:
@@ -1150,31 +1165,25 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     settled.add(number)
                 if number != waiting[-1]:
                     return  # one message per epoch, after its last network
-                others = len(settled.difference(group))
-                share = max(
-                    len(settled.intersection(group)) / len(group),
-                    event["epoch"] / body.max_epochs,
-                )
-                progress = (others + len(group) * share) / event["candidates"]
                 if len(group) == 1:
                     text = (
-                        f"Network {number}/{event['candidates']} - "
+                        f"Candidate {number}/{event['candidates']} - "
                         f"epoch {event['epoch']}"
                         + (f" - validation loss {loss:.6g}" if loss is not None else "")
                         + learning_rate_text(event, separator=" - ")
                     )
                 else:
                     text = (
-                        f"{len(group)} of {event['candidates']} networks at the same "
+                        f"{len(group)} of {event['candidates']} candidates at the same "
                         f"time - epoch {event['epoch']} - {len(set(group) - settled)} still training"
                     )
                     if lowest:
                         best = min(lowest, key=lowest.get)
                         text += (
                             f" - lowest validation loss {lowest[best]:.6g} "
-                            f"(network {best})"
+                            f"(candidate {best})"
                         )
-                runner.report(text, progress)
+                runner.report(text, runner.live.fraction)
 
             search = run_candidate_search(
                 path,
@@ -1190,6 +1199,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 patience=body.patience,
                 separator=ws.separator,
                 device=run_device(),
+                on_plan=on_plan,
                 on_candidate=on_candidate,
                 on_epoch=on_epoch,
                 lr_scheduler=search_scheduler,

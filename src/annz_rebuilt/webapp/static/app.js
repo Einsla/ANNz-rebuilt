@@ -167,11 +167,14 @@ function describeResult(job) {
 }
 
 // ---------------------------------------------------------------------------
-// Live training: loss curve, time left and the "finished" notification
+// Live training: a card with the loss curve of every network (Train and Compare
+// candidates), time left and the "finished" notification
 // ---------------------------------------------------------------------------
 
 const PAGE_TITLE = document.title;
-const live = { jobId: null, rows: [] }; // points of the running training job
+// The running job that trains networks (its id, kind and points so far) and the
+// stack of cards, whose own copies (shown, shownRows) outlive the job.
+const live = { jobId: null, kind: null, rows: [], shownRows: [] };
 
 // Add the new points of a training job to the page. Returns false when the
 // points on the page belong to another job, so they must be fetched again.
@@ -184,26 +187,23 @@ function followTraining(job) {
   const t = job.live;
   if (live.jobId !== job.id) {
     live.jobId = job.id;
+    live.kind = job.kind;
     live.rows = [];
-    live.chosen = null; // the network whose own curves are shown, or null for all
-    $("live-chart").innerHTML = "";
-    $("live-best").textContent = "not yet";
-    $("live-rate").textContent = "not yet";
+    // The first card is chosen for the user, who can then pick another.
+    Object.assign(live, { front: null, picked: null, numbersOpen: false });
     $("live-hint").textContent = "";
     keepTabAwake();
     if (t.since > 0) return false;
   }
   live.rows = live.rows.concat(t.points);
-  $("live-network-label").textContent = t.together ? "Networks" : "Network";
-  $("live-network").textContent = t.together
-    ? running && t.finished
-      ? `${t.members - t.finished} of ${t.members} still training`
-      : `${t.members} at the same time`
-    : `${t.member} of ${t.members}`;
-  document.querySelectorAll(".live-one").forEach((e) => (e.hidden = t.together)); // the table has them
-  drawLiveNetworks(t, !running);
+  live.shownRows = live.rows;
+  const count = (status) => t.networks.filter((n) => n.status === status).length;
+  const waiting = count("waiting");
+  $("live-network-label").textContent = live.kind === "optimise" ? "Candidates" : "Networks";
+  $("live-network").textContent =
+    (running ? `${count("training")} training, ` : "") + (waiting ? `${waiting} waiting, ` : "") + `${t.networks.filter(isOver).length} of ${t.members} done`;
   $("live-epoch").textContent = `${t.epoch} of ${t.can_stop_early ? "up to " : ""}${t.epochs}`;
-  $("live-stopping").textContent = earlyStoppingText(t, !running);
+  drawCards(t, !running);
   $("live-elapsed").textContent = durationText(t.elapsed);
   $("live-progress").value = job.progress || 0;
   if (!running) {
@@ -212,14 +212,13 @@ function followTraining(job) {
   }
   drawPause(job);
   const left = timeLeftText(t);
-  $("training-results").hidden = true; // the chart of the previous model
+  if (live.kind === "train") $("training-results").hidden = true; // the chart of the previous model
   $("live-left").textContent = left;
   $("job-left").textContent = t.seconds_left === null ? "" : `${left} left`;
-  document.title = `${Math.floor((job.progress || 0) * 100)}% trained - ${PAGE_TITLE}`;
-  if (t.points.length) drawLiveChart(t);
-  if (live.shown !== job.id) {
+  document.title = `${Math.floor((job.progress || 0) * 100)}% ${live.kind === "train" ? "trained" : "compared"} - ${PAGE_TITLE}`;
+  if (live.openedFor !== job.id) {
     // Every new run opens the pop-up; a reload keeps it collapsed if it was.
-    live.shown = job.id;
+    live.openedFor = job.id;
     if (remember.get("live-collapsed") !== job.id) openLive();
   }
   $("live-expand").hidden = $("live-training").open;
@@ -227,6 +226,7 @@ function followTraining(job) {
 }
 
 function forgetLive() {
+  releaseTab();
   if (live.jobId) document.title = PAGE_TITLE;
   live.jobId = null;
   live.rows = [];
@@ -235,9 +235,16 @@ function forgetLive() {
   $("job-pause").hidden = true;
 }
 
-// The Pause buttons, and when the run was last saved.
+// The Pause buttons, and when the run was last saved. A comparison cannot be
+// paused, but it can be stopped and started again without losing results.
 function drawPause(job) {
   const t = job.live;
+  if (job.kind !== "train") {
+    $("live-saved").classList.remove("bad-text");
+    $("live-saved").textContent =
+      "Each result is saved as soon as its network is done. If you stop, those are kept and reused the next time.";
+    return;
+  }
   $("job-pause").hidden = false;
   for (const id of ["job-pause", "live-pause"]) {
     $(id).disabled = job.pausing;
@@ -271,10 +278,10 @@ function shadePage(on) {
 function openLive() {
   const pop = $("live-training");
   pop.classList.remove("finished");
-  $("live-title").textContent = "Training now";
+  $("live-title").textContent = live.kind === "optimise" ? "Comparing candidates now" : "Training now";
   $("live-collapse").textContent = "Collapse";
   $("live-stop").hidden = false;
-  $("live-pause").hidden = false;
+  $("live-pause").hidden = live.kind !== "train";
   $("live-saved").hidden = false;
   shadePage(true);
   if (!pop.open) pop.show();
@@ -299,13 +306,12 @@ function finishLive(job) {
   const pop = $("live-training");
   if (job.status === "done" && pop.open) {
     pop.classList.add("finished");
-    $("live-title").textContent = "✓ Training finished";
+    $("live-title").textContent = live.kind === "optimise" ? "✓ Comparison finished" : "✓ Training finished";
     $("live-collapse").textContent = "Close";
     $("live-stop").hidden = true;
     $("live-pause").hidden = true;
     $("live-saved").hidden = true;
     $("live-left").textContent = "none";
-    drawLiveChart(job.live, true);
     $("live-hint").textContent = describeResult(job).trim();
     forgetLive();
     shadePage(false);
@@ -315,101 +321,122 @@ function finishLive(job) {
   }
 }
 
-// The learning rate of the latest epoch and, once the scheduler has lowered it,
-// the one this network started with.
-function learningRateText(t) {
-  const column = t.columns.indexOf("learning_rate");
-  const rates = live.rows.filter((row) => row[0] === t.member && row[column] !== null).map((row) => row[column]);
-  if (!rates.length) return "not yet";
-  const text = (rate) => String(Number(rate.toPrecision(3)));
-  const [first, now] = [rates[0], rates[rates.length - 1]];
-  return text(now) + (now < first ? ` (was ${text(first)})` : "");
-}
-
-// How close the current network is to being stopped. In a finished run it is
-// the count of the last network.
-function earlyStoppingText(t, finished) {
-  if (!t.patience) return "off";
-  if (t.epochs_without_improvement === null) return "not yet";
-  return (
-    `${t.epochs_without_improvement} of ${t.patience} epochs without improvement` +
-    (finished && t.members > 1 ? ` (network ${t.member})` : "")
-  );
-}
-
 // Networks trained at the same time: a fixed colour for each of the first
 // eight, checked for colour blindness, and grey for any others. The table below
 // the chart names every line, so nothing depends on the colour alone.
 const NETWORK_COLOURS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
 const networkColour = (member) => NETWORK_COLOURS[member - 1] || "#8a93a3";
 
-function drawLiveNetworks(t, finished) {
-  $("live-networks").hidden = !t.together;
-  if (!t.together) return;
-  const number = (value, digits) => (value === null ? "" : String(Number(value.toPrecision(digits))));
-  const lowest = Math.min(...t.networks.filter((n) => n.lowest !== null).map((n) => n.lowest));
-  const focused = document.activeElement && document.activeElement.dataset.network;
-  $("live-networks-rows").innerHTML = t.networks
-    .map((n) => {
-      const status = n.running ? "training" : n.epoch < t.epochs ? "✓ stopped early" : "✓ finished";
-      const best = n.lowest !== null && n.lowest === lowest;
-      return (
-        `<tr class="${live.chosen === n.member ? "chosen" : ""}">` +
-        `<td><button type="button" class="network-button" data-network="${n.member}" aria-pressed="${live.chosen === n.member}">` +
-        `<span class="swatch" style="background:${networkColour(n.member)}"></span>Network ${n.member}</button></td>` +
-        `<td>${status}</td><td>${n.epoch}</td>` +
-        `<td>${n.lowest === null ? "not yet" : `${best ? "<strong>" : ""}${n.lowest.toPrecision(4)}${best ? "</strong>" : ""} at epoch ${n.lowest_epoch}`}</td>` +
-        `<td>${number(n.learning_rate, 3)}${n.learning_rate < n.first_rate ? ` (was ${number(n.first_rate, 3)})` : ""}</td>` +
-        `<td>${!t.patience ? "off" : n.waited === null ? "" : `${n.waited} of ${t.patience}`}</td></tr>`
-      );
-    })
-    .join("");
-  document.querySelectorAll("[data-network]").forEach((button) => {
-    if (button.dataset.network === focused) button.focus({ preventScroll: true });
-    button.onclick = () => {
-      const member = Number(button.dataset.network);
-      live.chosen = live.chosen === member ? null : member;
-      drawLiveNetworks(t, finished);
-      drawTogetherChart(t);
-    };
-  });
+const STATUS_TEXT = {
+  waiting: "waiting for its turn",
+  training: "training",
+  finished: "✓ finished",
+  stopped_early: "✓ stopped early",
+  saved: "✓ saved result",
+};
+const isOver = (network) => !["waiting", "training"].includes(network.status);
+// "Network 2", or "Candidate 2" in a comparison.
+const cardName = (member) => `${live.kind === "optimise" ? "Candidate" : "Network"} ${member}`;
+
+function lowestText(t, n) {
+  if (n.lowest === null) return n.epoch && live.shownRows.length && !hasValidationLoss(t) ? "no validation rows" : "not yet";
+  return `${n.lowest.toPrecision(4)} at epoch ${n.lowest_epoch}`;
 }
 
-// Every network's validation loss in its own colour or, after a click on a
-// network in the table, that network's losses and learning rate.
-function drawTogetherChart(t, rows = live.shownRows) {
-  live.shownRows = rows;
-  const one = live.chosen;
-  const hasValidation = rows.some((row) => row[t.columns.indexOf("validation_loss")] !== null);
-  $("live-hint").textContent = one
-    ? `Losses and learning rate of network ${one}. Click it again to see all networks. If the validation loss climbs ` +
-      "while the training loss keeps falling, the network is overfitting."
-    : `${hasValidation ? "Validation" : "Training"} loss of every network. The lines should fall and then level off. ` +
-      "Click a network in the table to see its training loss and learning rate too." +
-      (t.can_stop_early ? " Each network stops by itself and keeps its best epoch." : "");
-  if (one) {
-    drawLossChart({ columns: t.columns, rows: rows.filter((row) => row[0] === one) }, $("live-chart"), one);
-  } else {
-    drawLossChart({ columns: t.columns, rows }, $("live-chart"), null, hasValidation ? "validation_loss" : "training_loss");
+function rateText(n) {
+  if (n.learning_rate === null) return "";
+  return shortNumber(n.learning_rate) + (n.learning_rate < n.first_rate ? ` (was ${shortNumber(n.first_rate)})` : "");
+}
+
+function hasValidationLoss(t) {
+  const column = t.columns.indexOf("validation_loss");
+  return live.shownRows.some((row) => row[column] !== null);
+}
+
+// The network with the lowest validation loss so far, or undefined.
+function bestNetwork(t) {
+  const scored = t.networks.filter((n) => n.lowest !== null);
+  return scored.sort((a, b) => a.lowest - b.lowest)[0];
+}
+
+// The card in front: the one the user picked ("all" is the card with every
+// network). Until a pick, it is a network in training, and the best one at the end.
+function frontCard(t, finished) {
+  if (live.picked) return live.picked;
+  if (finished) return (bestNetwork(t) || t.networks[0]).member;
+  const now = t.networks[live.front - 1];
+  if (now && now.status === "training") return live.front;
+  const next = t.networks.find((n) => n.status === "training") || now || t.networks[0];
+  return next.member;
+}
+
+function pickCard(card) {
+  live.picked = card;
+  drawCards();
+}
+
+// Draw the stack from the latest figures. The rows are kept apart from
+// live.rows, so that the cards still turn after the job is over.
+function drawCards(t = live.shown, finished = live.over) {
+  Object.assign(live, { shown: t, over: finished });
+  const front = frontCard(t, finished);
+  const network = t.networks[front - 1]; // undefined on the card with all networks
+  const card = $("live-card");
+  if (front !== live.front) {
+    live.front = front;
+    card.classList.remove("turned");
+    void card.offsetWidth; // restarts the animation
+    card.classList.add("turned");
   }
+  card.classList.toggle("done", network ? isOver(network) : t.networks.every(isOver));
+  drawCardNumbers(t, front);
+  drawCardsBehind(t, front);
+  $("live-card-figures").hidden = !network;
+  $("live-networks").hidden = !!network;
+  const chart = $("live-chart");
+  if (!network) {
+    $("live-card-title").textContent = live.kind === "optimise" ? "All candidates" : "All networks";
+    $("live-card-status").textContent = `${t.networks.filter(isOver).length} of ${t.members} done`;
+    drawNetworkTable(t);
+    const loss = hasValidationLoss(t) ? "validation_loss" : "training_loss";
+    chart.hidden = false;
+    drawLossChart({ columns: t.columns, rows: thinned(t, live.shownRows) }, chart, true, loss);
+    $("live-card-hint").textContent =
+      `${loss === "validation_loss" ? "Validation" : "Training"} loss of every network. The lines should fall and then level off. ` +
+      "Click a name in the table to open its card." +
+      (t.networks.some((n) => n.status === "saved") ? " Saved results have no line." : "");
+    return;
+  }
+  const best = t.members > 1 && bestNetwork(t) === network;
+  $("live-card-title").textContent = cardName(front) + (network.name ? `: ${network.name}` : "");
+  $("live-card-status").textContent = STATUS_TEXT[network.status];
+  $("live-card-epoch").textContent = network.epoch ? `${network.epoch} of ${t.can_stop_early ? "up to " : ""}${t.epochs}` : "not yet";
+  $("live-best").textContent = lowestText(t, network) + (best ? (finished ? " (best of all)" : " (best so far)") : "");
+  $("live-stopping").textContent = !t.patience
+    ? "off"
+    : network.waited === null
+      ? network.status === "saved" ? "" : "not yet"
+      : `${network.waited} of ${t.patience} epochs without improvement`;
+  $("live-rate").textContent = rateText(network) || (network.status === "saved" ? "" : "not yet");
+  // A saved result has no curve, count or current learning rate to show.
+  for (const id of ["live-stopping", "live-rate"]) $(id).parentElement.hidden = network.status === "saved";
+  const rows = live.shownRows.filter((row) => row[0] === front);
+  chart.hidden = !rows.length;
+  drawLossChart({ columns: t.columns, rows: thinned(t, rows) }, chart, true);
+  $("live-card-hint").textContent = cardHint(t, network, rows);
 }
 
-// With finished, every network counts and is drawn alike.
-function drawLiveChart(t, finished = false) {
-  const [epoch, validation, warmup] = ["epoch", "validation_loss", "warmup"].map((c) => t.columns.indexOf(c));
-  // Warm-start epochs use another loss (MSE) and can never be the best epoch.
-  const scored = live.rows.filter((row) => (finished || row[0] === t.member) && row[validation] !== null && !row[warmup]);
-  let best = null;
-  for (const row of scored) if (!best || row[validation] < best[validation]) best = row;
-  $("live-rate").textContent = learningRateText(t);
-  const hasValidation = live.rows.some((row) => row[validation] !== null);
-  $("live-best").textContent = best
-    ? `${Number(best[validation].toPrecision(4))} at epoch ${best[epoch]}` + (finished && t.members > 1 ? ` (network ${best[0]})` : "")
-    : hasValidation
-      ? "not yet"
-      : "no validation rows";
-  $("live-hint").textContent =
-    (hasValidation
+function cardHint(t, network, rows) {
+  if (network.status === "saved") {
+    return "This result comes from an earlier comparison with the same data and settings, so the network is not trained again and has no curve.";
+  }
+  if (!rows.length) {
+    return network.status === "waiting"
+      ? "Its curve appears here when its training starts. Networks of similar size train together, one group after another."
+      : "The curve starts after the first epoch.";
+  }
+  return (
+    (hasValidationLoss(t)
       ? "Both lines should fall and then level off. If the validation loss climbs while the training loss " +
         "keeps falling, the network is overfitting." +
         (t.can_stop_early ? " Early stopping then ends this network and keeps its best epoch." : "") +
@@ -417,19 +444,87 @@ function drawLiveChart(t, finished = false) {
           ? ` Its count restarts when the loss has dropped by at least ${t.min_improvement}.`
           : "")
       : "The line should fall and then level off. This split has no validation rows, so overfitting cannot be seen here.") +
-    " The scale follows the later epochs, so the first ones can run off the top." +
-    (t.member > 1 ? " Faint lines are the networks already trained." : "");
-  // A few thousand points are as many as the chart can show, and drawing them
-  // twice a second stays light.
-  // Whole epochs are left out, so that every network keeps its line.
-  const every = Math.ceil(live.rows.length / 3000);
-  const latest = live.rows.length ? live.rows[live.rows.length - 1][epoch] : 0;
-  const rows = live.rows.filter((row) => row[epoch] % every === 0 || row[epoch] === latest);
-  if (t.together) {
-    drawTogetherChart(t, rows);
-    return;
+    " The scale follows the later epochs, so the first ones can run off the top."
+  );
+}
+
+// A few thousand points are as many as the chart can show, and drawing them
+// twice a second stays light. Whole epochs are left out, so that every network
+// keeps its line.
+function thinned(t, rows) {
+  const epoch = t.columns.indexOf("epoch");
+  const every = Math.ceil(rows.length / 3000);
+  const latest = rows.length ? rows[rows.length - 1][epoch] : 0;
+  return rows.filter((row) => row[epoch] % every === 0 || row[epoch] === latest);
+}
+
+// Buttons that open a card. They are changed in place, because the figures
+// arrive twice a second and a button must survive being clicked or focused.
+function cardButtons(box, cards, describe) {
+  while (box.children.length > cards.length) box.lastChild.remove();
+  while (box.children.length < cards.length) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.onclick = () => pickCard(button.dataset.card === "all" ? "all" : Number(button.dataset.card));
+    box.append(button);
   }
-  drawLossChart({ columns: t.columns, rows }, $("live-chart"), finished ? null : t.member);
+  cards.forEach((card, i) => {
+    const button = box.children[i];
+    button.dataset.card = card;
+    describe(button, card);
+  });
+}
+
+// The selector at the top left of the card, which unfolds into the numbers.
+function drawCardNumbers(t, front) {
+  $("live-pick").hidden = t.members === 1;
+  const open = t.members > 1 && !!live.numbersOpen;
+  $("live-pick").textContent = `${front === "all" ? "All" : `${front} of ${t.members}`} ${open ? "◂" : "▸"}`;
+  $("live-pick").setAttribute("aria-expanded", open);
+  $("live-numbers").hidden = !open;
+  if (!open) return;
+  cardButtons($("live-numbers"), [...t.networks.map((n) => n.member), "all"], (button, card) => {
+    const n = t.networks[card - 1];
+    button.textContent = n ? `${card}${isOver(n) ? " ✓" : ""}` : "All";
+    button.className = n ? (isOver(n) ? "done" : n.status) : "";
+    button.title = n ? `${cardName(card)}${n.name ? `: ${n.name}` : ""} (${STATUS_TEXT[n.status]})` : "Every network in one chart";
+    button.setAttribute("aria-pressed", card === front);
+  });
+}
+
+// The edges of the next three cards of the stack; the card with all networks has none.
+function drawCardsBehind(t, front) {
+  const next = front === "all" ? [] : t.networks.map((_, i) => ((front + i) % t.members) + 1).filter((member) => member !== front);
+  cardButtons($("live-behind"), next.slice(0, 3), (button, card) => {
+    const n = t.networks[card - 1];
+    if (!button.children.length) button.append(document.createElement("span"), document.createElement("span"));
+    button.children[0].textContent = cardName(card) + (n.name ? `: ${n.name}` : "");
+    button.children[1].textContent = STATUS_TEXT[n.status];
+    button.className = isOver(n) ? "done" : n.status;
+  });
+}
+
+function drawNetworkTable(t) {
+  const best = bestNetwork(t);
+  const focused = document.activeElement && document.activeElement.dataset.network;
+  $("live-networks-label").textContent = live.kind === "optimise" ? "Candidate" : "Network";
+  $("live-networks-rows").innerHTML = t.networks
+    .map((n) => {
+      const lowest = lowestText(t, n);
+      return (
+        `<tr><td><button type="button" class="network-button" data-network="${n.member}">` +
+        `<span class="swatch" style="background:${networkColour(n.member)}"></span>${n.name ? `${n.member}: ${n.name}` : cardName(n.member)}</button></td>` +
+        `<td>${STATUS_TEXT[n.status]}</td><td>${n.epoch || ""}</td>` +
+        `<td>${n === best ? `<strong>${lowest}</strong>` : lowest}</td>` +
+        `<td>${rateText(n)}</td>` +
+        `<td>${!t.patience ? "off" : n.waited === null ? "" : `${n.waited} of ${t.patience}`}</td></tr>`
+      );
+    })
+    .join("");
+  document.querySelectorAll("[data-network]").forEach((button) => {
+    if (button.dataset.network === focused) button.focus({ preventScroll: true });
+    button.onclick = () => pickCard(Number(button.dataset.network));
+  });
 }
 
 function durationText(seconds) {
@@ -443,7 +538,9 @@ function durationText(seconds) {
 function timeLeftText(t) {
   if (t.seconds_left === null) return "working it out";
   if (t.seconds_left < 5) return "a few seconds";
-  return (t.is_limit ? "at most " : "about ") + durationText(t.seconds_left);
+  // The later groups of a comparison can be slower than the current one.
+  const later = t.networks.some((n) => n.status === "waiting");
+  return (t.is_limit ? (later ? "up to about " : "at most ") : "about ") + durationText(t.seconds_left);
 }
 
 // Training can take a while, so people switch to another window. The choice is
@@ -472,7 +569,6 @@ function askToNotify() {
 }
 
 function announceTraining(job) {
-  releaseTab();
   if (job.status === "cancelled" || job.status === "paused") return; // the user pressed the button and knows
   const done = job.status === "done";
   if (document.hidden) {
@@ -910,11 +1006,10 @@ function showWhen(selector, visible) {
 
 // A small hand-drawn SVG line chart of training and validation loss, with the
 // learning rate on a second (logarithmic) axis on the right. With
-// currentMember (the live chart), the lines of the other committee members are
-// drawn faintly and the vertical scale leaves out the first tenth of the
-// epochs, whose steep fall would flatten everything after it. With onlyLoss (a
+// leaveOutStart (the live cards), the vertical scale leaves out the first tenth of the epochs,
+// whose steep fall would flatten everything after it. With onlyLoss (a
 // column name), just that loss is drawn, each network in its own colour.
-function drawLossChart(history, element = $("loss-chart"), currentMember = null, onlyLoss = null) {
+function drawLossChart(history, element = $("loss-chart"), leaveOutStart = false, onlyLoss = null) {
   if (!history || !history.rows.length) {
     element.innerHTML = "";
     return;
@@ -922,7 +1017,6 @@ function drawLossChart(history, element = $("loss-chart"), currentMember = null,
   const col = (name) => history.columns.indexOf(name);
   const epochCol = col("epoch");
   const memberCol = col("member");
-  const fade = (member) => (currentMember === null || Number(member) === currentMember ? "" : " earlier");
   const series = [];
   for (const [name, cls] of [["training_loss", "train"], ["validation_loss", "valid"]]) {
     if (onlyLoss && name !== onlyLoss) continue;
@@ -933,13 +1027,13 @@ function drawLossChart(history, element = $("loss-chart"), currentMember = null,
       if (value === null) continue;
       (groups[member] = groups[member] || []).push([row[epochCol], value]);
     }
-    for (const [member, points] of Object.entries(groups)) series.push({ cls: cls + fade(member), member, points });
+    for (const [member, points] of Object.entries(groups)) series.push({ cls, member, points });
   }
   const all = series.flatMap((s) => s.points);
   if (!all.length) return;
   const [xMin, xMax] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))];
   const settled = xMin + (xMax - xMin) / 10;
-  const scaled = (currentMember === null && !onlyLoss) || xMax - xMin < 20 ? all : all.filter((p) => p[0] >= settled);
+  const scaled = !leaveOutStart || xMax - xMin < 20 ? all : all.filter((p) => p[0] >= settled);
   const [yMin, yMax] = [Math.min(...scaled.map((p) => p[1])), Math.max(...scaled.map((p) => p[1]))];
   const W = 1000, H = 240, pad = 40;
   const x = (v) => pad + ((v - xMin) / (xMax - xMin || 1)) * (W - 2 * pad);
@@ -948,7 +1042,7 @@ function drawLossChart(history, element = $("loss-chart"), currentMember = null,
     .map(
       (s) =>
         `<polyline ${onlyLoss ? `style="stroke:${networkColour(Number(s.member))}"` : `class="${s.cls}"`} fill="none" stroke-width="2" opacity="${
-          series.length > 2 && currentMember === null && !onlyLoss ? 0.6 : 1
+          series.length > 2 && !onlyLoss ? 0.6 : 1
         }" points="${s.points.map((p) => `${x(p[0])},${y(p[1])}`).join(" ")}"/>`,
     )
     .join("");
@@ -971,8 +1065,8 @@ function drawLossChart(history, element = $("loss-chart"), currentMember = null,
       const ly = (v) => H - pad - ((v - lMin) / (lMax - lMin)) * (H - 2 * pad);
       lrLines = Object.entries(groups)
         .map(
-          ([member, points]) =>
-            `<polyline class="lr${fade(member)}" fill="none" stroke-width="1.5" stroke-dasharray="6 4" points="${points
+          ([, points]) =>
+            `<polyline class="lr" fill="none" stroke-width="1.5" stroke-dasharray="6 4" points="${points
               .map((p) => `${x(p[0])},${ly(p[1])}`)
               .join(" ")}"/>`,
         )
@@ -1414,7 +1508,7 @@ function drawWizard() {
     if (next) nextButton.innerHTML = `Next: ${title(next)} &rarr;`;
     const ready = done || optional;
     if (!busy || lockedBy) nextButton.disabled = !ready;
-    const training = step === "train" && live.jobId;
+    const training = step === "train" && live.jobId && live.kind === "train";
     why.textContent = training ? "Training is running." : next && !ready ? `Finish this step first: ${todo(step)}` : "";
   });
 
@@ -1441,7 +1535,9 @@ function drawWizard() {
   const index = steps.indexOf(active);
   const next = nextStep(active);
   $("next-banner").innerHTML = live.jobId
-    ? "<strong>Training is running.</strong> Its settings are locked until it finishes or you press Pause or Stop."
+    ? live.kind === "train"
+      ? "<strong>Training is running.</strong> Its settings are locked until it finishes or you press Pause or Stop."
+      : "<strong>The candidates are being compared.</strong> The settings are locked until it finishes or you press Stop."
     : current.unfinished_training && !current.unfinished_training.problem
     ? `<strong>You have an unfinished training.</strong> Resume or discard it ${active === "train" ? "below" : "in the Train step"}.`
     : isDone(active)
@@ -1719,7 +1815,7 @@ function render() {
   drawUnfinished();
   const notes = s.training_notes || [];
   $("training-notes").innerHTML = notes.map((n) => `<li>${n}</li>`).join("");
-  $("training-results").hidden = !current.tables.history || !!live.jobId;
+  $("training-results").hidden = !current.tables.history || (!!live.jobId && live.kind === "train");
   drawLossChart(current.tables.history);
   drawTable("history", current.tables.history);
 
@@ -3204,6 +3300,10 @@ $("job-cancel").onclick = stopJob;
 $("job-pause").onclick = pauseJob;
 $("live-pause").onclick = pauseJob;
 $("live-stop").onclick = stopJob;
+$("live-pick").onclick = () => {
+  live.numbersOpen = !live.numbersOpen;
+  drawCards();
+};
 $("live-collapse").onclick = closeLive;
 $("live-expand").onclick = openLive;
 $("live-shade").onclick = closeLive;

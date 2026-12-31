@@ -1,4 +1,4 @@
-"""Live figures shown on the Train step while a training job runs.
+"""Live figures shown while networks are trained (Train, Compare candidates).
 
 The library calls ``on_epoch`` once per epoch. This class turns those calls
 into what the page draws: the loss curve so far, which network and epoch is
@@ -108,9 +108,18 @@ class TrainingProgress:
             # Unknown until the next epoch in a run saved by an older version.
             self._waited = saved.get("waited")
             self._points = list(saved["points"])
-            # Runs of older versions trained in turn and do not have them.
             if "networks" in saved:
                 self._networks = [dict(network) for network in saved["networks"]]
+                return
+            # Runs of older versions trained in turn and do not have them, but
+            # their loss points say the same.
+            for point in self._points:
+                event = dict(zip(POINT_COLUMNS, point))
+                if event["warmup"]:
+                    event["loss_type"] = "mse_warmup"
+                self._note_network(event["member"], event)
+            for network in self._networks[: self._member - 1]:
+                network["running"] = False
 
     def mark_saved(self, error: str | None = None) -> None:
         """The run was just saved, or could not be (``error`` says why)."""
@@ -161,6 +170,13 @@ class TrainingProgress:
             return
         if network["lowest"] is None or loss < network["lowest"]:
             network["lowest"], network["lowest_epoch"] = loss, event["epoch"]
+
+    def _status(self, network: dict) -> str:
+        if not network["running"]:
+            return "stopped_early" if network["epoch"] < self._epochs else "finished"
+        if not self._together and network["member"] > self._member:
+            return "waiting"
+        return "training"
 
     def _finished_count(self) -> int:
         if self._together:
@@ -224,7 +240,10 @@ class TrainingProgress:
             seconds_left, is_limit = self._time_left(now)
             return {
                 "together": self._together,
-                "networks": [dict(network) for network in self._networks],
+                "networks": [
+                    {**network, "status": self._status(network)}
+                    for network in self._networks
+                ],
                 "finished": self._finished_count(),
                 "member": self._member,
                 "members": self._members,
@@ -243,3 +262,82 @@ class TrainingProgress:
                 "since": since,
                 "points": self._points[since:],
             }
+
+
+class CandidateProgress(TrainingProgress):
+    """Follow a comparison of candidate networks.
+
+    ``names`` describes every candidate, in order. They train in ``groups``
+    (lists of numbers counted from 1), one group after another and the networks
+    of a group at the same time. ``saved`` has the results that are reused from
+    an earlier comparison: these candidates have a score but no loss curve.
+    """
+
+    def __init__(
+        self,
+        names: list[str],
+        epochs: int,
+        *,
+        groups: list[list[int]],
+        saved: dict[int, dict],
+        **settings,
+    ) -> None:
+        super().__init__(len(names), epochs, together=True, **settings)
+        self._groups = groups
+        self._group = 0  # the position of the group in training
+        self._saved_results = set(saved)
+        for network, name in zip(self._networks, names):
+            network["name"] = name
+            result = saved.get(network["member"])
+            if result:
+                network.update(
+                    epoch=result["epochs_run"],
+                    running=False,
+                    lowest=result["validation_loss"],
+                    lowest_epoch=result["best_epoch"],
+                )
+
+    def add_epoch(self, event: dict) -> None:
+        """Record one finished epoch (the event of run_candidate_search)."""
+        number = event["candidate"]
+        with self._lock:
+            while number not in self._groups[self._group]:
+                self._group += 1
+                self._done = 0
+                self._times.clear()  # another group has another speed
+        super().add_epoch({**event, "member": number})
+
+    def _status(self, network: dict) -> str:
+        if network["member"] in self._saved_results:
+            return "saved"
+        later = self._groups[self._group + 1 :]
+        if any(network["member"] in group for group in later):
+            return "waiting"
+        return super()._status(network)
+
+    @property
+    def fraction(self) -> float:
+        """Finished share of the comparison, by number of networks."""
+        with self._lock:
+            if self._finished_count() == self._members:
+                return 1.0
+            group = self._groups[self._group]
+            done = sum(not self._networks[n - 1]["running"] for n in group)
+            others = self._finished_count() - done
+            share = max(done / len(group), self._done / self._epochs)
+            return (others + len(group) * share) / self._members
+
+    def _time_left(self, now: float) -> tuple[float | None, bool]:
+        """As if every later group were as fast as the current one."""
+        if len(self._times) < 2:
+            return None, False
+        per_epoch = (self._times[-1] - self._times[0]) / (len(self._times) - 1)
+        group = self._groups[self._group]
+        running = any(self._networks[n - 1]["running"] for n in group)
+        later = len(self._groups) - self._group - 1
+        epochs_left = later * self._epochs + (
+            self._epochs - self._done if running else 0
+        )
+        since_last = min(now - self._times[-1], per_epoch)
+        left = max(0.0, epochs_left * per_epoch - since_last)
+        return left, epochs_left > 0 and self._can_stop_early
