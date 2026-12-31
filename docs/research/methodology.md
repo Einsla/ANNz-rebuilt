@@ -211,7 +211,8 @@ Validation always uses the ordinary likelihood, whatever β is.
 
 ### Training with input noise (optional)
 
-Gaussian and mixture networks can be trained on inputs perturbed by
+The web app does not use this; it is an option of the Python library. Gaussian
+and mixture networks can be trained on inputs perturbed by
 $\mathcal{N}(0, \epsilon^2)$, redrawn every epoch, using the catalogue's error
 columns. This teaches the network the response averaged over the measurement
 errors. The catalogue inputs already contain one realisation of those errors,

@@ -42,7 +42,7 @@ width of the central 68% of `delta_z`) and the outlier percentage
 |---|---|---|
 | 0.60 to 0.76 | About right | Nothing |
 | below 0.60 | Error bars too small | Include `sigma_input` in `sigma_total`; more members; check the error columns are 1-sigma and in the right units |
-| above 0.76 | Error bars too large | If members were trained with input noise, exclude `sigma_input` from `sigma_total` (double counting) |
+| above 0.76 | Error bars too large | In a script, if the members were trained with input noise, leave `sigma_input` out of `sigma_total` (double counting); the app does this by itself |
 
 This is one number for the whole split. Coverage can still be wrong for
 particular kinds of galaxy (for example the faintest ones); that is not

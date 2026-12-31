@@ -12,7 +12,7 @@ the [ML guide](../learn/ml-guide.md#scaling)).
 | Training % | 70 | 1 to 99 | you have very few rows (raise it a little) |
 | Validation % | 15 | 0 to 98 | rarely; 0 turns off early stopping and the scheduler |
 | Test % | 15 | worked out: 100 - training - validation | (read only; red when training + validation is over 100%) |
-| Random seed | 42 | 0 or more | you want to check results do not depend on one particular split |
+| Random seed *(Advanced)* | 42 | 0 or more | you want to check results do not depend on one particular split |
 | Stratify by | none (random split) | any one column | the target is skewed or the catalogue small, so a random split could leave a range of it out of one split |
 | Rows read at a time *(Advanced)* | 50,000 | 1,000 to 1,000,000 | the computer runs short of memory (lower it) |
 | Mini-batch size *(Advanced)* | 512 | 1 to 65,536 | the GPU runs out of memory (lower it) |
@@ -66,7 +66,6 @@ same comparison runs again with the same data and settings.
 | Early-stopping patience *(Advanced)* | 30 | 0 to 1000; 0 = off | small data sets can use 50 to 100. With the scheduler, the count starts at its minimum learning rate |
 | Minimum improvement *(Advanced)* | 0.00000001 | 0 to 1; 0 = any drop | training goes on for too long with tiny gains (raise it, to 0.0001 for example); smaller drops do not restart the counts of the scheduler and of early stopping unless they add up to this much |
 | Starting learning rate *(Advanced)* | 0.001 | above 0, up to 1 | loss jumps about (lower it) or falls very slowly (raise it); the scheduler lowers it during training |
-| Training-input noise *(Advanced)* | off | Gaussian and mixture | your inputs have significant errors; see [uncertainty](uncertainty.md#optional-training-input-noise) |
 
 ### Gaussian training safeguards (Advanced)
 
