@@ -20,6 +20,14 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Added
+- **Index column for predictions** (optional, Predict step). Pick a column of
+  the catalogue, such as an object ID, and the prediction files start with it
+  instead of `source_row`, the row number. The page, the PDF graph viewer and
+  `plot_pdf.py` then name and find galaxies by it. IDs are copied as text, so
+  long numbers keep every digit. Without a choice nothing changes. In the
+  library this is `index_column` on the `write_..._predictions_csv` functions.
+
 ### Changed
 - **Training reads the catalogue once instead of twice in every epoch.** The
   training and validation rows are filtered and scaled once, then kept in GPU

@@ -157,7 +157,11 @@ function describeResult(job) {
   if (job.kind === "predict") {
     return (
       ` ${r.predicted_rows} rows written, ${r.skipped_rows} skipped.` +
-      (r.multi_peak_rows === undefined ? "" : ` ${r.multi_peak_rows} rows have more than one peak.`)
+      (r.multi_peak_rows === undefined ? "" : ` ${r.multi_peak_rows} rows have more than one peak.`) +
+      (r.index_blank_rows ? ` ${r.index_blank_rows} without a value in ${r.index_column}.` : "") +
+      (r.index_repeated_rows
+        ? ` ${r.index_repeated_rows} with the same ${r.index_column} as an earlier row.`
+        : "")
     );
   }
   if (job.kind === "analyse") return ` ${r.rows} rows scanned.`;
@@ -1124,6 +1128,9 @@ function drawDensityExamples(isMixture, examples) {
 
 const shortNumber = (v) => Number(v.toPrecision(3));
 
+// Its value in the chosen index column, or else its catalogue row.
+const objectName = (e) => e.index || `Row ${e.source_row}`;
+
 // One object's PDF. Evaluate knows the true value (dashed line); Predict does
 // not, and marks the prediction (solid line) and the mean (dotted) instead.
 function densityFigure(e) {
@@ -1150,7 +1157,7 @@ function densityFigure(e) {
       : line("density-mean", e.mean) + line("density-prediction", e.peaks[0].centre)) +
     `<text x="${pad}" y="${H - 6}">${short(xMin)}</text>` +
     `<text x="${W - pad}" y="${H - 6}" text-anchor="end">${short(xMax)}</text></svg>` +
-    `<figcaption>${known ? "" : `Row ${e.source_row}: `}<strong>${mathName(esc(e.target))}</strong> peak${e.peaks.length > 1 ? "s" : ""}: ${peaks}<br>` +
+    `<figcaption>${known ? "" : `${esc(objectName(e))}: `}<strong>${mathName(esc(e.target))}</strong> peak${e.peaks.length > 1 ? "s" : ""}: ${peaks}<br>` +
     `${known ? `true value ${short(e.truth)}` : `prediction ${short(e.peaks[0].centre)}`}, mean ${short(e.mean)}</figcaption></figure>`
   );
 }
@@ -1181,11 +1188,15 @@ function drawPrediction(s) {
   $("prediction-examples").innerHTML = p.examples.map(densityFigure).join("");
   const available = !!p.pdf_file && current.pdf_files.includes(p.pdf_file);
   $("pdf-lookup").hidden = !available;
+  $("pdf-row-name").textContent = p.index_column ? `Show ${p.index_column}` : "Show catalogue row";
+  $("pdf-row").type = p.index_column ? "text" : "number";
   if (shownPdfFile !== p.pdf_file) {
     shownPdfFile = p.pdf_file;
     $("pdf-lookup-result").innerHTML = "";
     $("pdf-lookup-note").textContent = available
-      ? "Row 1 is the first row under the header, as in the source_row column."
+      ? p.index_column
+        ? `Type a value of the ${p.index_column} column. If several objects have it, the first is shown.`
+        : "Row 1 is the first row under the header, as in the source_row column."
       : "To look up any object, write the predictions again with the full PDF saved.";
   }
 }
@@ -3267,13 +3278,45 @@ $("predict").onclick = () =>
   act(async () => {
     const form = uploadForm("predict-file");
     await saveUncertainty();
-    return api("POST", `/api/predict?save_pdf=${$("save-pdf").checked}`, form);
+    const index = encodeURIComponent($("predict-index").value);
+    return api("POST", `/api/predict?save_pdf=${$("save-pdf").checked}&index_column=${index}`, form);
   });
+
+// The column names in the first line of a CSV or TSV file.
+async function readHeader(file) {
+  const separator = file.name.toLowerCase().endsWith(".tsv") ? "\t" : ",";
+  const start = (await file.slice(0, 1024 * 1024).text()).replace(/^\uFEFF/, "").trimStart();
+  const names = [""];
+  let quoted = false;
+  for (const letter of start) {
+    if (letter === '"') quoted = !quoted;
+    else if (!quoted && /[\r\n]/.test(letter)) break;
+    else if (!quoted && letter === separator) names.push("");
+    else names[names.length - 1] += letter;
+  }
+  return names.map((name) => name.replace(/^#+/, "").trim()).filter(Boolean);
+}
+
+// The columns of the chosen catalogue, to pick the index from. A choice is
+// kept when the next catalogue has that column too.
+$("predict-file").onchange = async () => {
+  const file = $("predict-file").files[0];
+  const names = file ? await readHeader(file).catch(() => []) : [];
+  if (file !== $("predict-file").files[0]) return; // another file by now
+  const select = $("predict-index");
+  const before = select.value;
+  select.replaceChildren(new Option("None: use the row number", ""), ...names.map((name) => new Option(name, name)));
+  select.value = names.includes(before) ? before : "";
+  select.disabled = !names.length;
+};
 $("pdf-lookup").onsubmit = async (event) => {
   event.preventDefault();
-  const file = current.state.prediction_summary.pdf_file;
+  const { pdf_file: file, index_column: column } = current.state.prediction_summary;
+  const typed = $("pdf-row").value.trim();
+  const row = column ? typed : String(Number(typed));
   try {
-    const curves = await api("GET", `/api/predictions/pdf?file=${file}&row=${Number($("pdf-row").value)}`);
+    const curves = await api("GET", `/api/predictions/pdf?file=${file}&row=${encodeURIComponent(row)}`);
+    curves.forEach((curve) => { curve.index = column ? row : `Row ${row}`; });
     $("pdf-lookup-result").innerHTML = curves.map(densityFigure).join("");
     $("pdf-lookup-note").textContent = "";
   } catch (error) {

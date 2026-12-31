@@ -133,6 +133,17 @@ def test_committee_prediction_export_includes_error_components(tmp_path):
         saved.columns
     )
     assert np.all(saved["z_input_error_std"] > 0)
+    result = write_committee_predictions_csv(
+        io.BytesIO(source),
+        output,
+        architecture,
+        preparation,
+        trained["checkpoint_bytes"],
+        index_column="x1",
+        device="cpu",
+    )
+    assert result["index_column"] == "x1"
+    assert pd.read_csv(output).columns[0] == "x1"
 
 
 def test_committee_of_two_matches_original_cxx_no_scatter_rule():

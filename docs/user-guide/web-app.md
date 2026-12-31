@@ -333,6 +333,12 @@ needed. Files are saved in the workspace `predictions` folder and listed for
 download. Rows with missing or invalid inputs are skipped. The columns are
 described in [saved files](saved-files.md#prediction-csv).
 
+**Index column** is optional. Pick a column that names each galaxy, such as an
+object ID, and it becomes the first column of the prediction files instead of
+the row number. The page and the PDF graph viewer then name and find galaxies
+by it. With **None**, galaxies are numbered by their row, as `source_row`. Values may be blank or
+repeated; the message after the prediction says how many are.
+
 The list shows only the files made with the current model, and so with the
 catalogue it was trained on. After a new project, another catalogue or new
 training it starts empty. The older files stay in the `predictions` folder, and
@@ -341,7 +347,8 @@ are listed again when you open the model or project they were made with.
 With **mixture** output the page then says how many objects have more than one
 peak and draws the PDFs of the first four of them. The solid line marks the
 prediction (the most probable peak) and the dotted line the mean. Type a
-number in **Show catalogue row** to see the PDF of any object. This needs the
+number in **Show catalogue row** (or a value of your index column) to see the
+PDF of any object. This needs the
 full PDFs to be saved, which is on by default. With Gaussian output every
 object has exactly one peak, so no PDFs are drawn.
 
@@ -353,7 +360,8 @@ app, which is always available, or from **view the graphs** beside a file in
 the Predict step. It needs no trained model and no finished steps.
 
 1. Pick a file the app has written with the current model, or open one from your computer.
-2. Type a catalogue row, or go through the galaxies with **Previous** and
+2. Type a catalogue row (or, in a file made with an index column, a value of
+   that column), or go through the galaxies with **Previous** and
    **Next**.
 
 Move the mouse over the curve to read off values. **Show each Gaussian** draws
@@ -363,7 +371,8 @@ for a report.
 
 **Stack several galaxies** puts up to 40 curves in one graph. The page says how
 many galaxies the file has; choose how many to draw (at random or from the
-top), or type rows such as `12, 40, 57-60`. Change a curve's colour with the
+top), or type rows such as `12, 40, 57-60`. In a file with an index column,
+type its values with commas between them instead. Change a curve's colour with the
 colour box or by typing its hex code, such as `#ff8800`. **Layout** draws the
 curves on one baseline or one above another; all of them use the same height
 scale, so they can be compared. The graph can be saved as PNG or as SVG, which

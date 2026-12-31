@@ -8,7 +8,7 @@ const MAX_STACK = 40; // more curves than this cannot be told apart
 const COLOURS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
 const DASHES = ["", "8 4", "2 3", "10 3 2 3", "16 5"];
 
-let stack = []; // { row, slot, colour, curves }, in the order added
+let stack = []; // { index, row, slot, colour, curves }, in the order added; index = place in the file
 let loading = false;
 
 function stackNote(text, isError = false) {
@@ -31,8 +31,11 @@ function hexColour(text) {
   return "#" + (hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex);
 }
 
-// Reads "12, 40, 57-60". Stops early at more rows than fit.
+// Reads "12, 40, 57-60". Stops early at more rows than fit. In a file with an
+// index column, reads its values with commas between them (no ranges, as an ID
+// can hold a dash or a space).
 function readRows(text) {
+  if (file.index) return [...new Set(text.split(/[,;\n]+/).map((v) => v.trim()).filter(Boolean))];
   const rows = [];
   for (const part of text.split(/[\s,;]+(?!\s*-)/).filter(Boolean)) {
     const match = /^(\d+)(?:-(\d+))?$/.exec(part);
@@ -40,7 +43,7 @@ function readRows(text) {
     const first = Number(match[1]), last = Number(match[2] ?? match[1]);
     if (last < first) throw new Error(`"${part}" runs backwards. Write the smaller row first.`);
     if (last - first >= 10 * MAX_STACK) throw new Error(`"${part}" is too long: one graph holds up to ${MAX_STACK} galaxies.`);
-    for (let row = first; row <= last; row++) rows.push(row);
+    for (let row = first; row <= last; row++) rows.push(String(row));
   }
   return [...new Set(rows)];
 }
@@ -65,7 +68,7 @@ async function addToStack(indexes, replace, remark = "") {
     found.forEach((curvesFound, i) => {
       let slot = 0;
       while (next.some((g) => g.slot === slot)) slot += 1;
-      next.push({ row: source.rows[indexes[i]], slot, colour: COLOURS[slot % COLOURS.length], curves: curvesFound });
+      next.push({ index: indexes[i], row: source.rows[indexes[i]], slot, colour: COLOURS[slot % COLOURS.length], curves: curvesFound });
     });
     stack = next;
     stackNote(`${stack.length} of ${file.rows.length.toLocaleString()} galaxies in the graph. ${remark}`.trim());
@@ -81,10 +84,10 @@ function drawStackList() {
   $("stack-list").innerHTML = stack
     .map(
       (g, i) =>
-        `<li data-index="${i}"><input type="color" value="${g.colour}" aria-label="Colour of row ${g.row}">` +
-        `<span>row ${g.row}</span>` +
-        `<input type="text" class="hex" value="${g.colour}" maxlength="7" spellcheck="false" aria-label="Hex code of row ${g.row}">` +
-        `<button type="button" class="remove" aria-label="Remove row ${g.row}" title="Remove">&times;</button></li>`,
+        `<li data-index="${i}"><input type="color" value="${g.colour}" aria-label="Colour of ${esc(galaxyName(g.row))}">` +
+        `<span title="${esc(g.row)}">${esc(galaxyName(g.row))}</span>` +
+        `<input type="text" class="hex" value="${g.colour}" maxlength="7" spellcheck="false" aria-label="Hex code of ${esc(galaxyName(g.row))}">` +
+        `<button type="button" class="remove" aria-label="Remove ${esc(galaxyName(g.row))}" title="Remove">&times;</button></li>`,
     )
     .join("");
 }
@@ -102,9 +105,11 @@ function stackScales() {
   const step = above ? 34 : 0;
   const rise = above ? 110 : BASE - TOP;
   const base = above ? TOP + rise + step * (shown.length - 1) : BASE;
-  const left = above ? 86 : LEFT;
+  // Room for the longest name: about 7.6 units a letter.
+  const widest = 7.6 * Math.max(...shown.map((g) => galaxyName(g.row).length));
+  const left = above ? Math.max(86, widest + 16) : LEFT;
   return {
-    shown, above, low, high, top, base, left, name: shown[0].curve.target,
+    shown, above, widest, low, high, top, base, left, name: shown[0].curve.target,
     baseline: (i) => (above ? TOP + rise + step * i : base),
     x: (v) => left + ((v - low) / (high - low)) * (W - left - RIGHT),
     height: (v) => (v / top) * rise,
@@ -122,7 +127,7 @@ function drawStack() {
 function drawStackGraph() {
   const s = stackScales();
   const fill = $("stack-fill").checked;
-  const perLine = 7;
+  const perLine = Math.min(7, Math.floor((W - s.left - RIGHT) / (s.widest + 46)));
   const keyTop = s.base + 64;
   const height = s.above ? s.base + 50 : keyTop + 20 * Math.ceil(s.shown.length / perLine) - 6;
   const curve = (g, i) => {
@@ -137,7 +142,7 @@ function drawStackGraph() {
       (fill ? `<polygon fill="${g.colour}" fill-opacity="${s.above ? 0.35 : 0.12}" points="${start},${floor} ${points.join(" ")} ${end},${floor}"/>` : "") +
       (s.above
         ? `<line class="grid" x1="${s.left}" x2="${W - RIGHT}" y1="${floor}" y2="${floor}"/>` +
-          `<text x="${s.left - 8}" y="${floor}" text-anchor="end">row ${g.row}</text>`
+          `<text x="${s.left - 8}" y="${floor}" text-anchor="end">${esc(galaxyName(g.row))}</text>`
         : "") +
       `<polyline fill="none" stroke="${g.colour}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""} points="${points.join(" ")}"/>`
     );
@@ -148,12 +153,12 @@ function drawStackGraph() {
     const dash = DASHES[Math.floor(g.slot / COLOURS.length) % DASHES.length];
     return (
       `<line x1="${x}" x2="${x + 28}" y1="${y - 4}" y2="${y - 4}" stroke="${g.colour}" stroke-width="3"${dash ? ` stroke-dasharray="${dash}"` : ""}/>` +
-      `<text x="${x + 34}" y="${y}">row ${g.row}</text>`
+      `<text x="${x + 34}" y="${y}">${esc(galaxyName(g.row))}</text>`
     );
   };
   $("stack-graph").innerHTML =
-    `<svg viewBox="0 0 ${W} ${height}" role="img" aria-label="Predicted PDFs of ${esc(s.name)} for ${s.shown.length} galaxies: rows ${s.shown.map((g) => g.row).join(", ")}">` +
-    `<text class="graph-title" x="${s.left}" y="22">${esc(s.name)}, ${s.shown.length} ${s.shown.length === 1 ? "galaxy" : "galaxies"}</text>` +
+    `<svg viewBox="0 0 ${W} ${height}" role="img" aria-label="Predicted PDFs of ${esc(s.name)} for ${s.shown.length} galaxies: ${esc(s.shown.map((g) => galaxyName(g.row)).join(", "))}">` +
+    `<text class="graph-title" x="${s.left}" y="22">${esc(s.name)}, ${s.shown.length} ${s.shown.length === 1 ? "galaxy" : "galaxies"}${file.index ? `, by ${esc(file.index)}` : ""}</text>` +
     (s.above
       ? ""
       : ticks(0, s.top, 4)
@@ -197,7 +202,7 @@ function moveStackPointer(event) {
   dot.style.fill = nearest.g.colour;
   text.setAttribute("x", px);
   text.setAttribute("text-anchor", px > W - 220 ? "end" : px < 220 ? "start" : "middle");
-  text.textContent = `row ${nearest.g.row}: value ${short(value)}, density ${short(nearest.density)}`;
+  text.textContent = `${galaxyName(nearest.g.row)}: value ${short(value)}, density ${short(nearest.density)}`;
   pointer.setAttribute("visibility", "visible");
 }
 
@@ -207,12 +212,15 @@ $("mode-stack").onclick = () => setMode(true);
 // A new file: start again with an empty stack.
 document.addEventListener("pdf-file-opened", () => {
   stack = [];
-  const targets = file.header.filter((c) => c.endsWith("_weight1")).map((c) => c.slice(0, -"_weight1".length));
+  const targets = file.header.slice(1).filter((c) => c.endsWith("_weight1")).map((c) => c.slice(0, -"_weight1".length));
   $("stack-target").innerHTML = targets.map((t, i) => `<option value="${i}">${esc(t)}</option>`).join("");
   $("stack-target-label").hidden = targets.length < 2;
   const most = Math.min(MAX_STACK, file.rows.length);
   $("stack-count").max = most;
   $("stack-count").value = Math.min(5, most);
+  $("stack-rows-name").textContent = file.index ? `Or add your own (${file.index})` : "Or add your own rows";
+  const example = file.rows.filter(Boolean).slice(0, 2).map(shortened).join(", ");
+  $("stack-rows").placeholder = file.index ? example : "12, 40, 57-60";
   stackNote(
     `This file has ${file.rows.length.toLocaleString()} ${file.rows.length === 1 ? "galaxy" : "galaxies"}. ` +
       `Choose up to ${most} for one graph.`,
@@ -235,16 +243,17 @@ $("count-form").onsubmit = (event) => {
 $("rows-form").onsubmit = (event) => {
   event.preventDefault();
   try {
-    const asked = readRows($("stack-rows").value).filter((row) => !stack.some((g) => g.row === row));
-    const places = asked.map((row) => file.rows.indexOf(row));
-    const missing = asked.filter((_, i) => places[i] < 0);
-    const indexes = places.filter((i) => i >= 0);
+    // Every galaxy with a repeated ID is added.
+    const places = new Map(readRows($("stack-rows").value).map((row) => [row, []]));
+    file.rows.forEach((row, i) => places.get(row)?.push(i));
+    const missing = [...places.keys()].filter((row) => !places.get(row).length);
+    const indexes = [...places.values()].flat().filter((i) => !stack.some((g) => g.index === i));
     if (stack.length + indexes.length > MAX_STACK) {
       throw new Error(`One graph holds up to ${MAX_STACK} galaxies. There is room for ${MAX_STACK - stack.length} more.`);
     }
     const listed = missing.slice(0, 5).join(", ") + (missing.length > 5 ? ` and ${missing.length - 5} more` : "");
-    const remark = missing.length ? `Not in this file: row ${listed}.` : "";
-    if (!indexes.length) throw new Error(remark || "Those rows are already in the graph.");
+    const remark = missing.length ? `Not in this file: ${file.index ? "" : "row "}${listed}.` : "";
+    if (!indexes.length) throw new Error(remark || "Those galaxies are already in the graph.");
     addToStack(indexes, false, remark);
     $("stack-rows").value = "";
   } catch (error) {

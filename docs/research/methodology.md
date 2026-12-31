@@ -458,7 +458,8 @@ unexpected peak with **Show each Gaussian** in the viewer: a peak built by only 
 network is weak evidence for a real second answer.
 
 **Redrawing the curve from the file.** One row of `pdf_<time>.csv` is one galaxy,
-and `source_row` is its row in the catalogue. The other columns come in threes:
+and `source_row` is its row in the catalogue (an index column chosen in the Predict
+step takes its place). The other columns come in threes:
 `<target>_weight1`, `<target>_mean1`, `<target>_sigma1`, then the same for
 Gaussian 2, and so on. With the defaults, Gaussians 1 to 3 belong to network 1,
 4 to 6 to network 2, up to 13 to 15 for network 5.
