@@ -492,11 +492,10 @@
     <div><dt>Time left</dt><dd id="live-left"></dd></div>
     <div><dt>Time so far</dt><dd id="live-elapsed"></dd></div>
   </dl>
-  <!-- One card per network, stacked; the numbers bring a card to the front. -->
+  <!-- One card per network, stacked; the list at the left of the
+       screen brings a card to the front. -->
   <div id="live-card" class="live-card" role="group" aria-labelledby="live-card-title">
     <div class="live-card-head">
-      <button id="live-pick" class="secondary" aria-expanded="false" aria-controls="live-numbers"></button>
-      <div id="live-numbers" class="live-numbers" role="group" aria-label="Choose a card" hidden></div>
       <h3 id="live-card-title"></h3>
       <span id="live-card-status" class="live-card-status"></span>
     </div>
@@ -519,6 +518,11 @@
   <p class="hint" id="live-hint"></p>
   <p class="hint" id="live-saved" role="status"></p>
 </dialog>
+<!-- The card selector, on the dark page beside the pop-up while that is open. -->
+<nav id="live-side" class="live-side" aria-label="Choose a card">
+  <button id="live-pick" class="secondary" aria-controls="live-numbers"></button>
+  <div id="live-numbers" class="live-numbers"></div>
+</nav>
 
 <footer class="job" id="job" hidden>
   <div class="job-text"><strong id="job-kind"></strong> <span id="job-message"></span></div>

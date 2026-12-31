@@ -190,7 +190,7 @@ function followTraining(job) {
     live.kind = job.kind;
     live.rows = [];
     // The first card is chosen for the user, who can then pick another.
-    Object.assign(live, { front: null, picked: null, numbersOpen: false });
+    Object.assign(live, { front: null, picked: null });
     $("live-hint").textContent = "";
     keepTabAwake();
     if (t.since > 0) return false;
@@ -475,21 +475,41 @@ function cardButtons(box, cards, describe) {
   });
 }
 
-// The selector at the top left of the card, which unfolds into the numbers.
+// The selector at the left of the screen: a list of the cards that scrolls when
+// it is long and folds up into its top button. That choice is remembered.
 function drawCardNumbers(t, front) {
-  $("live-pick").hidden = t.members === 1;
-  const open = t.members > 1 && !!live.numbersOpen;
-  $("live-pick").textContent = `${front === "all" ? "All" : `${front} of ${t.members}`} ${open ? "◂" : "▸"}`;
+  const several = t.members > 1;
+  $("live-training").classList.toggle("with-side", several);
+  if (!several) return;
+  const open = !remember.get("cards-folded");
+  $("live-pick").textContent = `${front === "all" ? "All" : `${front} of ${t.members}`} ${open ? "▴" : "▾"}`;
+  $("live-pick").title = open ? "Fold up the list of cards" : "Show the list of cards";
   $("live-pick").setAttribute("aria-expanded", open);
-  $("live-numbers").hidden = !open;
+  const list = $("live-numbers");
+  list.hidden = !open;
   if (!open) return;
-  cardButtons($("live-numbers"), [...t.networks.map((n) => n.member), "all"], (button, card) => {
+  cardButtons(list, ["all", ...t.networks.map((n) => n.member)], (button, card) => {
     const n = t.networks[card - 1];
-    button.textContent = n ? `${card}${isOver(n) ? " ✓" : ""}` : "All";
+    if (!button.children.length) {
+      button.innerHTML =
+        '<strong></strong><span class="side-text"><span></span><span></span></span><span class="side-tick" aria-hidden="true"></span>';
+    }
+    const [name, status] = button.querySelectorAll(".side-text span");
+    button.children[0].textContent = n ? card : "All";
+    name.textContent = n ? n.name || cardName(card) : "one chart and a table";
+    status.textContent = n ? STATUS_TEXT[n.status].replace("✓ ", "") : "";
+    button.children[2].textContent = n && isOver(n) ? "✓" : "";
     button.className = n ? (isOver(n) ? "done" : n.status) : "";
     button.title = n ? `${cardName(card)}${n.name ? `: ${n.name}` : ""} (${STATUS_TEXT[n.status]})` : "Every network in one chart";
+    button.setAttribute("aria-label", button.title);
     button.setAttribute("aria-pressed", card === front);
   });
+  // Bring the card in front into view when it changes, but leave the list alone
+  // otherwise: the user may be scrolling it.
+  if (live.listed !== front) {
+    live.listed = front;
+    list.querySelector('[aria-pressed="true"]').scrollIntoView({ block: "nearest" });
+  }
 }
 
 // The edges of the next three cards of the stack; the card with all networks has none.
@@ -3297,7 +3317,8 @@ $("job-pause").onclick = pauseJob;
 $("live-pause").onclick = pauseJob;
 $("live-stop").onclick = stopJob;
 $("live-pick").onclick = () => {
-  live.numbersOpen = !live.numbersOpen;
+  remember.set("cards-folded", remember.get("cards-folded") ? null : "yes");
+  live.listed = null;
   drawCards();
 };
 $("live-collapse").onclick = closeLive;
@@ -3310,7 +3331,7 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("mousedown", (event) => {
   // A finished pop-up floats over the usable page: a click beside it closes it.
   const pop = $("live-training");
-  if (pop.open && !live.jobId && !pop.contains(event.target)) closeLive();
+  if (pop.open && !live.jobId && !pop.contains(event.target) && !$("live-side").contains(event.target)) closeLive();
 });
 
 buildSteps();

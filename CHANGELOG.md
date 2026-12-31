@@ -37,7 +37,8 @@ The release checklist is in
   can differ. A run paused by an older version still resumes, one network at a
   time.
 - **The live training window has a card for every network.** The cards lie in a
-  stack; a button at the top left unfolds into their numbers. The card in front
+  stack, and a list down the left side of the screen, which scrolls and folds
+  up, brings one to the front. The card in front
   shows that network's losses, learning rate, lowest validation loss and early
   stopping count, and turns green when the network has finished or stopped
   early. **All** shows one coloured validation line per network, with a table.
