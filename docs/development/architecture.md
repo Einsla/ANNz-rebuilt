@@ -89,7 +89,7 @@ Default `Documents/Galaxy Neural Network Analysis/workspace`, changeable with
 | `candidates/` | one JSON result per compared network, reused by later comparisons; kept by `/api/reset` |
 | `quality.csv`, `correlations.csv` | Check the data results |
 | `training_run.zip` | the unfinished training run, while there is one |
-| `predictions/` | prediction CSVs and full-PDF CSVs |
+| `predictions/` | prediction CSVs and full-PDF CSVs, kept by `/api/reset`; `made_with.json` holds the SHA-256 of the model behind each file, and `/api/state` lists only those of the current model |
 
 ## Saved-format versions
 

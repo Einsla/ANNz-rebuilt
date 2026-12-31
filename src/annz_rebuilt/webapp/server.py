@@ -469,7 +469,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         has_model = ws.has_checkpoint
         architecture = ws.architecture()
         trained_mode = training_mode_from_config(ws.state["training_config"])
-        predictions_folder = ws.folder / "predictions"
+        predictions, pdf_files, other_predictions = ws.prediction_files()
         app.state.page_shown.set()
         return JSONResponse(
             clean_json(
@@ -536,14 +536,11 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                         else None
                         for name, file_name in TABLE_FILES.items()
                     },
-                    "predictions": sorted(
-                        (p.name for p in predictions_folder.glob("predictions_*.csv")),
-                        reverse=True,
-                    ),
+                    # Only the files made with the current model.
+                    "predictions": predictions,
                     # The curves of every object, next to predictions_<same time>.
-                    "pdf_files": sorted(
-                        p.name for p in predictions_folder.glob("pdf_*.csv")
-                    ),
+                    "pdf_files": pdf_files,
+                    "other_predictions": other_predictions,
                     "job": jobs.snapshot(),
                     "unfinished_training": unfinished_training(),
                     "device": device_state(wait=False),
@@ -1630,7 +1627,8 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         name = Path(file.filename or "catalogue.csv").name
         if not name.lower().endswith((".csv", ".tsv")):
             fail("Upload a .csv or .tsv file with a header row.")
-        folder = ws.folder / "predictions"
+        folder = ws.predictions_folder
+        fingerprint = ws.model_fingerprint
         handle_number, upload_name = tempfile.mkstemp(
             dir=folder, prefix="input_", suffix=Path(name).suffix
         )
@@ -1666,6 +1664,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     result = write_predictions_csv(*target, **common)
             finally:
                 upload.unlink(missing_ok=True)
+            ws.record_predictions([output.name], fingerprint)
             examples = result.pop("density_examples", [])
             if mixture:
                 with ws.lock:
@@ -1685,7 +1684,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         return jobs.start("predict", work)
 
     def prediction_file(name: str) -> Path:
-        path = ws.folder / "predictions" / Path(name).name
+        path = ws.predictions_folder / Path(name).name
         if not path.name.startswith(("predictions_", "pdf_")) or not path.exists():
             fail("Prediction file not found.", 404)
         return path

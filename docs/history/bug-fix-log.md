@@ -12,6 +12,7 @@ recorded" or "not known", never guessed.
 
 | No. | Reported | Fixed | Bug | Status |
 |---|---|---|---|---|
+| [9](#9-old-prediction-files-shown-with-another-model) | 2026-12-31 12:21 | 2026-12-31 12:24 | Old prediction files shown with another model | On branch `fix/predictions-per-model` |
 | [8](#8-learning-rate-stayed-high-with-a-negative-loss) | 2026-12-29 15:56 | 2026-12-29 16:01 | Learning rate stayed high with a negative loss | Fixed in 5.13.0 |
 | [7](#7-blank-page-when-started-from-the-launcher) | 2026-12-28 18:57 | 2026-12-28 19:02 | Blank page when started from the launcher | Fixed in 5.12.0 |
 | [6](#6-page-updates-did-not-show-without-ctrlf5) | 2026-12-28 17:55 | 2026-12-28 17:58 | Page updates did not show without Ctrl+F5 | Fixed in 5.12.0 |
@@ -26,6 +27,25 @@ the changelog and the commits. Bugs that were fixed before the version
 containing them was released are not listed.
 
 ## Reports
+
+### 9. Old prediction files shown with another model
+
+- **Reported:** 2026-12-31 12:21
+- **Fixed:** 2026-12-31 12:24
+- **Status:** on branch `fix/predictions-per-model`
+- **What went wrong:** the Predict step still listed the prediction files of the
+  earlier project after a new project was created. The same happened after
+  another catalogue was uploaded or another model was trained or opened.
+- **Cause:** prediction files are kept on purpose when a new project starts, and
+  the page listed every file in the folder. Nothing recorded which model a file
+  came from.
+- **Fix:** the app records the fingerprint (SHA-256) of the model behind each
+  prediction file and lists only the files of the current model. A model belongs
+  to one catalogue, so another catalogue hides them too. No file is deleted, and
+  opening the model or project again lists its files again. Files from older
+  versions count as the current model's if they were written after it was saved.
+- **Commit:** [bde98b4](https://github.com/Einsla/ANNz-rebuilt/commit/bde98b4)
+  (with tests)
 
 ### 8. Learning rate stayed high with a negative loss
 

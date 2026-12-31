@@ -19,7 +19,7 @@ reports and prediction files in
 restarting the app does not lose them.
 
 **Train a new model** on the start screen clears the workspace after asking
-(earlier prediction files and saved candidate results are kept). To keep a model for later, download it
+(prediction files and saved candidate results stay on disk). To keep a model for later, download it
 in the Save step first.
 
 ## The start screen
@@ -329,6 +329,11 @@ needed. Files are saved in the workspace `predictions` folder and listed for
 download. Rows with missing or invalid inputs are skipped. The columns are
 described in [saved files](saved-files.md#prediction-csv).
 
+The list shows only the files made with the current model, and so with the
+catalogue it was trained on. After a new project, another catalogue or new
+training it starts empty. The older files stay in the `predictions` folder, and
+are listed again when you open the model or project they were made with.
+
 With **mixture** output the page then says how many objects have more than one
 peak and draws the PDFs of the first four of them. The solid line marks the
 prediction (the most probable peak) and the dotted line the mean. Type a
@@ -343,7 +348,7 @@ into graphs. Open it with the **PDF graph viewer** button at the top of the
 app, which is always available, or from **view the graphs** beside a file in
 the Predict step. It needs no trained model and no finished steps.
 
-1. Pick a file the app has written, or open one from your computer.
+1. Pick a file the app has written with the current model, or open one from your computer.
 2. Type a catalogue row, or go through the galaxies with **Previous** and
    **Next**.
 

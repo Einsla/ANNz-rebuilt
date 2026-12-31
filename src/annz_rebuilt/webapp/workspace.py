@@ -14,7 +14,10 @@ Folder layout (all files are optional until the step that creates them)::
     optimisation.csv    ranked activation-search results
     quality.csv         data-quality summary from the analysis step
     correlations.csv    exploratory correlation matrix
-    predictions/        prediction CSV files written by the predict step
+    predictions/        prediction CSV files written by the predict step (kept
+                        on reset), and made_with.json: the fingerprint of the
+                        model behind each file, so that only the files of the
+                        current model are listed
     candidates/         one JSON result per compared candidate network, reused
                         when the same comparison is run again (kept on reset)
     training_run.zip    a training run that is not finished yet, saved while it
@@ -125,6 +128,9 @@ DEFAULT_STATE: dict[str, Any] = {
 # Per-computer settings (compute device), kept apart from the analysis state.
 PREFERENCES_FILE = "preferences.json"
 
+# In predictions/: {"predictions_<time>.csv": SHA-256 of the model's checkpoint}.
+MADE_WITH_FILE = "made_with.json"
+
 # Table files kept next to state.json, by their name in the API.
 TABLE_FILES = {
     "history": "history.csv",
@@ -180,6 +186,8 @@ class Workspace:
                     self._migrate_auto_activations()
             except (OSError, json.JSONDecodeError, TypeError, ValueError):
                 pass  # A damaged state file just means starting fresh.
+        self._model_fingerprint: tuple[tuple[int, int], str] | None = None
+        self._claim_older_predictions()
 
     def _migrate_auto_activations(self) -> None:
         """Turn "Auto" layers (5.4.0 to 5.7.0) into ordinary choices.
@@ -219,6 +227,8 @@ class Workspace:
             for item in self.folder.iterdir():
                 # Saved candidate results are keyed by the catalogue's
                 # fingerprint, so they stay valid for a later analysis.
+                # Prediction files are kept too, but listed only with the
+                # model that made them (see prediction_files).
                 if item.name in ("predictions", "candidates", PREFERENCES_FILE):
                     continue
                 if item.is_dir():
@@ -332,6 +342,85 @@ class Workspace:
             path.unlink(missing_ok=True)
         else:
             path.write_bytes(blob)
+
+    # -- prediction files --------------------------------------------------------
+
+    @property
+    def predictions_folder(self) -> Path:
+        return self.folder / "predictions"
+
+    @property
+    def model_fingerprint(self) -> str | None:
+        """SHA-256 of the trained model, or None without one.
+
+        A model is trained on one catalogue, so this stands for both. Saving
+        and reopening a model or a project does not change it.
+        """
+        path = self.folder / "checkpoint.bin"
+        with self.lock:
+            try:
+                info = path.stat()
+                version = (info.st_mtime_ns, info.st_size)
+                # Read again only when the file changed: the page asks often.
+                if not self._model_fingerprint or self._model_fingerprint[0] != version:
+                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                    self._model_fingerprint = (version, digest)
+            except FileNotFoundError:
+                return None
+            return self._model_fingerprint[1]
+
+    def _made_with(self) -> dict[str, str]:
+        try:
+            saved = json.loads(
+                (self.predictions_folder / MADE_WITH_FILE).read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            return {}
+        return saved if isinstance(saved, dict) else {}
+
+    def record_predictions(self, names: list[str], fingerprint: str) -> None:
+        """Remember which model made these predictions_<time>.csv files."""
+        with self.lock:
+            path = self.predictions_folder / MADE_WITH_FILE
+            made_with = {**self._made_with(), **dict.fromkeys(names, fingerprint)}
+            temporary = path.with_name(path.name + ".tmp")
+            temporary.write_text(json.dumps(made_with, indent=2), encoding="utf-8")
+            temporary.replace(path)
+
+    def _claim_older_predictions(self) -> None:
+        """Match files from versions that did not record the model, once.
+
+        checkpoint.bin is written whenever the model changes, so files written
+        after it came from the current model. The model of older files is not
+        known, so they are not listed.
+        """
+        checkpoint = self.folder / "checkpoint.bin"
+        if (
+            self.predictions_folder / MADE_WITH_FILE
+        ).exists() or not checkpoint.exists():
+            return
+        since = checkpoint.stat().st_mtime
+        names = [
+            path.name
+            for path in self.predictions_folder.glob("predictions_*.csv")
+            if path.stat().st_mtime >= since
+        ]
+        self.record_predictions(names, self.model_fingerprint)
+
+    def prediction_files(self) -> tuple[list[str], list[str], int]:
+        """The current model's prediction files (newest first), their full-PDF
+        files, and how many prediction files belong to other models."""
+        names = [p.name for p in self.predictions_folder.glob("predictions_*.csv")]
+        model = self.model_fingerprint if names else None
+        made_with = self._made_with() if model else {}
+        listed = (
+            sorted((n for n in names if made_with.get(n) == model), reverse=True)
+            if model
+            else []
+        )
+        pdfs = sorted(n.replace("predictions_", "pdf_", 1) for n in listed)
+        pdfs = [n for n in pdfs if (self.predictions_folder / n).exists()]
+        return listed, pdfs, len(names) - len(listed)
 
     def clear_model(self) -> None:
         """Drop the trained model and its reports (after settings change)."""
