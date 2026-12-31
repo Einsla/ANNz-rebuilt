@@ -12,7 +12,7 @@ recorded" or "not known", never guessed.
 
 | No. | Reported | Fixed | Bug | Status |
 |---|---|---|---|---|
-| [9](#9-old-prediction-files-shown-with-another-model) | 2026-12-31 12:21 | 2026-12-31 12:24 | Old prediction files shown with another model | On branch `fix/predictions-per-model` |
+| [9](#9-old-prediction-files-shown-with-another-model) | 2026-12-31 12:21 | 2026-12-31 12:24 | Old prediction files shown with another model | On `main`, not in a numbered version yet |
 | [8](#8-learning-rate-stayed-high-with-a-negative-loss) | 2026-12-29 15:56 | 2026-12-29 16:01 | Learning rate stayed high with a negative loss | Fixed in 5.13.0 |
 | [7](#7-blank-page-when-started-from-the-launcher) | 2026-12-28 18:57 | 2026-12-28 19:02 | Blank page when started from the launcher | Fixed in 5.12.0 |
 | [6](#6-page-updates-did-not-show-without-ctrlf5) | 2026-12-28 17:55 | 2026-12-28 17:58 | Page updates did not show without Ctrl+F5 | Fixed in 5.12.0 |
@@ -32,7 +32,7 @@ containing them was released are not listed.
 
 - **Reported:** 2026-12-31 12:21
 - **Fixed:** 2026-12-31 12:24
-- **Status:** on branch `fix/predictions-per-model`
+- **Status:** on `main`, not in a numbered version yet
 - **What went wrong:** the Predict step still listed the prediction files of the
   earlier project after a new project was created. The same happened after
   another catalogue was uploaded or another model was trained or opened.
