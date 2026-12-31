@@ -327,11 +327,47 @@ td:first-child, th:first-child { text-align: left; }
 .live-figures { display: flex; flex-wrap: wrap; gap: 0.6rem 2.2rem; margin: 0.6rem 0; }
 .live-figures dt { color: var(--muted); font-size: 0.8rem; }
 .live-figures dd { margin: 0.1rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.live .chart { min-height: 17rem; }
-.chart .earlier { opacity: 0.25; }
-.live-networks { max-height: 15rem; overflow: auto; margin-top: 0.4rem; }
+.live .chart { min-height: 15rem; }
+/* The stack of cards: one card in front, the edges of the next ones below it.
+   The card of a network that is done turns green. */
+.live-card {
+  position: relative; z-index: 4; box-sizing: border-box; min-height: 28rem; margin: 0; padding: 0.8rem 1rem 0.3rem; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--paper); box-shadow: 0 4px 14px rgba(12, 18, 34, 0.12);
+}
+.live-card.done { border: 2px solid var(--good); padding: calc(0.8rem - 1px) calc(1rem - 1px) calc(0.3rem - 1px); }
+.live-card.done, .live-behind .done, .live-numbers .done { background: #eaf6ef; }
+.live-card.turned { animation: live-card-in 0.22s ease-out; }
+@keyframes live-card-in { from { transform: translateY(0.9rem); opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .live-card.turned { animation: none; } }
+.live-card-head { display: flex; align-items: center; gap: 0.5rem 0.7rem; flex-wrap: wrap; }
+.live-card-head h3 { margin: 0; }
+.live-card-status { margin-left: auto; font-weight: 600; font-size: 0.9rem; color: var(--muted); }
+.live-card.done .live-card-status { color: var(--good); }
+.live-card-head #live-pick { margin: 0; padding: 0.3rem 0.7rem; }
+.live-numbers { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.live-numbers button {
+  margin: 0; min-width: 2.1rem; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.live-numbers button:hover { border-color: var(--accent); }
+.live-numbers .done { border-color: var(--good); color: var(--good); }
+.live-numbers .waiting { border-style: dashed; color: var(--muted); }
+.live-numbers [aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.live-behind { display: flex; flex-direction: column; align-items: center; margin-bottom: 0.7rem; }
+.live-behind button {
+  position: relative; display: flex; justify-content: space-between; gap: 1rem; box-sizing: border-box; margin: -0.5rem 0 0; padding: 0.75rem 1rem 0.3rem;
+  border: 1px solid var(--line); border-radius: 0 0 12px 12px; background: var(--paper); color: var(--muted);
+  font-size: 0.8rem; font-weight: 400; box-shadow: 0 4px 10px rgba(12, 18, 34, 0.08);
+}
+.live-behind button:nth-child(1) { z-index: 3; width: 97%; }
+.live-behind button:nth-child(2) { z-index: 2; width: 94%; }
+.live-behind button:nth-child(3) { z-index: 1; width: 91%; }
+.live-behind button:hover { color: var(--ink); }
+.live-behind .done { border-color: var(--good); color: var(--good); }
+.live-behind span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-behind span:last-child { flex: none; }
+.live-networks { max-height: 13rem; overflow: auto; margin-top: 0.4rem; }
 .live-networks td:nth-child(2), .live-networks th:nth-child(2) { text-align: left; }
-.live-networks tr.chosen { background: #eaf0fd; }
 .live-networks .network-button {
   display: inline-flex; align-items: center; gap: 0.45rem; margin: 0; padding: 0.1rem 0.35rem;
   border: 0; background: none; box-shadow: none; color: var(--ink); font: inherit; cursor: pointer;

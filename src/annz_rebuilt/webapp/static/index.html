@@ -490,17 +490,31 @@
     <div><dt>Epoch</dt><dd id="live-epoch"></dd></div>
     <div><dt>Time left</dt><dd id="live-left"></dd></div>
     <div><dt>Time so far</dt><dd id="live-elapsed"></dd></div>
-    <div class="live-one"><dt>Lowest validation loss</dt><dd id="live-best"></dd></div>
-    <div class="live-one"><dt>Early stopping</dt><dd id="live-stopping"></dd></div>
-    <div class="live-one"><dt>Learning rate</dt><dd id="live-rate"></dd></div>
   </dl>
-  <div id="live-chart" class="chart"></div>
-  <div id="live-networks" class="live-networks" hidden>
-    <table>
-      <thead><tr><th>Network</th><th>Status</th><th>Epoch</th><th>Lowest validation loss</th><th>Learning rate</th><th>Epochs without improvement</th></tr></thead>
-      <tbody id="live-networks-rows"></tbody>
-    </table>
+  <!-- One card per network, stacked; the numbers bring a card to the front. -->
+  <div id="live-card" class="live-card" role="group" aria-labelledby="live-card-title">
+    <div class="live-card-head">
+      <button id="live-pick" class="secondary" aria-expanded="false" aria-controls="live-numbers"></button>
+      <div id="live-numbers" class="live-numbers" role="group" aria-label="Choose a card" hidden></div>
+      <h3 id="live-card-title"></h3>
+      <span id="live-card-status" class="live-card-status"></span>
+    </div>
+    <dl class="live-figures" id="live-card-figures">
+      <div><dt>Epoch</dt><dd id="live-card-epoch"></dd></div>
+      <div><dt>Lowest validation loss</dt><dd id="live-best"></dd></div>
+      <div><dt>Early stopping</dt><dd id="live-stopping"></dd></div>
+      <div><dt>Learning rate</dt><dd id="live-rate"></dd></div>
+    </dl>
+    <div id="live-chart" class="chart"></div>
+    <div id="live-networks" class="live-networks" hidden>
+      <table>
+        <thead><tr><th id="live-networks-label">Network</th><th>Status</th><th>Epoch</th><th>Lowest validation loss</th><th>Learning rate</th><th>No improvement for</th></tr></thead>
+        <tbody id="live-networks-rows"></tbody>
+      </table>
+    </div>
+    <p class="hint" id="live-card-hint"></p>
   </div>
+  <div id="live-behind" class="live-behind"></div>
   <p class="hint" id="live-hint"></p>
   <p class="hint" id="live-saved" role="status"></p>
 </dialog>

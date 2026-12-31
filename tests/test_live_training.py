@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from annz_rebuilt.webapp.live import TrainingProgress
+from annz_rebuilt.webapp.live import CandidateProgress, TrainingProgress
 
 
 class Clock:
@@ -95,6 +95,21 @@ def _round(progress, epoch, members, last=()):
         )
 
 
+def test_networks_of_an_older_saved_run_come_from_its_points():
+    clock = Clock()
+    progress = TrainingProgress(3, 100, can_stop_early=True, clock=clock)
+    _train(progress, clock, 1, 20)
+    _train(progress, clock, 2, 5)
+    saved = progress.export()
+    del saved["networks"]
+    resumed = TrainingProgress(3, 100, can_stop_early=True, clock=clock)
+    resumed.restore(saved)
+    networks = resumed.snapshot()["networks"]
+    assert [n["status"] for n in networks] == ["stopped_early", "training", "waiting"]
+    assert [n["epoch"] for n in networks] == [20, 5, 0]
+    assert networks[0]["lowest"] == pytest.approx(1.1 / 20)
+
+
 def test_networks_trained_at_the_same_time():
     clock = Clock()
     progress = TrainingProgress(
@@ -120,3 +135,60 @@ def test_networks_trained_at_the_same_time():
     # The last networks stop before the limit: the job is over.
     _round(resumed, 5, (1, 3), last=(1, 3))
     assert resumed.fraction == 1.0
+
+
+def _candidate_round(progress, epoch, numbers, last=()):
+    for number in numbers:
+        progress.add_epoch(
+            {
+                "candidate": number,
+                "epoch": epoch,
+                "training_loss": 1.0,
+                "validation_loss": number + 1.0 / epoch,
+                "learning_rate": 0.001,
+                "epochs_without_improvement": 0,
+                "last": number in last,
+            }
+        )
+
+
+def test_candidates_wait_for_their_group_and_saved_results_count_as_done():
+    clock = Clock()
+    saved = {"validation_loss": 0.5, "best_epoch": 7, "epochs_run": 9}
+    progress = CandidateProgress(
+        ["a", "b", "c", "d"],
+        10,
+        groups=[[1, 4], [3]],
+        saved={2: saved},
+        can_stop_early=True,
+        patience=5,
+        clock=clock,
+    )
+
+    def statuses():
+        return [n["status"] for n in progress.snapshot()["networks"]]
+
+    assert statuses() == ["training", "saved", "waiting", "training"]
+    assert progress.fraction == pytest.approx(1 / 4)
+    for epoch in (1, 2):
+        clock.now += 2.0
+        _candidate_round(progress, epoch, (1, 4), last=(4,) if epoch == 2 else ())
+    now = progress.snapshot()
+    assert statuses() == ["training", "saved", "waiting", "stopped_early"]
+    assert progress.fraction == pytest.approx((1 + 2 * 0.5) / 4)
+    # 8 epochs of this group and 10 of the next one, at most.
+    assert now["seconds_left"] == pytest.approx(18 * 2) and now["is_limit"]
+    assert (now["networks"][1]["lowest"], now["networks"][1]["lowest_epoch"]) == (
+        0.5,
+        7,
+    )
+    assert [n["name"] for n in now["networks"]] == ["a", "b", "c", "d"]
+
+    _candidate_round(progress, 3, (1,), last=(1,))
+    _candidate_round(progress, 1, (3,))
+    now = progress.snapshot()
+    assert statuses() == ["stopped_early", "saved", "training", "stopped_early"]
+    assert (now["epoch"], now["finished"]) == (1, 3)
+    assert now["seconds_left"] is None  # the new group has its own speed
+    _candidate_round(progress, 2, (3,), last=(3,))
+    assert progress.fraction == 1.0

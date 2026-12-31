@@ -343,6 +343,8 @@ def run_candidate_search(
     patience: int | None = 10,
     separator: str = ",",
     device: str = "auto",
+    on_plan: Callable[[list[tuple], list[list[int]], dict[int, dict]], None]
+    | None = None,
     on_candidate: Callable[[int, int, tuple, tuple, float, bool], None] | None = None,
     on_epoch: Callable[[dict], None] | None = None,
     lr_scheduler: dict | None = None,
@@ -359,6 +361,9 @@ def run_candidate_search(
     search settings below are always added to it).
     Networks with the same number of layers and similar sizes are trained at
     the same time; every result is saved as soon as its network has finished.
+    on_plan(networks, groups, saved) is called once before the training: every
+    (hidden layers, activations, learning rate), the indexes that train together
+    in the order of training, and the reused results by index.
     Returned keys: results (DataFrame ranked by validation loss, with a
     "result" column saying "saved" or "trained"), hidden_layers,
     hidden_activations and learning_rate of the winner, best_validation_loss,
@@ -448,6 +453,9 @@ def run_candidate_search(
         )
 
     to_train = [index for index in range(len(planned)) if index not in outcomes]
+    groups = _groups({index: architecture_of(index) for index in to_train})
+    if on_plan:
+        on_plan(planned, groups, dict(outcomes))
     if to_train:
         training_data = load_training_data(
             source,
@@ -456,7 +464,6 @@ def run_candidate_search(
             device=device,
             noise_columns=training_options.get("input_noise_columns"),
         )
-    groups = _groups({index: architecture_of(index) for index in to_train})
     for group in groups:
 
         def candidate_epoch(position, event, group=group):
