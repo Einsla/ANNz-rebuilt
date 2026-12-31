@@ -393,6 +393,7 @@ def train_model(
     on_run_state: Callable[[dict], None] | None = None,
     resume_state: dict | None = None,
     early_stopping_min_improvement: float = 0.0,
+    early_stopping_after_min_lr: bool = False,
     training_data: TrainingData | None = None,
 ) -> dict:
     """Check the settings, then train the network with Adam.
@@ -424,6 +425,12 @@ def train_model(
         the lowest loss is kept either way. The on_epoch event holds the count
         as "epochs_without_improvement".
 
+    early_stopping_after_min_lr - with the scheduler, count only the epochs
+        trained at its minimum learning rate, so a network cannot stop while
+        the rate can still drop. Until then "epochs_without_improvement" is
+        None. A constant learning rate is counted from the start. Expect many
+        more epochs; the limit set by epochs still holds.
+
     on_run_state - called after every epoch (after on_epoch) with everything
         needed to carry on from there: the latest and the best weights and the
         early-stopping count. Raise an exception in it to pause the run.
@@ -444,6 +451,7 @@ def train_model(
         learning_rate=learning_rate,
         early_stopping_patience=early_stopping_patience,
         early_stopping_min_improvement=early_stopping_min_improvement,
+        early_stopping_after_min_lr=early_stopping_after_min_lr,
         input_noise_columns=input_noise_columns,
         mse_warmup_epochs=mse_warmup_epochs,
         beta_nll=beta_nll,
@@ -474,6 +482,7 @@ def _checked_settings(
     learning_rate: float,
     early_stopping_patience: int | None = None,
     early_stopping_min_improvement: float = 0.0,
+    early_stopping_after_min_lr: bool = False,
     input_noise_columns: dict[str, str] | None = None,
     mse_warmup_epochs: int = 0,
     beta_nll: float = 0.0,
@@ -521,6 +530,7 @@ def _checked_settings(
         "learning_rate": learning_rate,
         "early_stopping_patience": early_stopping_patience,
         "early_stopping_min_improvement": float(early_stopping_min_improvement),
+        "early_stopping_after_min_lr": bool(early_stopping_after_min_lr),
         "input_noise_columns": input_noise_columns,
         "mse_warmup_epochs": int(mse_warmup_epochs),
         "beta_nll": float(beta_nll),
@@ -557,7 +567,14 @@ def normalise_lr_scheduler(settings: dict | None, learning_rate: float) -> dict 
 
 
 def _make_lr_scheduler(
-    torch, optimizer, settings, saved_state, *, has_validation, early_stopping_patience
+    torch,
+    optimizer,
+    settings,
+    saved_state,
+    *,
+    has_validation,
+    early_stopping_patience,
+    early_stopping_after_min_lr=False,
 ):
     """Build the optional ReduceLROnPlateau scheduler.
 
@@ -578,6 +595,7 @@ def _make_lr_scheduler(
         return None, notes
     if (
         early_stopping_patience is not None
+        and not early_stopping_after_min_lr
         and settings["patience"] >= early_stopping_patience
     ):
         message = (
@@ -616,6 +634,18 @@ def _step_lr_scheduler(scheduler, validation_loss) -> None:
     best = scheduler.best
     scheduler.threshold = 1e-4 * abs(best) if np.isfinite(best) else 0.0
     scheduler.step(validation_loss)
+
+
+def _at_minimum_lr(scheduler) -> bool:
+    """True when the scheduler cannot lower the learning rate any further.
+
+    It skips a drop that is no larger than its ``eps``, so the last rate can be
+    slightly above the minimum. The same test is used here.
+    """
+    return all(
+        group["lr"] - max(group["lr"] * scheduler.factor, min_lr) <= scheduler.eps
+        for group, min_lr in zip(scheduler.optimizer.param_groups, scheduler.min_lrs)
+    )
 
 
 def _check_adam_settings(learning_rate, early_stopping_patience, preparation) -> None:
@@ -764,14 +794,15 @@ class _PatienceCounter:
         self.reference = reference if reference is not None else float("inf")
         self.count = count
 
-    def add(self, score) -> None:
+    def add(self, score, counting=True) -> None:
+        """Take in an epoch's score. Without ``counting`` the count stays 0."""
         if score is None:
             return
         gain = self.reference - score
         if gain > 0 and gain >= self.min_improvement:
             self.reference = score
             self.count = 0
-        else:
+        elif counting:
             self.count += 1
 
 
@@ -832,6 +863,7 @@ class _AdamRun:
             start["lr_scheduler_state"],
             has_validation=preparation.validation_fraction > 0,
             early_stopping_patience=settings["early_stopping_patience"],
+            early_stopping_after_min_lr=settings["early_stopping_after_min_lr"],
         )
         self._latest = start["checkpoint"]
         self.completed_epoch = start["epoch"]
@@ -911,6 +943,12 @@ class _AdamRun:
             )
             record["validation_mse"] = validation_mse
         self.history.append(record)
+        # Judged by the rate this epoch was trained with, before any drop.
+        counting = (
+            not settings["early_stopping_after_min_lr"]
+            or self.scheduler is None
+            or _at_minimum_lr(self.scheduler)
+        )
         if self.scheduler is not None and not warmup and validation_loss is not None:
             # Lowers the learning rate if the validation loss has plateaued.
             _step_lr_scheduler(self.scheduler, validation_loss)
@@ -930,7 +968,7 @@ class _AdamRun:
             # Warm-start epochs are never selected and never count down.
             self._best.offer(epoch, validation_loss, self._latest)
             if settings["early_stopping_patience"] is not None:
-                self._waiting.add(validation_loss)
+                self._waiting.add(validation_loss, counting)
         if self._on_epoch:
             self._on_epoch(
                 {
@@ -938,7 +976,9 @@ class _AdamRun:
                     "checkpoint_bytes": self._latest,
                     "device": str(self._device),
                     "data_location": self._data_location,
-                    "epochs_without_improvement": self._waiting.count,
+                    "epochs_without_improvement": self._waiting.count
+                    if counting
+                    else None,
                     "last": self.next_epoch is None,
                 }
             )
@@ -1030,7 +1070,8 @@ def _train_adam(
     update the weights, (2) score the network on the validation split,
     (3) remember the best-scoring weights, (4) optionally stop early when the
     validation score has not improved by `early_stopping_min_improvement` for
-    `early_stopping_patience` epochs.
+    `early_stopping_patience` epochs (with `early_stopping_after_min_lr`, only
+    epochs at the scheduler's minimum learning rate count).
     With the optional scheduler, step (2) is also used to lower the learning
     rate when the validation score stops improving.
 

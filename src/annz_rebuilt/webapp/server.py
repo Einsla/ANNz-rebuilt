@@ -245,6 +245,7 @@ DEFAULT_TRAINING = {
     "learning_rate": 0.001,
     "early_stopping_patience": 30,
     "early_stopping_min_improvement": 0.0001,
+    "early_stopping_after_min_lr": False,
 }
 
 
@@ -263,6 +264,8 @@ class TrainBody(BaseModel):
     early_stopping_min_improvement: float = Field(
         DEFAULT_TRAINING["early_stopping_min_improvement"], ge=0, le=1
     )
+    # Count only epochs at the scheduler's minimum learning rate.
+    early_stopping_after_min_lr: bool = DEFAULT_TRAINING["early_stopping_after_min_lr"]
 
 
 class EvaluateBody(BaseModel):
@@ -1291,6 +1294,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "early_stopping_min_improvement": settings.get(
                         "min_improvement", 0.0
                     ),
+                    "early_stopping_after_min_lr": settings.get("after_min_lr", False),
                 },
                 "input_noise": bool(settings["noise"]),
             }
@@ -1361,6 +1365,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 "scheduler": scheduler,
                 "patience": patience,
                 "min_improvement": body.early_stopping_min_improvement,
+                "after_min_lr": body.early_stopping_after_min_lr,
                 "start_notes": start_notes,
             }
         )
@@ -1381,6 +1386,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         noise, options = settings["noise"], settings["options"]
         scheduler, patience = settings["scheduler"], settings["patience"]
         min_improvement = settings.get("min_improvement", 0.0)
+        after_min_lr = settings.get("after_min_lr", False)
 
         def work(runner):
             try:
@@ -1396,6 +1402,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 can_stop_early=patience is not None,
                 patience=patience,
                 min_improvement=min_improvement,
+                after_min_lr=after_min_lr and scheduler is not None,
                 together=mode != "single" and trains_together(members, saved_state),
             )
             if saved_live:
@@ -1449,6 +1456,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     lr_scheduler=scheduler,
                     early_stopping_patience=patience,
                     early_stopping_min_improvement=min_improvement,
+                    early_stopping_after_min_lr=after_min_lr,
                     on_run_state=on_run_state,
                     resume_state=saved_state["current"] if saved_state else None,
                 )
@@ -1468,6 +1476,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     lr_scheduler=scheduler,
                     early_stopping_patience=patience,
                     early_stopping_min_improvement=min_improvement,
+                    early_stopping_after_min_lr=after_min_lr,
                     on_run_state=on_run_state,
                     resume_state=saved_state,
                     **options,
@@ -1485,6 +1494,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "additional_epochs": epochs,
                     "early_stopping_patience": patience,
                     "early_stopping_min_improvement": min_improvement,
+                    "early_stopping_after_min_lr": after_min_lr,
                     "committee_size": members,
                     "committee_enabled": mode != "single",
                     "committee_type": mode if mode != "single" else None,

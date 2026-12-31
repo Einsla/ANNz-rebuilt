@@ -340,6 +340,10 @@
             <input type="number" id="learning-rate" step="0.0001" min="0.000001"></label>
           <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
         </div>
+        <div class="row">
+          <label><input type="checkbox" id="stop-after-min-lr"> Start the early-stopping count at the minimum learning rate</label>
+        </div>
+        <p class="hint">A network then cannot stop while the scheduler below can still lower its learning rate. Training takes many more epochs.</p>
         <div class="gaussian-only">
           <h3>Gaussian training safeguards</h3>
           <div class="row" id="safeguards">

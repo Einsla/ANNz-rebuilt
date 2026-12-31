@@ -110,6 +110,7 @@ def test_page_and_empty_state_are_served(client):
         "learning_rate": 0.001,
         "early_stopping_patience": 30,
         "early_stopping_min_improvement": 0.0001,
+        "early_stopping_after_min_lr": False,
     }
     error = client.post("/api/prepare", json={})
     assert error.status_code == 400 and "Upload" in error.json()["detail"]

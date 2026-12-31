@@ -162,6 +162,8 @@ the web page):
   `early_stopping_min_improvement` above 0, the count restarts only when the
   loss is at least that much below its value at the last restart, so tiny gains
   cannot keep a run going. `_BestModelTracker` still keeps the lowest loss.
+  With `early_stopping_after_min_lr=True` only epochs at the scheduler's minimum
+  learning rate count, so every drop of the rate gets its chance first.
 
 ### Learning-rate scheduler
 

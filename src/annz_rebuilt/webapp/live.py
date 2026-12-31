@@ -33,6 +33,7 @@ class TrainingProgress:
     limit until one network has finished; after that, the remaining networks
     are assumed to need as many epochs as the finished ones did on average.
     ``patience`` and ``min_improvement`` are its settings, shown with the count.
+    With ``after_min_lr`` there is no count until the minimum learning rate.
 
     With ``together`` all networks are trained at the same time: every epoch
     brings one event for each network still in training. The job then lasts as
@@ -48,6 +49,7 @@ class TrainingProgress:
         can_stop_early: bool = False,
         patience: int | None = None,
         min_improvement: float = 0.0,
+        after_min_lr: bool = False,
         together: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -58,6 +60,7 @@ class TrainingProgress:
         self._can_stop_early = can_stop_early
         self._patience = patience
         self._min_improvement = min_improvement
+        self._after_min_lr = after_min_lr
         self._together = together
         self._networks: list[dict[str, Any]] = [
             {
@@ -252,6 +255,7 @@ class TrainingProgress:
                 "can_stop_early": self._can_stop_early,
                 "patience": self._patience,
                 "min_improvement": self._min_improvement,
+                "after_min_lr": self._after_min_lr,
                 "epochs_without_improvement": self._waited,
                 "elapsed": now - self._started,
                 "seconds_left": seconds_left,

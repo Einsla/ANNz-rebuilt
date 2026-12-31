@@ -20,6 +20,15 @@ The release checklist is in
 
 ## [Unreleased]
 
+### Added
+- **Start the early-stopping count at the minimum learning rate** (Train step,
+  Advanced settings, off by default; API: `early_stopping_after_min_lr` on
+  `/api/train`). A network then cannot stop while the scheduler can still lower
+  its learning rate: the count of 30 epochs starts once the rate is at its
+  minimum. Training takes many more epochs. The live window says "waits for the
+  minimum learning rate" until then. Each network of a committee follows its own
+  rate, and a paused run resumes with the setting it started with.
+
 ### Changed
 - **Training reads the catalogue once instead of twice in every epoch.** The
   training and validation rows are filtered and scaled once, then kept in GPU

@@ -415,7 +415,7 @@ function drawCards(t = live.shown, finished = live.over) {
   $("live-stopping").textContent = !t.patience
     ? "off"
     : network.waited === null
-      ? network.status === "saved" ? "" : "not yet"
+      ? network.status === "saved" ? "" : t.after_min_lr && network.epoch ? "waits for the minimum learning rate" : "not yet"
       : `${network.waited} of ${t.patience} epochs without improvement`;
   $("live-rate").textContent = rateText(network) || (network.status === "saved" ? "" : "not yet");
   // A saved result has no curve, count or current learning rate to show.
@@ -517,7 +517,7 @@ function drawNetworkTable(t) {
         `<td>${STATUS_TEXT[n.status]}</td><td>${n.epoch || ""}</td>` +
         `<td>${n === best ? `<strong>${lowest}</strong>` : lowest}</td>` +
         `<td>${rateText(n)}</td>` +
-        `<td>${!t.patience ? "off" : n.waited === null ? "" : `${n.waited} of ${t.patience}`}</td></tr>`
+        `<td>${!t.patience ? "off" : n.waited === null ? (t.after_min_lr && n.epoch ? "waits for minimum rate" : "") : `${n.waited} of ${t.patience}`}</td></tr>`
       );
     })
     .join("");
@@ -1365,7 +1365,9 @@ function summary(step) {
       return `${members} ${OUTPUT_NAMES[tc.output_mode] || "Gaussian"} network${
         members > 1 ? "s" : ""
       } trained (learning rate ${tc.learning_rate}${
-        tc.early_stopping_patience ? `, early stopping after ${tc.early_stopping_patience} epochs` : ""
+        tc.early_stopping_patience ? `, early stopping after ${tc.early_stopping_patience} epochs${
+          tc.early_stopping_after_min_lr && tc.lr_scheduler ? " at the minimum learning rate" : ""
+        }` : ""
       })`;
     }
     case "evaluate": {
@@ -1867,7 +1869,7 @@ function render() {
   document.querySelectorAll("#wizard button, .top-actions button").forEach((b) => {
     b.disabled = false;
   });
-  for (const id of ["lr-factor", "lr-patience", "lr-min"]) $(id).disabled = !lr.enabled;
+  for (const id of ["lr-factor", "lr-patience", "lr-min", "stop-after-min-lr"]) $(id).disabled = !lr.enabled;
   updateSplitPercent();
   // The loop above re-enabled every button; the picker's depend on its state.
   for (const picker of Object.values(pickers)) picker.updateTools(picker.visible());
@@ -2319,6 +2321,7 @@ function fillTrainingForm(config) {
       ? d.early_stopping_patience
       : config.early_stopping_patience;
   $("min-improvement").value = config.early_stopping_min_improvement ?? d.early_stopping_min_improvement;
+  $("stop-after-min-lr").checked = config.early_stopping_after_min_lr ?? d.early_stopping_after_min_lr;
 }
 
 // ---------------------------------------------------------------------------
@@ -3225,6 +3228,7 @@ $("train").onclick = () => {
       members: Number($("members").value),
       early_stopping_patience: Number($("early-stopping").value),
       early_stopping_min_improvement: Number($("min-improvement").value),
+      early_stopping_after_min_lr: $("stop-after-min-lr").checked,
       input_noise: current.state.output_mode !== "point" && $("input-noise").checked,
     }),
   );

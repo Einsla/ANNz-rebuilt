@@ -64,6 +64,7 @@ same comparison runs again with the same data and settings.
 | Max epochs | 2000 | 1 to 20,000 | only an upper limit when early stopping is on |
 | Early-stopping patience *(Advanced)* | 30 | 0 to 1000; 0 = off | small data sets can use 50 to 100 |
 | Minimum improvement *(Advanced)* | 0.0001 | 0 to 1; 0 = any drop | the validation loss itself is very small, as it can be with Point output (lower it); smaller drops do not restart the early stopping count unless they add up to this much |
+| Start the count at the minimum learning rate *(Advanced)* | off | needs the scheduler | networks stop while their loss is still slowly falling; the early stopping count then starts only when the scheduler has reached its minimum learning rate, so training takes many more epochs |
 | Starting learning rate *(Advanced)* | 0.001 | above 0, up to 1 | loss jumps about (lower it) or falls very slowly (raise it); the scheduler lowers it during training |
 | Training-input noise *(Advanced)* | off | Gaussian and mixture | your inputs have significant errors; see [uncertainty](uncertainty.md#optional-training-input-noise) |
 
@@ -138,6 +139,7 @@ than the web app's:
 | `train_model` | `epochs` | 10 | 2000 |
 | `train_model`, `train_committee` | `early_stopping_patience` | None (off) | 30 |
 | `train_model`, `train_committee` | `early_stopping_min_improvement` | 0 (any drop) | 0.0001 |
+| `train_model`, `train_committee` | `early_stopping_after_min_lr` | False | False |
 | `train_committee` | `committee_size`, `epochs` | 5, 100 | 5, 2000 |
 
 See [using the library](../learn/using-the-library.md).
