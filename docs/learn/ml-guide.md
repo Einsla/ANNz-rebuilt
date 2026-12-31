@@ -134,8 +134,8 @@ update the weights. The **learning rate** sets how big the steps are.
 ### Keeping Gaussian training stable
 
 Learning a width as well as a mean is harder than learning the mean alone,
-so Gaussian training has a few safeguards (`train_model` arguments, also in
-the web page):
+so Gaussian training has a few safeguards (`train_model` arguments; the
+web page shows them only when a project changes them):
 
 - **Minimum sigma** (`sigma_floor`): if `sigma` could reach zero, the
   `1/sigma^2` term would explode.

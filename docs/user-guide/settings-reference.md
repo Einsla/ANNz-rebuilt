@@ -70,8 +70,9 @@ same comparison runs again with the same data and settings.
 
 ### Gaussian training safeguards (Advanced)
 
-Folded in the Train step, because few trainings need them. The heading says *(not the
-defaults)* when a project uses other values, and is then open at first.
+The Train step only shows these in a project that uses other values than the
+defaults, because networks this small rarely need tuning here. The library takes
+them as arguments of `train_model` and `train_committee`.
 
 | Setting | Default | What it does | Try it when |
 |---|---|---|---|

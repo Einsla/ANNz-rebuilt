@@ -305,7 +305,7 @@ asks). Keep the app's tab open; in a background tab the notification can come
 up to a minute late. The tab's title shows the progress too.
 
 Under **Advanced settings**: early-stopping patience, its minimum improvement,
-the starting learning rate, training-input noise from the error columns, the Gaussian safeguards,
+the starting learning rate, training-input noise from the error columns,
 the compute device (Auto, CPU or GPU) and the learning-rate scheduler. See the [settings reference](settings-reference.md).
 
 ### 6. Evaluate

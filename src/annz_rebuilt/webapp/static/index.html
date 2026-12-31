@@ -346,15 +346,19 @@
             <input type="number" id="learning-rate" step="0.0001" min="0.000001"></label>
           <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
         </div>
-        <details class="gaussian-only advanced" id="safeguards-box"><summary>Gaussian training safeguards<span id="safeguards-changed" hidden> (not the defaults)</span></summary>
+        <!-- Only shown when the project uses other values than the defaults. -->
+        <div id="safeguards-box" hidden>
+        <div class="gaussian-only">
+          <h3>Gaussian training safeguards</h3>
           <div class="row" id="safeguards">
             <label>MSE warm-start epochs <input type="number" id="mse-warmup" min="0" max="1000" step="1"></label>
             <label class="beta-nll-field">beta-NLL (0 = off, 0.5 typical) <span class="term" tabindex="0" data-tip="A variant of NLL that weights each row by its predicted variance to the power beta, so a large learned width cannot hide a poor mean. 0 = ordinary NLL.">?</span>
               <input type="number" id="beta-nll" min="0" max="1" step="0.1"></label>
             <label>Gradient clipping norm (0 = off) <input type="number" id="clip-norm" min="0" max="1000" step="0.5"></label>
           </div>
-          <p class="hint">Warm-start fits the mean with MSE before learning the width; those epochs are never chosen as the best. Clipping limits each update, which keeps early NLL training stable.</p>
-        </details>
+          <p class="hint">This project does not use the defaults (0 warm-start epochs, beta-NLL 0, clipping 5). Warm-start fits the mean with MSE before learning the width; those epochs are never chosen as the best. Clipping limits each update, which keeps early NLL training stable.</p>
+        </div>
+        </div>
         <h3>Compute on</h3>
         <div class="row" id="device-row">
           <label>Device <span class="term" tabindex="0" data-tip="Where the networks are trained and run. Auto uses the NVIDIA GPU when one is available and the CPU otherwise. The networks here are small, so the CPU is often just as fast.">?</span>

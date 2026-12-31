@@ -1786,8 +1786,7 @@ function render() {
   const changed = ["mse_warmup_epochs", "gradient_clip_norm", ...(s.output_mode === "gaussian" ? ["beta_nll"] : [])].some(
     (name) => g[name] !== SAFEGUARD_DEFAULTS[name],
   );
-  $("safeguards-changed").hidden = !changed;
-  if (!filledForms) $("safeguards-box").open = changed;
+  $("safeguards-box").hidden = !changed;
   const lr = s.lr_scheduler;
   $("lr-enabled").checked = lr.enabled;
   $("lr-factor").value = lr.factor;

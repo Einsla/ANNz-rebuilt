@@ -58,9 +58,9 @@ The release checklist is in
   shorter runs. Settings you changed yourself are kept, and a paused run goes on
   with the values it started with. Candidates are trained again instead of
   reusing results saved with other values.
-- **Fewer boxes in the advanced settings.** *Minimum sigma* is only shown in a
-  project that uses another value than the default, 0.001, and the *Gaussian
-  training safeguards* are folded. The values and the training are unchanged.
+- **Fewer boxes in the advanced settings.** *Minimum sigma* and the *Gaussian
+  training safeguards* (MSE warm-start, beta-NLL, gradient clipping) are only
+  shown in a project that uses other values than the defaults. The values and the training are unchanged.
 - **Compare candidates with the learning-rate scheduler starts each candidate's
   early-stopping count at the minimum learning rate.** Results saved
   with the scheduler on are trained again instead of reused. Without the
