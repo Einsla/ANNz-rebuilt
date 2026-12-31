@@ -49,9 +49,20 @@ The release checklist is in
   more epochs than before. Without it nothing changes. A run paused by an older
   version goes on with the earlier rule. In the library this is
   `early_stopping_after_min_lr`, off by default.
+- **New default limits.** Train runs at most 9999 epochs (was 2000) and Compare
+  candidates 2000 (was 100; up to 20,000 can be set). The *Minimum improvement* is
+  now 0.00000001 (was 0.0001) and decides both when the learning-rate scheduler
+  lowers the rate (before: a drop of 0.01% of the best loss) and when early
+  stopping counts, in Train and in Compare candidates. Almost any drop of the
+  validation loss now counts, so training can take longer; set it to 0.0001 for
+  shorter runs. Settings you changed yourself are kept, and a paused run goes on
+  with the values it started with. Candidates are trained again instead of
+  reusing results saved with other values.
+- **Fewer boxes in the advanced settings.** *Minimum sigma* is only shown in a
+  project that uses another value than the default, 0.001, and the *Gaussian
+  training safeguards* are folded. The values and the training are unchanged.
 - **Compare candidates with the learning-rate scheduler starts each candidate's
-  early-stopping count at the minimum learning rate.** That usually takes more
-  than 100 epochs, so candidates then run until their max epochs. Results saved
+  early-stopping count at the minimum learning rate.** Results saved
   with the scheduler on are trained again instead of reused. Without the
   scheduler (the default) nothing changes.
 - **Compare candidates has the same live window**, with a card for every

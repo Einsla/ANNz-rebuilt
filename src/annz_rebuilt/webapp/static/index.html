@@ -269,7 +269,7 @@
       <p class="hint">Each candidate is drawn as a network: inputs on the left, one box per hidden layer with its number of neurons (click the number to change it), and the outputs on the right.
         Pick each layer's activation on the blue arrow into it (tanh by default); the grey arrow into the outputs is linear. <strong>+</strong> adds a layer and <strong>×</strong> removes one. A long network scrolls sideways.
         Add more candidates (other layer sizes, depths or activations) to compare them.
-        With one candidate, <strong>Use this network</strong> takes it as it is. With several, <strong>Compare candidates</strong> trains each one briefly,
+        With one candidate, <strong>Use this network</strong> takes it as it is. With several, <strong>Compare candidates</strong> trains each one once,
         and the lowest validation loss wins (NLL <span class="term" tabindex="0" data-tip="Negative log-likelihood: the loss of Gaussian and mixture networks. It rewards a correct mean and an honest width. Lower is better, and it can be negative.">?</span> for Gaussian and mixture,
         MSE <span class="term" tabindex="0" data-tip="Mean squared error: the point network's loss.">?</span> for point). The test split is never used.</p>
       <div id="candidates"></div>
@@ -280,18 +280,23 @@
       <details class="advanced"><summary>Advanced settings</summary>
         <h3>Comparison</h3>
         <div class="row">
-          <label>Max epochs per candidate <input type="number" id="search-epochs" value="100" min="1"></label>
+          <label>Max epochs per candidate <input type="number" id="search-epochs" value="2000" max="20000" min="1"></label>
           <label>Early-stopping patience <input type="number" id="search-patience" value="10" min="1"></label>
+          <label>Minimum improvement <span class="term" tabindex="0" data-tip="How much the validation loss must drop below its lowest value so far to count as progress. A smaller drop adds 1 to the early-stopping count, and to the learning-rate scheduler's when it is used; a larger one sets the count back to 0. 0 = any drop counts.">?</span>
+            <input type="number" id="search-min-improvement" value="0.00000001" step="any" min="0" max="1"></label>
         </div>
         <label><input type="checkbox" id="search-try-rates"> Also try different learning rates (off = every candidate uses the Train step's starting learning rate)</label>
         <div id="search-rates-box" hidden><h3>Learning rates to try</h3><div id="search-rates" class="checklist inline"></div></div>
         <label><input type="checkbox" id="lr-in-search"> Also use the learning-rate scheduler in the comparison (Train step settings; off = constant learning rate)</label>
-        <p class="hint">With the scheduler, the early-stopping count of a candidate starts at the minimum learning rate. That usually takes more than 100 epochs, so candidates then run until their max epochs. If their loss is still falling there, raise the max epochs (300, for example).</p>
+        <p class="hint">With the scheduler, the early-stopping count of a candidate starts at the minimum learning rate, so the comparison takes longer.</p>
+        <!-- Only shown when the project uses another value than the default. -->
+        <div id="sigma-floor-box" hidden>
         <div class="row gaussian-only">
           <label>Minimum sigma (scaled units) <span class="term" tabindex="0" data-tip="The smallest width a Gaussian network may predict, in scaled units (1 = one training standard deviation of the target). Stops the loss from blowing up on perfectly fitted rows.">?</span>
             <input type="number" id="sigma-floor" min="0.000001" max="0.5" step="0.0005"></label>
         </div>
-        <p class="hint gaussian-only">Changing the minimum sigma clears any trained model.</p>
+        <p class="hint gaussian-only">This project does not use the default, 0.001. Changing the minimum sigma clears any trained model.</p>
+        </div>
       </details>
       <button id="save-network" class="primary">Use this network</button>
       <p id="network-diagram" class="diagram"></p>
@@ -335,14 +340,13 @@
         <div class="row">
           <label>Early-stopping patience (0 = off) <span class="term" tabindex="0" data-tip="Training stops when the validation loss has not improved for this many epochs, and the best epoch is kept. With the learning-rate scheduler (below), the count starts at the minimum learning rate. Needs a validation split.">?</span>
             <input type="number" id="early-stopping" min="0" max="1000"></label>
-          <label>Minimum improvement <span class="term" tabindex="0" data-tip="How much the validation loss must drop to count as progress for early stopping. Smaller drops do not restart the count, unless they add up to this much. The network with the lowest loss is always kept. 0 = any drop counts. If the loss is itself very small (Point output), use a smaller value.">?</span>
-            <input type="number" id="min-improvement" step="0.0001" min="0" max="1"></label>
+          <label>Minimum improvement <span class="term" tabindex="0" data-tip="How much the validation loss must drop to count as progress, for the learning-rate scheduler and for early stopping. Smaller drops do not restart their counts, unless they add up to this much. The network with the lowest loss is always kept. 0 = any drop counts. A larger value, such as 0.0001, ends training sooner.">?</span>
+            <input type="number" id="min-improvement" step="any" min="0" max="1"></label>
           <label>Starting learning rate <span class="term" tabindex="0" data-tip="How big each update step is at the start. 0.001 is a safe default for Adam, and the scheduler below lowers it when training stalls.">?</span>
             <input type="number" id="learning-rate" step="0.0001" min="0.000001"></label>
           <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
         </div>
-        <div class="gaussian-only">
-          <h3>Gaussian training safeguards</h3>
+        <details class="gaussian-only advanced" id="safeguards-box"><summary>Gaussian training safeguards<span id="safeguards-changed" hidden> (not the defaults)</span></summary>
           <div class="row" id="safeguards">
             <label>MSE warm-start epochs <input type="number" id="mse-warmup" min="0" max="1000" step="1"></label>
             <label class="beta-nll-field">beta-NLL (0 = off, 0.5 typical) <span class="term" tabindex="0" data-tip="A variant of NLL that weights each row by its predicted variance to the power beta, so a large learned width cannot hide a poor mean. 0 = ordinary NLL.">?</span>
@@ -350,7 +354,7 @@
             <label>Gradient clipping norm (0 = off) <input type="number" id="clip-norm" min="0" max="1000" step="0.5"></label>
           </div>
           <p class="hint">Warm-start fits the mean with MSE before learning the width; those epochs are never chosen as the best. Clipping limits each update, which keeps early NLL training stable.</p>
-        </div>
+        </details>
         <h3>Compute on</h3>
         <div class="row" id="device-row">
           <label>Device <span class="term" tabindex="0" data-tip="Where the networks are trained and run. Auto uses the NVIDIA GPU when one is available and the CPU otherwise. The networks here are small, so the CPU is often just as fast.">?</span>

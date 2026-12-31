@@ -350,3 +350,27 @@ def test_search_is_constant_lr_unless_asked(data):
         "min_lr": 1e-6,
     }
     assert LR_SCHEDULER_STATE_KEY in _checkpoint_state(scheduled["training"])
+
+
+@pytest.mark.parametrize("best", [1.0, -4.0])
+def test_a_minimum_improvement_replaces_the_relative_one(best):
+    import torch
+
+    from annz_rebuilt.neural_network import _step_lr_scheduler
+
+    def bad_epochs(drop, minimum):
+        optimizer = torch.optim.Adam([torch.nn.Parameter(torch.zeros(1))])
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, threshold_mode="abs"
+        )
+        for loss in (best, best - drop):
+            _step_lr_scheduler(scheduler, loss, minimum)
+        return scheduler.num_bad_epochs
+
+    assert bad_epochs(1e-6, None) == 1  # less than 0.01%
+    assert bad_epochs(1e-6, 1e-8) == 0
+    assert bad_epochs(1e-9, 1e-8) == 1
+    settings = normalise_lr_scheduler({"min_improvement": 1e-8}, 0.001)
+    assert settings == {**DEFAULT_LR_SCHEDULER, "min_improvement": 1e-8}
+    with pytest.raises(ValueError, match="minimum improvement"):
+        normalise_lr_scheduler({"min_improvement": -1}, 0.001)

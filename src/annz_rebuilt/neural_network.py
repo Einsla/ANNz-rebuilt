@@ -46,6 +46,8 @@ DEFAULT_GAUSSIAN_CLIP_NORM = 5.0
 # epochs, the learning rate is multiplied by `factor`, but never below
 # `min_lr`.
 DEFAULT_LR_SCHEDULER = {"factor": 0.5, "patience": 10, "min_lr": 1e-6}
+# A fourth setting may be given: "min_improvement", how much the loss must drop
+# to count as better. Without it that is 0.01% of the size of the best loss.
 
 # Checkpoint key for the scheduler's memory. It is only written when the
 # scheduler is on; checkpoints without it simply start a fresh scheduler.
@@ -415,7 +417,9 @@ def train_model(
     lr_scheduler - None (default) keeps the learning rate constant. A dict
         turns on ReduceLROnPlateau with keys factor, patience and min_lr
         (defaults in DEFAULT_LR_SCHEDULER; {} uses all defaults). It watches
-        the same validation loss as early stopping and is not stepped during
+        the same validation loss as early stopping. With min_improvement in
+        it, a loss counts as better when it is lower than the best one by more
+        than that; without it, by 0.01% of its size. The scheduler is not stepped during
         MSE warm-start epochs. Without a validation split it is switched off
         and the result's "training_notes" says so.
 
@@ -543,6 +547,8 @@ def normalise_lr_scheduler(settings: dict | None, learning_rate: float) -> dict 
     """Fill in defaults and check the scheduler settings (None = off)."""
     if settings is None:
         return None
+    settings = dict(settings)
+    min_improvement = settings.pop("min_improvement", None)
     unknown = set(settings).difference(DEFAULT_LR_SCHEDULER)
     if unknown:
         raise ValueError(
@@ -563,7 +569,12 @@ def normalise_lr_scheduler(settings: dict | None, learning_rate: float) -> dict 
             "The scheduler minimum learning rate cannot be larger than the "
             "starting learning rate."
         )
-    return {"factor": factor, "patience": int(patience), "min_lr": min_lr}
+    checked = {"factor": factor, "patience": int(patience), "min_lr": min_lr}
+    if min_improvement is not None:
+        if not (np.isfinite(min_improvement) and min_improvement >= 0):
+            raise ValueError("The minimum improvement must be 0 or positive.")
+        checked["min_improvement"] = float(min_improvement)
+    return checked
 
 
 def _make_lr_scheduler(
@@ -623,16 +634,19 @@ def _make_lr_scheduler(
     return scheduler, notes
 
 
-def _step_lr_scheduler(scheduler, validation_loss) -> None:
+def _step_lr_scheduler(scheduler, validation_loss, min_improvement=None) -> None:
     """Tell the scheduler this epoch's loss; it may lower the learning rate.
 
-    A loss counts as better when it is lower than the best one by at least
-    0.01% of the size of that best loss. PyTorch's own relative threshold
+    A loss counts as better when it is lower than the best one by more than
+    min_improvement or, without one, 0.01% of the size of that best loss. PyTorch's own relative threshold
     multiplies the best loss by 0.9999, which is a *higher* loss when it is
     negative (as an NLL can be), so a flat loss would count as better.
     """
     best = scheduler.best
-    scheduler.threshold = 1e-4 * abs(best) if np.isfinite(best) else 0.0
+    if min_improvement is not None:
+        scheduler.threshold = min_improvement
+    else:
+        scheduler.threshold = 1e-4 * abs(best) if np.isfinite(best) else 0.0
     scheduler.step(validation_loss)
 
 
@@ -951,7 +965,11 @@ class _AdamRun:
         )
         if self.scheduler is not None and not warmup and validation_loss is not None:
             # Lowers the learning rate if the validation loss has plateaued.
-            _step_lr_scheduler(self.scheduler, validation_loss)
+            _step_lr_scheduler(
+                self.scheduler,
+                validation_loss,
+                settings["lr_scheduler"].get("min_improvement"),
+            )
         self._latest = _pack_checkpoint(
             self._torch,
             self.model,

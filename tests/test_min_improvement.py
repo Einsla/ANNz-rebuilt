@@ -117,4 +117,4 @@ def test_the_page_gets_the_count():
 
 
 def test_web_default():
-    assert TrainBody().early_stopping_min_improvement == 0.0001
+    assert TrainBody().early_stopping_min_improvement == 1e-8

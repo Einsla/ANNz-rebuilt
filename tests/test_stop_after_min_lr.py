@@ -183,6 +183,7 @@ def test_training_in_the_web_app_follows_the_scheduler(data, tmp_path):
         files = {name: archive.read(name) for name in archive.namelist()}
     run = json.loads(files["run.json"])
     del run["settings"]["after_min_lr"]
+    del run["settings"]["scheduler"]["min_improvement"]
     files["run.json"] = json.dumps(run).encode()
     with zipfile.ZipFile(path, "w") as archive:
         for name, content in files.items():
@@ -190,6 +191,8 @@ def test_training_in_the_web_app_follows_the_scheduler(data, tmp_path):
     post("/api/train/resume")
     old, waits = finish()
     assert not old["after_min_lr"] and not waits
+    config = client.get("/api/state").json()["state"]["training_config"]
+    assert "min_improvement" not in config["lr_scheduler"]
     assert old["epoch"] < live["epoch"]
     assert any(n["learning_rate"] > 0.001 for n in old["networks"])
 

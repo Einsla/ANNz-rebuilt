@@ -204,17 +204,18 @@ While the candidates train, a pop-up shows one card for each of them, as in the
 [Train step](#5-train). Cards of a later group say *waiting for its turn*, and a
 reused result has a green card without a curve.
 
-Under **Advanced settings**: max epochs (100) and early-stopping patience (10) per candidate,
+Under **Advanced settings**: max epochs (2000), early-stopping patience (10) and minimum
+improvement (0.00000001) per candidate,
 **Also try different learning rates** (off = every candidate uses the Train
-step's starting learning rate), whether the comparison uses the
-learning-rate scheduler, and the Gaussian minimum sigma. With the scheduler, a
+step's starting learning rate), and whether the comparison uses the
+learning-rate scheduler. With the scheduler, a
 candidate's early-stopping count starts only at the minimum learning rate, so
-candidates usually run until their max epochs.
+the comparison takes longer.
 
 ### 5. Train
 
 The basic view has **Members**, **Max epochs** and **Train**. Defaults: 5
-members, 2000 epochs. The starting learning rate (0.001) is under Advanced
+members, 9999 epochs. The starting learning rate (0.001) is under Advanced
 settings, because the learning-rate scheduler (on by default) lowers it when
 the validation loss stops improving. After a comparison that tried several
 learning rates, the box shows the winner.
@@ -229,7 +230,7 @@ learning rates, the box shows the winner.
 
 Early stopping (patience 30) ends each member when its validation loss has
 not improved for 30 epochs and keeps the best epoch. A drop counts as an
-improvement once it reaches the **minimum improvement** (0.0001), in one epoch or
+improvement once it reaches the **minimum improvement** (0.00000001), in one epoch or
 added up over several; the epoch with the lowest loss is kept even when its
 last gain was smaller. With the learning-rate
 scheduler (on by default) the 30 epochs are counted only once it has lowered the

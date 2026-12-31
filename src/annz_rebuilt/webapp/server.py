@@ -204,6 +204,11 @@ class DeviceBody(BaseModel):
     device: str
 
 
+# How much the validation loss must drop to count as better, both for the
+# learning-rate scheduler and for early stopping.
+DEFAULT_MIN_IMPROVEMENT = 1e-8
+
+
 class SettingsBody(BaseModel):
     output_mode: Optional[str] = None
     sigma_floor: Optional[float] = Field(None, gt=0, lt=1)
@@ -233,18 +238,24 @@ class OptimiseBody(BaseModel):
     # The candidate rows as typed in the page, kept for redrawing them.
     network_candidates: Optional[List[Dict[str, Any]]] = None
     learning_rates: List[float] = [0.0003, 0.001]
-    max_epochs: int = Field(100, ge=1, le=1000)
+    max_epochs: int = Field(2000, ge=1, le=20_000)
     patience: Optional[int] = Field(10, ge=1, le=200)
+    # As in TrainBody.
+    min_improvement: float = Field(DEFAULT_MIN_IMPROVEMENT, ge=0, le=1)
 
+
+# Kept with every run. Without it (up to 5.13.0) the page takes 2000 epochs and
+# a minimum improvement of 0.0001 for the old defaults, not for choices.
+TRAINING_DEFAULTS_VERSION = 2
 
 # Defaults for the Train step. "epochs" is the maximum: with a validation
 # split, early stopping usually ends training long before it.
 DEFAULT_TRAINING = {
     "members": 5,
-    "epochs": 2000,
+    "epochs": 9999,
     "learning_rate": 0.001,
     "early_stopping_patience": 30,
-    "early_stopping_min_improvement": 0.0001,
+    "early_stopping_min_improvement": DEFAULT_MIN_IMPROVEMENT,
 }
 
 
@@ -259,7 +270,8 @@ class TrainBody(BaseModel):
     early_stopping_patience: Optional[int] = Field(
         DEFAULT_TRAINING["early_stopping_patience"], ge=0, le=1000
     )
-    # A smaller drop of the validation loss does not restart that count.
+    # A smaller drop of the validation loss does not restart that count, nor
+    # the one of the learning-rate scheduler.
     early_stopping_min_improvement: float = Field(
         DEFAULT_TRAINING["early_stopping_min_improvement"], ge=0, le=1
     )
@@ -988,7 +1000,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
             "gradient_clip_norm": float(safeguards["gradient_clip_norm"]),
         }
 
-    def scheduler_settings(learning_rates, for_search=False) -> dict | None:
+    def scheduler_settings(
+        learning_rates, min_improvement, for_search=False
+    ) -> dict | None:
         """The scheduler settings for train_model, or None for constant LR.
 
         Fails early (before a job starts) if min_lr is above a learning rate.
@@ -997,6 +1011,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         if not settings["enabled"] or (for_search and not settings["use_in_search"]):
             return None
         chosen = {key: settings[key] for key in ("factor", "patience", "min_lr")}
+        chosen["min_improvement"] = min_improvement
         try:
             for rate in learning_rates:
                 normalise_lr_scheduler(chosen, rate)
@@ -1113,7 +1128,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         output_mode = ws.state["output_mode"]
         sigma_floor = ws.state["safeguards"]["sigma_floor"]
         n_components = ws.state["n_components"]
-        search_scheduler = scheduler_settings(body.learning_rates, for_search=True)
+        search_scheduler = scheduler_settings(
+            body.learning_rates, body.min_improvement, for_search=True
+        )
         identity = candidate_identity(preparation)
         if body.network_candidates is not None:
             with ws.lock:
@@ -1137,6 +1154,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     saved={index + 1: result for index, result in saved.items()},
                     can_stop_early=bool(body.patience),
                     patience=body.patience or None,
+                    min_improvement=body.min_improvement,
                     after_min_lr=search_scheduler is not None,
                 )
 
@@ -1204,6 +1222,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 use_lr_scheduler=search_scheduler is not None,
                 results_folder=ws.candidates_folder,
                 identity=identity,
+                early_stopping_min_improvement=body.min_improvement,
                 **training_options(),
             )
             with ws.lock:
@@ -1292,6 +1311,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "early_stopping_min_improvement": settings.get(
                         "min_improvement", 0.0
                     ),
+                    "defaults_version": TRAINING_DEFAULTS_VERSION,
                 },
                 "input_noise": bool(settings["noise"]),
             }
@@ -1340,7 +1360,9 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
         if body.input_noise and not noise:
             fail("Map at least one error column before using training noise.")
         options = training_options()
-        scheduler = scheduler_settings([body.learning_rate])
+        scheduler = scheduler_settings(
+            [body.learning_rate], body.early_stopping_min_improvement
+        )
         has_validation = preparation.validation_fraction > 0
         patience = body.early_stopping_patience or None
         start_notes = []
@@ -1495,6 +1517,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "early_stopping_patience": patience,
                     "early_stopping_min_improvement": min_improvement,
                     "early_stopping_after_min_lr": after_min_lr,
+                    "defaults_version": TRAINING_DEFAULTS_VERSION,
                     "committee_size": members,
                     "committee_enabled": mode != "single",
                     "committee_type": mode if mode != "single" else None,

@@ -48,9 +48,9 @@ another activation on the arrow), then click **Use this network**. Later you can
 
 ## 6. Train
 
-Keep the defaults: **5 members**, **2000 max epochs**, **learning rate
+Keep the defaults: **5 members**, **9999 max epochs**, **learning rate
 0.001**. Click **Train**. Early stopping (patience 30) usually ends each
-member well before 2000 epochs; on a normal laptop the whole committee takes
+member well before 9999 epochs; on a normal laptop the whole committee takes
 a few minutes.
 
 Watch the training history chart. The training and validation loss should

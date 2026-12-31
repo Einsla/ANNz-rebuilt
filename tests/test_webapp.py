@@ -106,10 +106,10 @@ def test_page_and_empty_state_are_served(client):
     # Better committee defaults than 1 member / 10 epochs, with early stopping.
     assert state["training_defaults"] == {
         "members": 5,
-        "epochs": 2000,
+        "epochs": 9999,
         "learning_rate": 0.001,
         "early_stopping_patience": 30,
-        "early_stopping_min_improvement": 0.0001,
+        "early_stopping_min_improvement": 1e-8,
     }
     error = client.post("/api/prepare", json={})
     assert error.status_code == 400 and "Upload" in error.json()["detail"]
@@ -425,6 +425,7 @@ def test_lr_scheduler_settings_training_and_saving(client):
         "factor": 0.2,
         "patience": 1,
         "min_lr": 1e-5,
+        "min_improvement": 1e-8,
     }
     assert state["state"]["training_notes"] == []
 
@@ -890,8 +891,21 @@ def test_compare_candidates_default_epochs_agree(client):
     # The page always sends its own box, so its default must match the server's.
     from annz_rebuilt.webapp.server import OptimiseBody
 
-    assert OptimiseBody().max_epochs == 100
-    assert 'id="search-epochs" value="100"' in client.get("/").text
+    assert OptimiseBody().max_epochs == 2000
+    assert 'id="search-epochs" value="2000"' in client.get("/").text
+    assert OptimiseBody().min_improvement == 1e-8
+    assert 'id="search-min-improvement" value="0.00000001"' in client.get("/").text
+
+
+def test_the_page_knows_the_safeguard_defaults(client):
+    import re
+
+    from annz_rebuilt.webapp.workspace import DEFAULT_STATE
+
+    text = re.search(r"SAFEGUARD_DEFAULTS = {(.*?)}", client.get("/app.js").text)[1]
+    pairs = (pair.split(":") for pair in text.split(","))
+    defaults = {name.strip(): float(value) for name, value in pairs}
+    assert defaults == DEFAULT_STATE["safeguards"]
 
 
 def test_page_files_are_always_rechecked(client):

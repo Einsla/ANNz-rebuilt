@@ -185,15 +185,16 @@ and layer initialisation. Rows are reshuffled every epoch within each block of
 
 **Learning-rate schedule.** `ReduceLROnPlateau` multiplies the rate by 0.5 once
 the validation loss has gone more than 10 epochs without improving, down to a
-minimum of $10^{-6}$. An improvement here is a drop of at least 0.01% of the size
-of the best loss. Up to version 5.12.1 this went wrong for negative losses
+minimum of $10^{-6}$. An improvement here is a drop of more than $10^{-8}$ below
+the best loss, so nearly any drop counts. Up to version 5.13.0 it was 0.01% of the
+size of the best loss, which up to 5.12.1 went wrong for negative losses
 ([bug 8](../history/bug-fix-log.md#8-learning-rate-stayed-high-with-a-negative-loss)).
 
 **Stopping and selection.** After every epoch the loss is computed on the
 validation set. Once the learning rate is at its minimum, training stops after 30
-epochs in which the loss has not dropped by at least 0.0001 in total; it always
-stops at 2000 epochs. Up to version 5.13.0 the 30 epochs were counted from the
-start, so a network could stop before its rate reached the minimum. The weights kept are those of the **best validation epoch**, not the
+epochs in which the loss has not dropped by at least $10^{-8}$ in total; it always
+stops at 9999 epochs. Up to version 5.13.0 these were 0.0001 and 2000 epochs, and
+the 30 epochs were counted from the start, so a network could stop before its rate reached the minimum. The weights kept are those of the **best validation epoch**, not the
 last one. This is the only protection against overfitting besides the small
 network size.
 
@@ -219,7 +220,7 @@ so this adds a second one on top. Validation inputs are not perturbed.
 ## 6. Choosing a network
 
 The user can list up to 24 candidate networks (layouts, activations and,
-optionally, learning rates). Each is trained once for at most 100 epochs, with
+optionally, learning rates). Each is trained once for at most 2000 epochs, with
 early stopping after 10 and a constant learning rate. The lowest validation
 loss wins, and the winner is then trained in full from the beginning.
 

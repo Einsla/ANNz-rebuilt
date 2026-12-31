@@ -45,9 +45,12 @@ result = train_committee(
     architecture,
     preparation,
     committee_size=5,
-    epochs=2000,
+    epochs=9999,
     learning_rate=0.001,
     early_stopping_patience=30,
+    early_stopping_min_improvement=1e-8,
+    early_stopping_after_min_lr=True,
+    lr_scheduler={"min_improvement": 1e-8},
 )
 checkpoint = result["checkpoint_bytes"]
 print(result["members"])  # best epoch and loss of each member

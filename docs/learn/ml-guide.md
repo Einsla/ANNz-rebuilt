@@ -191,7 +191,9 @@ result = train_model(
   uses. If that loss has not improved for `patience` epochs, the learning
   rate is multiplied by `factor` (0.5 halves it), but never goes below
   `min_lr`. `lr_scheduler={}` uses these defaults; `None` (the default) keeps
-  the rate constant.
+  the rate constant. A drop smaller than 0.01% of the best loss does not count
+  as an improvement; add `"min_improvement"` to set another limit (the web app
+  uses 0.00000001).
 - It needs a validation split and ignores MSE warm-start epochs. Its
   patience should be smaller than the early-stopping patience (about a
   third), or training stops before the rate can drop, unless

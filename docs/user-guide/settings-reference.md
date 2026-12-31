@@ -44,11 +44,12 @@ The order inside each block is random but fixed by the seed.
 | Hidden layers (per candidate) | one layer of 10 | 1 or 2 layers of 5 to 20 neurons suit a few inputs; edit them in the candidate's diagram (click a number to change it, **+** adds a layer, **×** removes one; 1 to 10 layers of 1 to 4096 neurons) |
 | Activation per layer | tanh | picked on the arrow into each hidden layer; the legacy README recommends `tanh`, `leaky_relu` or `relu`; to compare activations, add candidates that differ only in them |
 | Candidates | 1 | add more with **+ Add candidate** to compare layer sizes and depths |
-| Max epochs per candidate *(Advanced)* | 100 | short on purpose: it only ranks candidates |
+| Max epochs per candidate *(Advanced)* | 2000 | an upper limit: early stopping usually ends a candidate sooner. Lower it for a quicker, rougher ranking |
 | Early-stopping patience per candidate *(Advanced)* | 10 | |
+| Minimum improvement *(Advanced)* | 0.00000001 | as in [Train](#train): a smaller drop below the lowest validation loss adds 1 to the early-stopping count (and the scheduler's), a larger one sets it back to 0 |
 | Also try different learning rates *(Advanced)* | off | off = every candidate uses the Train step's starting learning rate; on = tick rates to try (0.0003 and 0.001 ticked), and each network is tried with each rate |
-| Also use the scheduler in the comparison *(Advanced)* | off | off compares candidates at a constant learning rate; on also starts each candidate's early stopping count at the minimum learning rate, so candidates usually run until their max epochs |
-| Minimum sigma *(Advanced)* | 0.001 (scaled) | the learned widths collapse to tiny values; changing it clears the trained model |
+| Also use the scheduler in the comparison *(Advanced)* | off | off compares candidates at a constant learning rate; on also starts each candidate's early stopping count at the minimum learning rate, so the comparison takes longer |
+| Minimum sigma *(Advanced)* | 0.001 (scaled) | the box is only shown in a project that uses another value; the learned widths collapse to tiny values; changing it clears the trained model |
 
 One candidate is used as it is (**Use this network**).
 Otherwise **Compare candidates** trains each network briefly; at most 24
@@ -61,13 +62,16 @@ same comparison runs again with the same data and settings.
 | Setting | Default | Allowed | Change it when |
 |---|---|---|---|
 | Members | 5 | 1 to 20 | more members give a steadier `sigma_model` but take longer |
-| Max epochs | 2000 | 1 to 20,000 | only an upper limit when early stopping is on |
+| Max epochs | 9999 | 1 to 20,000 | only an upper limit when early stopping is on |
 | Early-stopping patience *(Advanced)* | 30 | 0 to 1000; 0 = off | small data sets can use 50 to 100. With the scheduler, the count starts at its minimum learning rate |
-| Minimum improvement *(Advanced)* | 0.0001 | 0 to 1; 0 = any drop | the validation loss itself is very small, as it can be with Point output (lower it); smaller drops do not restart the early stopping count unless they add up to this much |
+| Minimum improvement *(Advanced)* | 0.00000001 | 0 to 1; 0 = any drop | training goes on for too long with tiny gains (raise it, to 0.0001 for example); smaller drops do not restart the counts of the scheduler and of early stopping unless they add up to this much |
 | Starting learning rate *(Advanced)* | 0.001 | above 0, up to 1 | loss jumps about (lower it) or falls very slowly (raise it); the scheduler lowers it during training |
 | Training-input noise *(Advanced)* | off | Gaussian and mixture | your inputs have significant errors; see [uncertainty](uncertainty.md#optional-training-input-noise) |
 
 ### Gaussian training safeguards (Advanced)
+
+Folded in the Train step, because few trainings need them. The heading says *(not the
+defaults)* when a project uses other values, and is then open at first.
 
 | Setting | Default | What it does | Try it when |
 |---|---|---|---|
@@ -135,10 +139,10 @@ than the web app's:
 
 | Function | Setting | Library default | Web app default |
 |---|---|---|---|
-| `train_model` | `epochs` | 10 | 2000 |
+| `train_model` | `epochs` | 10 | 9999 |
 | `train_model`, `train_committee` | `early_stopping_patience` | None (off) | 30 |
-| `train_model`, `train_committee` | `early_stopping_min_improvement` | 0 (any drop) | 0.0001 |
+| `train_model`, `train_committee` | `early_stopping_min_improvement` | 0 (any drop) | 0.00000001, also as the scheduler's `min_improvement` |
 | `train_model`, `train_committee` | `early_stopping_after_min_lr` | False | on whenever the scheduler is on |
-| `train_committee` | `committee_size`, `epochs` | 5, 100 | 5, 2000 |
+| `train_committee` | `committee_size`, `epochs` | 5, 100 | 5, 9999 |
 
 See [using the library](../learn/using-the-library.md).

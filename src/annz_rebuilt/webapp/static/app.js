@@ -27,6 +27,8 @@ window.addEventListener("error", (event) => {
 
 const $ = (id) => document.getElementById(id);
 let current = null; // the last state received from GET /api/state
+// As DEFAULT_STATE["safeguards"] in workspace.py.
+const SAFEGUARD_DEFAULTS = { sigma_floor: 0.001, mse_warmup_epochs: 0, beta_nll: 0, gradient_clip_norm: 5 };
 let filledForms = false; // fill form inputs from the saved state only once
 let lastSavedRate = null; // learning rate last seen in the saved training settings
 
@@ -441,7 +443,7 @@ function cardHint(t, network, rows) {
         "keeps falling, the network is overfitting." +
         (t.can_stop_early ? " Early stopping then ends this network and keeps its best epoch." : "") +
         (t.patience && t.min_improvement
-          ? ` Its count restarts when the loss has dropped by at least ${t.min_improvement}.`
+          ? ` Its count restarts when the loss has dropped by at least ${decimalText(t.min_improvement)}.`
           : "")
       : "The line should fall and then level off. This split has no validation rows, so overfitting cannot be seen here.") +
     " The scale follows the later epochs, so the first ones can run off the top."
@@ -1779,6 +1781,13 @@ function render() {
   $("mse-warmup").value = g.mse_warmup_epochs;
   $("beta-nll").value = g.beta_nll;
   $("clip-norm").value = g.gradient_clip_norm;
+  // Settings few people need stay out of the way, unless this project changed them.
+  $("sigma-floor-box").hidden = g.sigma_floor === SAFEGUARD_DEFAULTS.sigma_floor;
+  const changed = ["mse_warmup_epochs", "gradient_clip_norm", ...(s.output_mode === "gaussian" ? ["beta_nll"] : [])].some(
+    (name) => g[name] !== SAFEGUARD_DEFAULTS[name],
+  );
+  $("safeguards-changed").hidden = !changed;
+  if (!filledForms) $("safeguards-box").open = changed;
   const lr = s.lr_scheduler;
   $("lr-enabled").checked = lr.enabled;
   $("lr-factor").value = lr.factor;
@@ -2305,6 +2314,12 @@ function drawSplitCheck(prep) {
     `</thead><tbody>${body}</tbody></table>`;
 }
 
+// 0.00000001 instead of 1e-8.
+function decimalText(value) {
+  const [digits, power] = String(value).split("e-");
+  return power ? value.toFixed(Number(power) + (digits.split(".")[1] || "").length) : digits;
+}
+
 // The Train form starts from the last training run, or the server's defaults.
 // After only a candidate comparison, members and epochs use the defaults: the
 // search's single short-trained network is not a Train setting (only Train
@@ -2314,13 +2329,18 @@ function fillTrainingForm(config) {
   const fromSearch = !!config.optimisation && !("early_stopping_patience" in config);
   const run = fromSearch ? {} : config;
   $("members").value = run.committee_size || d.members;
-  $("epochs").value = run.additional_epochs || d.epochs;
+  // Runs of older versions: their defaults were not a choice of the user.
+  const older = !run.defaults_version;
+  $("epochs").value = (older && run.additional_epochs === 2000 ? null : run.additional_epochs) || d.epochs;
   $("learning-rate").value = config.learning_rate || d.learning_rate;
   $("early-stopping").value =
     config.early_stopping_patience === undefined || config.early_stopping_patience === null
       ? d.early_stopping_patience
       : config.early_stopping_patience;
-  $("min-improvement").value = config.early_stopping_min_improvement ?? d.early_stopping_min_improvement;
+  $("min-improvement").value = decimalText(
+    (older && run.early_stopping_min_improvement === 0.0001 ? null : run.early_stopping_min_improvement) ??
+      d.early_stopping_min_improvement,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -3094,6 +3114,7 @@ $("save-network").onclick = () => {
       learning_rates: searchRates(),
       max_epochs: Number($("search-epochs").value),
       patience: Number($("search-patience").value),
+      min_improvement: Number($("search-min-improvement").value),
     });
     candidatesDirty = false;
     return result;
