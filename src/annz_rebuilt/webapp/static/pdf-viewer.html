@@ -34,7 +34,7 @@
     <div id="one-view">
     <form id="row-form" class="row">
       <button type="button" class="secondary" id="previous">&#9664; Previous</button>
-      <label>Catalogue row <input type="number" id="row" min="1" step="1" required></label>
+      <label><span id="row-name">Catalogue row</span> <input type="number" id="row" min="1" step="1" required></label>
       <button type="submit">Show</button>
       <button type="button" class="secondary" id="next">Next &#9654;</button>
       <label><input type="checkbox" id="show-gaussians"> Show each Gaussian</label>
@@ -49,7 +49,7 @@
         <button type="submit" value="first" class="secondary">Take the first ones</button>
       </form>
       <form id="rows-form" class="row">
-        <label>Or add your own rows <input type="text" id="stack-rows" placeholder="12, 40, 57-60" required></label>
+        <label><span id="stack-rows-name">Or add your own rows</span> <input type="text" id="stack-rows" placeholder="12, 40, 57-60" required></label>
         <button type="submit" class="secondary">Add</button>
       </form>
       <p class="hint" id="stack-note" role="status"></p>

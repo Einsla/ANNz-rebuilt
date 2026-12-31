@@ -419,15 +419,17 @@
       <p class="hint">The catalogue needs the model's input columns (and the mapped error columns, if any). The predictions are saved in the workspace and can be downloaded below.</p>
       <div class="row">
         <input type="file" id="predict-file" accept=".csv,.tsv">
+        <label>Index column (optional) <select id="predict-index" disabled><option value="">None: use the row number</option></select></label>
         <button id="predict">Write prediction file</button>
       </div>
+      <p class="hint" id="predict-index-note">Choose a column that names each galaxy, such as an object ID, to have it in the prediction files instead of the row number.</p>
       <label class="mixture-only"><input type="checkbox" id="save-pdf" checked> Also save the full PDF of every object (a second, larger file; needed to look up any object below)</label>
       <div id="prediction-results" hidden>
         <h3>Predicted PDFs</h3>
         <p class="hint" id="prediction-text"></p>
         <div id="prediction-examples" class="density-grid"></div>
         <form id="pdf-lookup" class="row">
-          <label>Show catalogue row <input type="number" id="pdf-row" min="1" step="1" required></label>
+          <label><span id="pdf-row-name">Show catalogue row</span> <input type="number" id="pdf-row" min="1" step="1" required></label>
           <button type="submit" class="secondary">Show its PDF</button>
         </form>
         <p class="hint" id="pdf-lookup-note" role="status"></p>

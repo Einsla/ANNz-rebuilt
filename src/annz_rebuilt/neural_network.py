@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 
 from .architecture import Architecture
-from .data_preparation import DataPreparation, iter_prepared_batches
+from .data_preparation import DataPreparation, PredictionIndex, iter_prepared_batches
 from .training_data import TrainingData, load_training_data
 
 # Default gradient-norm limit for Gaussian training (point training: off).
@@ -1332,17 +1332,28 @@ def write_predictions_csv(
     checkpoint_bytes: bytes,
     *,
     error_columns: dict[str, str] | None = None,
+    index_column: str | None = None,
     separator: str = ",",
     device: str = "auto",
 ) -> dict[str, int | str]:
-    """Predict a catalogue in chunks and optionally export Jacobian uncertainties."""
+    """Predict a catalogue in chunks and optionally export Jacobian uncertainties.
+
+    index_column names a catalogue column whose values replace source_row, the
+    row number, as the first column of the file.
+    """
     if hasattr(source, "seek"):
         source.seek(0)
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     # Read prediction data in bounded-size DataFrame chunks to control memory use.
-    reader = pd.read_csv(source, sep=separator, chunksize=preparation.rows_per_batch)
-    offset = written = skipped = 0
+    naming = PredictionIndex(source, separator, index_column)
+    reader = pd.read_csv(
+        source,
+        sep=separator,
+        chunksize=preparation.rows_per_batch,
+        **naming.read_options,
+    )
+    written = skipped = 0
     header = True
     error_columns = error_columns or {}
     unknown_inputs = set(error_columns).difference(architecture.input_columns)
@@ -1380,9 +1391,8 @@ def write_predictions_csv(
                         ).to_numpy(dtype=np.float64)
                         valid &= np.isfinite(column) & (column >= 0)
                         errors[:, index] = np.where(np.isfinite(column), column, 0.0)
-                source_rows = np.arange(offset + 1, offset + len(chunk) + 1)[valid]
-                offset += len(chunk)
-                if not len(source_rows):
+                row_numbers, labels = naming.values(chunk, valid)
+                if not len(row_numbers):
                     skipped += len(chunk)
                     continue
                 result = predict_single(
@@ -1401,7 +1411,7 @@ def write_predictions_csv(
                         frame[f"{target}_input_error_std"] = result["input_error_std"][
                             :, target_index
                         ]
-                frame.insert(0, "source_row", source_rows)
+                naming.add_to(frame, labels)
                 frame.to_csv(handle, index=False, header=header, lineterminator="\n")
                 header = False
                 written += len(frame)
@@ -1416,4 +1426,5 @@ def write_predictions_csv(
         "path": str(output.resolve()),
         "predicted_rows": written,
         "skipped_rows": skipped,
+        **naming.summary(),
     }

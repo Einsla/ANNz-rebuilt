@@ -176,6 +176,21 @@ def test_prediction_export_skips_invalid_rows(prepared, tmp_path):
     assert list(saved.columns) == ["source_row", "z", "mass"]
     assert saved["source_row"].tolist() == [1, 3]
 
+    # With an index column, its text takes the place of the row number.
+    predictions["objid"] = ["1237648720693755918", "b", "007"]
+    write_predictions_csv(
+        io.BytesIO(predictions.to_csv(index=False).encode("utf-8")),
+        output,
+        architecture,
+        preparation,
+        trained["checkpoint_bytes"],
+        index_column="objid",
+        device="cpu",
+    )
+    named = pd.read_csv(output, dtype={"objid": str})
+    assert named["objid"].tolist() == ["1237648720693755918", "007"]
+    pd.testing.assert_frame_equal(named[["z", "mass"]], saved[["z", "mass"]])
+
 
 def test_network_supports_a_different_activation_in_each_hidden_layer(prepared):
     torch = pytest.importorskip("torch")

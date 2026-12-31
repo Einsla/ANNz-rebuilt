@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from .architecture import Architecture
-from .data_preparation import DataPreparation, iter_prepared_batches
+from .data_preparation import DataPreparation, PredictionIndex, iter_prepared_batches
 from .group_training import train_together
 from .mixture import (
     MAX_REPORTED_PEAKS,
@@ -499,16 +499,26 @@ def write_committee_predictions_csv(
     checkpoint_bytes: bytes,
     *,
     error_columns: dict[str, str] | None = None,
+    index_column: str | None = None,
     separator: str = ",",
     device: str = "auto",
 ) -> dict[str, int | str]:
-    """Write mean predictions and separate/combined uncertainty columns."""
+    """Write mean predictions and separate/combined uncertainty columns.
+
+    index_column: see write_modern_predictions_csv.
+    """
     if hasattr(source, "seek"):
         source.seek(0)
-    reader = pd.read_csv(source, sep=separator, chunksize=preparation.rows_per_batch)
+    naming = PredictionIndex(source, separator, index_column)
+    reader = pd.read_csv(
+        source,
+        sep=separator,
+        chunksize=preparation.rows_per_batch,
+        **naming.read_options,
+    )
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    written = skipped = offset = 0
+    written = skipped = 0
     header = True
     error_columns = error_columns or {}
     unknown_inputs = set(error_columns).difference(architecture.input_columns)
@@ -546,8 +556,7 @@ def write_committee_predictions_csv(
                         ).to_numpy(dtype=np.float64)
                         valid &= np.isfinite(column) & (column >= 0)
                         errors[:, index] = np.where(np.isfinite(column), column, 0.0)
-                row_numbers = np.arange(offset + 1, offset + len(chunk) + 1)[valid]
-                offset += len(chunk)
+                row_numbers, labels = naming.values(chunk, valid)
                 if not len(row_numbers):
                     skipped += len(chunk)
                     continue
@@ -570,7 +579,7 @@ def write_committee_predictions_csv(
                         :, target_index
                     ]
                     frame[f"{target}_total_std"] = result["total_std"][:, target_index]
-                frame.insert(0, "source_row", row_numbers)
+                naming.add_to(frame, labels)
                 frame.to_csv(handle, index=False, header=header, lineterminator="\n")
                 header = False
                 written += len(frame)
@@ -585,6 +594,7 @@ def write_committee_predictions_csv(
         "path": str(output.resolve()),
         "predicted_rows": written,
         "skipped_rows": skipped,
+        **naming.summary(),
     }
 
 
@@ -1153,21 +1163,23 @@ def pdf_row_curves(header: list[str], line: list) -> list[dict]:
     """The curves of one line of a PDF file, one per target.
 
     header and line are the file's first line and the object's line, both
-    including source_row. Also lists each Gaussian of the mixture under
-    "gaussians", with its own share of the density at the curve's x values.
+    including the first column (source_row or the index column). Also lists
+    each Gaussian of the mixture under "gaussians", with its own share of the
+    density at the curve's x values.
     """
-    targets = [name[: -len("_weight1")] for name in header if name.endswith("_weight1")]
+    columns = header[1:]
+    targets = [name[: -len("_weight1")] for name in columns if name.endswith("_weight1")]
     names = [
         f"{target}_{part}{number}"
         for target in targets
-        for number in range(1, (len(header) - 1) // (3 * len(targets)) + 1)
+        for number in range(1, len(columns) // (3 * len(targets)) + 1)
         for part in ("weight", "mean", "sigma")
     ]
-    if not targets or header != ["source_row", *names]:
+    if not targets or columns != names:
         raise ValueError(
             "This is not a full PDF file. Choose a pdf_<time>.csv file written by "
-            "the Predict step (its columns are source_row, <target>_weight1, "
-            "<target>_mean1, <target>_sigma1 and so on)."
+            "the Predict step (its columns are source_row or your index column, then "
+            "<target>_weight1, <target>_mean1, <target>_sigma1 and so on)."
         )
     if len(line) != len(header):
         raise ValueError("This row does not have a value in every column.")
@@ -1195,21 +1207,20 @@ def pdf_row_curves(header: list[str], line: list) -> list[dict]:
     return curves
 
 
-def read_pdf_row(path: str | Path, source_row: int) -> list[dict] | None:
+def read_pdf_row(path: str | Path, row: int | str) -> list[dict] | None:
     """The curves of one object of a PDF file, one per target.
 
-    Reads the file only up to that object. None if the row is not in the file
-    (skipped, or past the end). See write_modern_predictions_csv.
+    row is the value in the file's first column: the catalogue row, or the
+    object's index when an index column was chosen (the first match if it is
+    repeated). None if it is not in the file. See write_modern_predictions_csv.
     """
+    wanted = str(row)
     with Path(path).open(encoding="utf-8", newline="") as handle:
         reader = csv.reader(handle)
         header = next(reader)
         for line in reader:
-            if int(line[0]) < source_row:
-                continue
-            if int(line[0]) > source_row:
-                return None
-            return pdf_row_curves(header, line)
+            if line and line[0] == wanted:
+                return pdf_row_curves(header, line)
     return None
 
 
@@ -1221,6 +1232,7 @@ def write_modern_predictions_csv(
     checkpoint_bytes: bytes,
     *,
     error_columns: dict[str, str] | None = None,
+    index_column: str | None = None,
     sigma_input_method: str = "jacobian",
     mc_draws: int = 100,
     include_sigma_input: bool = True,
@@ -1239,6 +1251,10 @@ def write_modern_predictions_csv(
     the returned "multi_peak_rows" counts rows with more than one peak and
     "density_examples" holds a few curves for drawing: the first objects with
     several peaks, or the first objects of all if none has several.
+
+    index_column names a catalogue column, such as an object ID, whose values
+    replace source_row as the first column of the files. They are copied as
+    text. The result then also counts the rows whose value is blank or repeated.
 
     pdf_path (mixture networks only) also saves the full density of every
     object: source_row, then <target>_weight1, _mean1, _sigma1, _weight2 and so
@@ -1263,10 +1279,16 @@ def write_modern_predictions_csv(
     base_seed = preparation.random_seed if random_seed is None else int(random_seed)
     if hasattr(source, "seek"):
         source.seek(0)
-    reader = pd.read_csv(source, sep=separator, chunksize=preparation.rows_per_batch)
+    naming = PredictionIndex(source, separator, index_column)
+    reader = pd.read_csv(
+        source,
+        sep=separator,
+        chunksize=preparation.rows_per_batch,
+        **naming.read_options,
+    )
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    written = skipped = offset = 0
+    written = skipped = 0
     header = True
     suffixes = modern_output_columns(architecture)
     multi_peak_rows = 0
@@ -1303,8 +1325,7 @@ def write_modern_predictions_csv(
                         ).to_numpy(dtype=np.float64)
                         valid &= np.isfinite(column) & (column >= 0)
                         errors[:, index] = np.where(np.isfinite(column), column, 0.0)
-                row_numbers = np.arange(offset + 1, offset + len(chunk) + 1)[valid]
-                offset += len(chunk)
+                row_numbers, labels = naming.values(chunk, valid)
                 if not len(row_numbers):
                     skipped += len(chunk)
                     continue
@@ -1322,12 +1343,13 @@ def write_modern_predictions_csv(
                     torch=torch,
                     device=target_device,
                 )
-                frame = pd.DataFrame({"source_row": row_numbers})
+                frame = pd.DataFrame()
                 for target_index, target in enumerate(architecture.target_columns):
                     for suffix in suffixes:
                         frame[f"{target}_{suffix}"] = _output_column(
                             result, suffix, target_index
                         )
+                naming.add_to(frame, labels)
                 if architecture.is_mixture:
                     multi_peak_rows += int((result["n_peaks"] > 1).any(axis=1).sum())
                     for examples, chosen in (
@@ -1342,6 +1364,7 @@ def write_modern_predictions_csv(
                                         result, row, target_index, architecture
                                     ),
                                     "source_row": int(row_numbers[row]),
+                                    **({"index": labels[row]} if naming.column else {}),
                                 }
                             )
                     if pdf_path is not None:
@@ -1351,7 +1374,7 @@ def write_modern_predictions_csv(
                         pdf = pd.DataFrame(
                             table, columns=pdf_columns(architecture, len(models))
                         )
-                        pdf.insert(0, "source_row", row_numbers)
+                        naming.add_to(pdf, labels)
                         pdf.to_csv(
                             pdf_handle,
                             index=False,
@@ -1373,6 +1396,7 @@ def write_modern_predictions_csv(
         "path": str(output.resolve()),
         "predicted_rows": written,
         "skipped_rows": skipped,
+        **naming.summary(),
         **(
             {
                 "multi_peak_rows": multi_peak_rows,
