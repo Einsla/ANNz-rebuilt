@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import time
 import zipfile
 
@@ -888,3 +889,57 @@ def test_page_files_are_always_rechecked(client):
         assert response.headers["cache-control"] == "no-cache"
         again = client.get(name, headers={"If-None-Match": response.headers["etag"]})
         assert again.status_code == 304
+
+
+def test_predictions_are_listed_only_with_their_model(client, tmp_path):
+    def predict():
+        files = {"file": ("new.csv", data, "text/csv")}
+        return _run(client, "/api/predict", files=files)["result"]["file"]
+
+    def listed():
+        state = client.get("/api/state").json()
+        return state["predictions"], state["other_predictions"]
+
+    data = _prepare(client)
+    _run(client, "/api/train", {"epochs": 2, "members": 1})
+    first = predict()
+    assert listed() == ([first], 0)
+    model = client.get("/api/download/model").content
+    project = client.get("/api/download/project").content
+
+    # Another model on the same catalogue, then another catalogue.
+    _run(client, "/api/train", {"epochs": 3, "members": 1})
+    assert listed() == ([], 1)
+    second = predict()
+    assert listed() == ([second], 1)
+    other = {"file": ("other.csv", _catalogue(seed=1), "text/csv")}
+    _run(client, "/api/catalogue?replace=true", files=other)
+    assert listed() == ([], 2)
+
+    # A new project starts empty; the files themselves are kept.
+    _run(client, "/api/reset")
+    assert listed() == ([], 2)
+    assert (tmp_path / "workspace" / "predictions" / first).exists()
+
+    # Opening the model or the project brings its own predictions back.
+    for url, blob in (("model", model), ("project", project)):
+        _run(client, "/api/reset")
+        files = {"file": ("saved.zip", blob, "application/zip")}
+        _run(client, f"/api/open/{url}", files=files)
+        assert listed() == ([first], 1)
+
+
+def test_predictions_from_older_versions_are_matched_by_time(tmp_path):
+    from annz_rebuilt.webapp.workspace import Workspace
+
+    folder = tmp_path / "predictions"
+    folder.mkdir()
+    (tmp_path / "checkpoint.bin").write_bytes(b"model")
+    os.utime(tmp_path / "checkpoint.bin", (1000, 1000))
+    for name, when in (("1", 900), ("2", 1100)):
+        for kind in ("predictions", "pdf"):
+            (folder / f"{kind}_{name}.csv").write_text("x")
+            os.utime(folder / f"{kind}_{name}.csv", (when, when))
+    expected = (["predictions_2.csv"], ["pdf_2.csv"], 1)
+    assert Workspace(tmp_path).prediction_files() == expected
+    assert Workspace(tmp_path).prediction_files() == expected  # and remembered

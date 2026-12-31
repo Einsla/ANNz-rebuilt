@@ -46,6 +46,14 @@ The release checklist is in
   rounding, and saved results are still reused. If you stop a comparison, only
   the networks that had already finished are kept.
 
+### Fixed
+- **Prediction files are listed only with the model that made them.** After a
+  new project, another catalogue or new training, the Predict step and the PDF
+  graph viewer no longer show the files of the earlier model. No file is
+  deleted: they stay in the workspace `predictions` folder and are listed again
+  when you open the model or project they were made with.
+  ([bug 9](docs/history/bug-fix-log.md#9-old-prediction-files-shown-with-another-model))
+
 ## [5.13.0] - 2026-12-29
 
 ### Added

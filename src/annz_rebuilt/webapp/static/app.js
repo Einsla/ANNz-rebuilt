@@ -1177,7 +1177,7 @@ function isDone(step) {
     case "evaluate":
       return !!current.tables.evaluation;
     case "predict":
-      return newPredictions().length > 0;
+      return current.predictions.length > 0;
     case "save":
       return remember.get("saved") === "yes" && current.has_model;
     default:
@@ -1286,7 +1286,7 @@ function summary(step) {
       );
     }
     case "predict": {
-      const count = newPredictions().length;
+      const count = current.predictions.length;
       return `${count} prediction file${count > 1 ? "s" : ""} written`;
     }
     case "save":
@@ -1535,18 +1535,6 @@ function startPath(path) {
   remember.set("step", null);
   remember.set("skipped", null);
   remember.set("saved", null);
-  // Earlier prediction files survive a fresh start; only new ones count.
-  remember.set("old-predictions", JSON.stringify(current ? current.predictions : []));
-}
-
-function newPredictions() {
-  let old = [];
-  try {
-    old = JSON.parse(remember.get("old-predictions") || "[]");
-  } catch {
-    old = [];
-  }
-  return current.predictions.filter((name) => !old.includes(name));
 }
 
 // ---------------------------------------------------------------------------
@@ -1769,6 +1757,12 @@ function render() {
       );
     })
     .join("");
+
+  const others = current.other_predictions;
+  $("other-predictions").hidden = !others;
+  $("other-predictions").textContent =
+    `${others} prediction file${others === 1 ? "" : "s"} made with other models ` +
+    `${others === 1 ? "is" : "are"} not listed here. Nothing was deleted: look in the predictions folder of the workspace.`;
 
   // Save
   $("download-model").hidden = !current.has_model;
