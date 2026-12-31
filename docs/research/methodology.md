@@ -73,7 +73,7 @@ mixture path is explained in [section 10](#10-mixture-output-several-peaks).
 | Loss | Gaussian negative log-likelihood |
 | Optimiser | Adam, starting learning rate 0.001, mini-batches of 512 |
 | Learning-rate schedule | halved when the validation loss stops improving |
-| Regularisation | early stopping; no weight decay or dropout |
+| Regularisation | early stopping, counted from the minimum learning rate; no weight decay or dropout |
 | Committee | 5 networks, same data, different starting weights (deep ensemble) |
 | Input-error propagation | first order, through the network's Jacobian; Monte Carlo optional |
 
@@ -190,8 +190,10 @@ of the best loss. Up to version 5.12.1 this went wrong for negative losses
 ([bug 8](../history/bug-fix-log.md#8-learning-rate-stayed-high-with-a-negative-loss)).
 
 **Stopping and selection.** After every epoch the loss is computed on the
-validation set. Training stops after 30 epochs in which the loss has not
-dropped by at least 0.0001 in total, or at 2000 epochs. The weights kept are those of the **best validation epoch**, not the
+validation set. Once the learning rate is at its minimum, training stops after 30
+epochs in which the loss has not dropped by at least 0.0001 in total; it always
+stops at 2000 epochs. Up to version 5.13.0 the 30 epochs were counted from the
+start, so a network could stop before its rate reached the minimum. The weights kept are those of the **best validation epoch**, not the
 last one. This is the only protection against overfitting besides the small
 network size.
 

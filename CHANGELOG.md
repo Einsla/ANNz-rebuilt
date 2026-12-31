@@ -20,15 +20,6 @@ The release checklist is in
 
 ## [Unreleased]
 
-### Added
-- **Start the early-stopping count at the minimum learning rate** (Train step,
-  Advanced settings, off by default; API: `early_stopping_after_min_lr` on
-  `/api/train`). A network then cannot stop while the scheduler can still lower
-  its learning rate: the count of 30 epochs starts once the rate is at its
-  minimum. Training takes many more epochs. The live window says "waits for the
-  minimum learning rate" until then. Each network of a committee follows its own
-  rate, and a paused run resumes with the setting it started with.
-
 ### Changed
 - **Training reads the catalogue once instead of twice in every epoch.** The
   training and validation rows are filtered and scaled once, then kept in GPU
@@ -50,6 +41,14 @@ The release checklist is in
   shows that network's losses, learning rate, lowest validation loss and early
   stopping count, and turns green when the network has finished or stopped
   early. **All** shows one coloured validation line per network, with a table.
+- **With the learning-rate scheduler, early stopping starts counting at the
+  minimum learning rate** in the Train step. A network can no longer stop while
+  the scheduler can still lower its rate: the count of 30 epochs starts once the
+  rate is at its minimum, and the live window says "waits for the minimum
+  learning rate" until then. The scheduler is on by default, so training takes
+  more epochs than before. Without it nothing changes. A run paused by an older
+  version goes on with the earlier rule. In the library this is
+  `early_stopping_after_min_lr`, off by default.
 - **Compare candidates with the learning-rate scheduler starts each candidate's
   early-stopping count at the minimum learning rate.** That usually takes more
   than 100 epochs, so candidates then run until their max epochs. Results saved

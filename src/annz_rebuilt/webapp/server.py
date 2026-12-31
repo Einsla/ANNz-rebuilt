@@ -245,7 +245,6 @@ DEFAULT_TRAINING = {
     "learning_rate": 0.001,
     "early_stopping_patience": 30,
     "early_stopping_min_improvement": 0.0001,
-    "early_stopping_after_min_lr": False,
 }
 
 
@@ -264,8 +263,6 @@ class TrainBody(BaseModel):
     early_stopping_min_improvement: float = Field(
         DEFAULT_TRAINING["early_stopping_min_improvement"], ge=0, le=1
     )
-    # Count only epochs at the scheduler's minimum learning rate.
-    early_stopping_after_min_lr: bool = DEFAULT_TRAINING["early_stopping_after_min_lr"]
 
 
 class EvaluateBody(BaseModel):
@@ -1295,7 +1292,6 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                     "early_stopping_min_improvement": settings.get(
                         "min_improvement", 0.0
                     ),
-                    "early_stopping_after_min_lr": settings.get("after_min_lr", False),
                 },
                 "input_noise": bool(settings["noise"]),
             }
@@ -1366,7 +1362,10 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 "scheduler": scheduler,
                 "patience": patience,
                 "min_improvement": body.early_stopping_min_improvement,
-                "after_min_lr": body.early_stopping_after_min_lr,
+                # With the scheduler, early stopping starts counting at its
+                # minimum learning rate. Runs saved by older versions lack this
+                # and go on counting from the start.
+                "after_min_lr": scheduler is not None,
                 "start_notes": start_notes,
             }
         )
@@ -1403,7 +1402,7 @@ def create_app(workspace_folder: str | Path) -> FastAPI:
                 can_stop_early=patience is not None,
                 patience=patience,
                 min_improvement=min_improvement,
-                after_min_lr=after_min_lr and scheduler is not None,
+                after_min_lr=after_min_lr,
                 together=mode != "single" and trains_together(members, saved_state),
             )
             if saved_live:

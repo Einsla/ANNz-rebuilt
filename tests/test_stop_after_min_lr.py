@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import json
+import time
 import warnings
+import zipfile
 
 import numpy as np
 import pandas as pd
@@ -131,13 +133,12 @@ def test_no_warning_about_the_scheduler_patience(data):
         _train(data, lr_scheduler={**SCHEDULER, "patience": 3}, epochs=2)
 
 
-def test_the_web_app_uses_and_remembers_the_setting(data, tmp_path):
+def test_training_in_the_web_app_follows_the_scheduler(data, tmp_path):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
-    import time
-
     from fastapi.testclient import TestClient
 
+    from annz_rebuilt.webapp.autosave import AUTOSAVE_FILE
     from annz_rebuilt.webapp.server import create_app
 
     client = TestClient(create_app(tmp_path))
@@ -146,37 +147,57 @@ def test_the_web_app_uses_and_remembers_the_setting(data, tmp_path):
         response = client.post(url, **more)
         assert response.status_code == 200, response.text
 
-    def finish(status):
+    def finish(status="done"):
         deadline = time.time() + 60
         while (job := client.get("/api/job").json())["status"] == "running":
             assert time.time() < deadline
             time.sleep(0.02)
         assert job["status"] == status, job
-        return job
+        config = client.get("/api/state").json()["state"]["training_config"]
+        return job.get("live"), config.get("early_stopping_after_min_lr")
+
+    def train_and_pause():
+        post("/api/train", json=options)
+        post("/api/job/pause")
+        finish("paused")
 
     post("/api/catalogue", files={"file": ("c.csv", data[0], "text/csv")})
     post("/api/selection", json={"inputs": ["g", "r"], "targets": ["y"]})
     post("/api/prepare", json={"batch_size": 32})
-    finish("done")
+    finish()
     post("/api/network", json={"hidden_layers": [5], "hidden_activations": ["tanh"]})
     post("/api/settings", json={"lr_scheduler": {**SCHEDULER, "enabled": True}})
-    assert client.get("/api/state").json()["training_defaults"][
-        "early_stopping_after_min_lr"
-    ] is False
     options = {"members": 2, "epochs": 300, "learning_rate": 0.008}
     options |= {"early_stopping_patience": 3, "early_stopping_min_improvement": 0.01}
-    post("/api/train", json={**options, "early_stopping_after_min_lr": True})
-    post("/api/job/pause")
-    finish("paused")
-    paused = client.get("/api/state").json()["unfinished_training"]
-    assert paused["training_config"]["early_stopping_after_min_lr"] is True
 
+    train_and_pause()
     post("/api/train/resume")
-    live = finish("done")["live"]
-    assert live["after_min_lr"] is True
+    live, waits = finish()
+    assert live["after_min_lr"] and waits
     assert all(n["waited"] == 3 and n["learning_rate"] == 0.001 for n in live["networks"])
-    config = client.get("/api/state").json()["state"]["training_config"]
-    assert config["early_stopping_after_min_lr"] is True
+
+    # A run paused by an older version goes on counting from the start.
+    train_and_pause()
+    path = tmp_path / AUTOSAVE_FILE
+    with zipfile.ZipFile(path) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    run = json.loads(files["run.json"])
+    del run["settings"]["after_min_lr"]
+    files["run.json"] = json.dumps(run).encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    post("/api/train/resume")
+    old, waits = finish()
+    assert not old["after_min_lr"] and not waits
+    assert old["epoch"] < live["epoch"]
+    assert any(n["learning_rate"] > 0.001 for n in old["networks"])
+
+    # Without the scheduler the count runs from the start too.
+    post("/api/settings", json={"lr_scheduler": {"enabled": False}})
+    post("/api/train", json=options)
+    live, waits = finish()
+    assert not live["after_min_lr"] and not waits
 
 
 def test_a_comparison_with_the_scheduler_waits_too(data, tmp_path):

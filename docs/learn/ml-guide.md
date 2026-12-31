@@ -163,7 +163,8 @@ the web page):
   loss is at least that much below its value at the last restart, so tiny gains
   cannot keep a run going. `_BestModelTracker` still keeps the lowest loss.
   With `early_stopping_after_min_lr=True` only epochs at the scheduler's minimum
-  learning rate count, so every drop of the rate gets its chance first.
+  learning rate count, so every drop of the rate gets its chance first. The web app
+  does this whenever the scheduler is on.
 
 ### Learning-rate scheduler
 
@@ -193,7 +194,8 @@ result = train_model(
   the rate constant.
 - It needs a validation split and ignores MSE warm-start epochs. Its
   patience should be smaller than the early-stopping patience (about a
-  third), or training stops before the rate can drop.
+  third), or training stops before the rate can drop, unless
+  `early_stopping_after_min_lr=True`.
 - The history gains a `learning_rate` column, drawn on the right-hand
   logarithmic axis of the training chart.
 

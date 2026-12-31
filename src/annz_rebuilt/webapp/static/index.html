@@ -333,7 +333,7 @@
       <fieldset class="step-fields">
       <details class="advanced"><summary>Advanced settings</summary>
         <div class="row">
-          <label>Early-stopping patience (0 = off) <span class="term" tabindex="0" data-tip="Training stops when the validation loss has not improved for this many epochs, and the best epoch is kept. Needs a validation split.">?</span>
+          <label>Early-stopping patience (0 = off) <span class="term" tabindex="0" data-tip="Training stops when the validation loss has not improved for this many epochs, and the best epoch is kept. With the learning-rate scheduler (below), the count starts at the minimum learning rate. Needs a validation split.">?</span>
             <input type="number" id="early-stopping" min="0" max="1000"></label>
           <label>Minimum improvement <span class="term" tabindex="0" data-tip="How much the validation loss must drop to count as progress for early stopping. Smaller drops do not restart the count, unless they add up to this much. The network with the lowest loss is always kept. 0 = any drop counts. If the loss is itself very small (Point output), use a smaller value.">?</span>
             <input type="number" id="min-improvement" step="0.0001" min="0" max="1"></label>
@@ -341,10 +341,6 @@
             <input type="number" id="learning-rate" step="0.0001" min="0.000001"></label>
           <label class="gaussian-only"><input type="checkbox" id="input-noise"> Add training-input noise from the error columns</label>
         </div>
-        <div class="row">
-          <label><input type="checkbox" id="stop-after-min-lr"> Start the early-stopping count at the minimum learning rate</label>
-        </div>
-        <p class="hint">A network then cannot stop while the scheduler below can still lower its learning rate. Training takes many more epochs.</p>
         <div class="gaussian-only">
           <h3>Gaussian training safeguards</h3>
           <div class="row" id="safeguards">
@@ -372,7 +368,7 @@
           <label>Patience (epochs) <input type="number" id="lr-patience" min="1" max="1000" step="1"></label>
           <label>Minimum learning rate <input type="number" id="lr-min" min="0" step="0.000001"></label>
         </div>
-        <p class="hint">On by default. The learning rate is multiplied by the factor after the validation loss has not improved for the patience number of epochs, but never goes below the minimum. Keep its patience smaller than the early-stopping patience.</p>
+        <p class="hint">On by default. The learning rate is multiplied by the factor after the validation loss has not improved for the patience number of epochs, but never goes below the minimum. Early stopping starts counting once the rate is at the minimum, so no network stops while its rate can still drop. Without the scheduler it counts from the start.</p>
       </details>
       </fieldset>
       <ul id="training-notes" class="warnings"></ul>

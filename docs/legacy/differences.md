@@ -21,7 +21,7 @@ checked. It describes version 5.6.1.
 | Loss | squared error plus weight decay | Gaussian NLL (default) or MSE (point); no weight decay | intentional |
 | Optimiser | variable-metric quasi-Newton ("vmmin") with periodic weight-decay update | Adam (5.0.0) | intentional |
 | Learning rate | fixed by the vmmin line search | starting rate 0.001 (Train > Advanced); reduce-on-plateau scheduler **on by default** (halves it after 10 epochs without improvement, minimum 1e-6; 5.5.0); progress shows the rate per epoch (5.6.0) | intentional |
-| Stopping | fixed number of iterations | maximum 2000 epochs with early stopping (patience 30), best validation epoch kept | intentional |
+| Stopping | fixed number of iterations | maximum 2000 epochs with early stopping (patience 30, counted from the scheduler's minimum learning rate), best validation epoch kept | intentional |
 | Scaling | fitted on training + validation rows | fitted on training rows only, to avoid leakage | intentional |
 | Splits | separate training and validation files you prepare | automatic, repeatable train/validation/test split | intentional |
 | Model selection | best validation RMS weights saved | best validation loss weights saved | same idea |

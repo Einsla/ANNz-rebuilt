@@ -1366,7 +1366,7 @@ function summary(step) {
         members > 1 ? "s" : ""
       } trained (learning rate ${tc.learning_rate}${
         tc.early_stopping_patience ? `, early stopping after ${tc.early_stopping_patience} epochs${
-          tc.early_stopping_after_min_lr && tc.lr_scheduler ? " at the minimum learning rate" : ""
+          tc.early_stopping_after_min_lr ? " at the minimum learning rate" : ""
         }` : ""
       })`;
     }
@@ -1869,7 +1869,7 @@ function render() {
   document.querySelectorAll("#wizard button, .top-actions button").forEach((b) => {
     b.disabled = false;
   });
-  for (const id of ["lr-factor", "lr-patience", "lr-min", "stop-after-min-lr"]) $(id).disabled = !lr.enabled;
+  for (const id of ["lr-factor", "lr-patience", "lr-min"]) $(id).disabled = !lr.enabled;
   updateSplitPercent();
   // The loop above re-enabled every button; the picker's depend on its state.
   for (const picker of Object.values(pickers)) picker.updateTools(picker.visible());
@@ -2321,7 +2321,6 @@ function fillTrainingForm(config) {
       ? d.early_stopping_patience
       : config.early_stopping_patience;
   $("min-improvement").value = config.early_stopping_min_improvement ?? d.early_stopping_min_improvement;
-  $("stop-after-min-lr").checked = config.early_stopping_after_min_lr ?? d.early_stopping_after_min_lr;
 }
 
 // ---------------------------------------------------------------------------
@@ -3228,7 +3227,6 @@ $("train").onclick = () => {
       members: Number($("members").value),
       early_stopping_patience: Number($("early-stopping").value),
       early_stopping_min_improvement: Number($("min-improvement").value),
-      early_stopping_after_min_lr: $("stop-after-min-lr").checked,
       input_noise: current.state.output_mode !== "point" && $("input-noise").checked,
     }),
   );
