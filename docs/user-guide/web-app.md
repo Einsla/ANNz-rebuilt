@@ -256,8 +256,10 @@ goes dark. Every network has its own card, and the cards lie in a stack:
   further down the stack, to bring it to the front. **All** opens one chart with
   a coloured line per network and a table of their figures.
 - Every network has its own colour, from red for the first to violet for the
-  last. It is the border in the list and the line in **All**. With many networks
-  the neighbouring colours are close, so go by the number.
+  last. The visible spectrum (650 to 400 nm) is divided evenly by wavelength, and
+  each network gets the colour of its wavelength. It is the border in the list
+  and the line in **All**. With many networks the neighbouring colours are close,
+  so go by the number.
 - A card turns green when its network has finished or stopped early, and its
   number gets a tick.
 

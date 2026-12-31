@@ -327,14 +327,39 @@ function finishLive(job) {
   }
 }
 
-// Every candidate or network has its own colour: the rainbow from red (the
-// first) to violet (the last), divided evenly. Lines on the white chart are
-// darker than the borders in the dark selector. Neighbours look alike when there
-// are many, so the number always stands beside the colour.
+// Every candidate or network has its own colour: the visible spectrum from red to
+// violet is divided evenly by wavelength, and each one gets the colour of its
+// wavelength. From 650 to 700 nm the eye sees one and the same red, so the range
+// starts at 650. Neighbours look alike when there are many, so the number always
+// stands beside the colour.
+const [RED_NM, VIOLET_NM] = [650, 400];
+
+// An approximate screen colour of light with this wavelength: [red, green, blue]
+// from 0 to 1, by straight lines between the pure screen colours.
+function wavelengthColour(nm) {
+  const corners = [
+    [400, 0.67, 0, 1],
+    [440, 0, 0, 1],
+    [490, 0, 1, 1],
+    [510, 0, 1, 0],
+    [580, 1, 1, 0],
+    [645, 1, 0, 0],
+    [700, 1, 0, 0],
+  ];
+  const next = Math.max(1, corners.findIndex((corner) => corner[0] >= nm));
+  const [from, to] = [corners[next - 1], corners[next]];
+  const share = (nm - from[0]) / (to[0] - from[0]);
+  return [1, 2, 3].map((i) => (from[i] + share * (to[i] - from[i])) ** 0.8);
+}
+
+// The dark selector needs lighter colours, the lines on the white chart darker ones.
 function networkColour(member, onDark = false) {
-  const others = live.shown.members - 1;
-  const hue = others > 0 ? Math.round((275 * (member - 1)) / others) : 0;
-  return onDark ? `hsl(${hue} 95% 64%)` : `hsl(${hue} 85% 42%)`;
+  const steps = Math.max(1, live.shown.members - 1);
+  const rgb = wavelengthColour(RED_NM - ((RED_NM - VIOLET_NM) * (member - 1)) / steps);
+  const brightness = 0.21 * rgb[0] ** 2.2 + 0.72 * rgb[1] ** 2.2 + 0.07 * rgb[2] ** 2.2;
+  const darker = Math.min(1, (0.28 / brightness) ** (1 / 2.2));
+  const shown = rgb.map((value) => Math.round(255 * (onDark ? value + 0.22 * (1 - value) : value * darker)));
+  return `rgb(${shown.join(", ")})`;
 }
 
 const STATUS_TEXT = {
