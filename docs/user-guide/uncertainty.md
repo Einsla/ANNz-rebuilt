@@ -76,9 +76,11 @@ With one member, `sigma_model` is zero. Unlike the legacy committee, there is
 no M/(M-1) correction and no rule that sets the spread to zero for two
 members; that rule still applies to the legacy committee.
 
-### Optional training-input noise
+### Optional training-input noise (scripts only)
 
-If error columns are mapped, each member can add Gaussian noise
+The web app trains without this noise and has no option for it. In scripts,
+`input_noise_columns` of `train_model` and `train_committee` turns it on: each
+member then adds Gaussian noise
 `N(0, error)` to its training inputs. The noise is redrawn every epoch from a
 reproducible stream seeded by the member seed and the epoch. Validation inputs
 are never perturbed. Missing, non-finite or negative error values give that

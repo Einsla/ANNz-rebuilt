@@ -90,6 +90,13 @@ The release checklist is in
   rounding, and saved results are still reused. If you stop a comparison, only
   the networks that had already finished are kept.
 
+### Removed
+- **The training-input noise option in the Train step.** It was off by default;
+  the web app now always trains without it. Models already trained with it still
+  open, evaluate and predict as before (`sigma_input` stays out of
+  `sigma_total`), and a paused run that uses it keeps it when resumed. The
+  Python library and `POST /api/train` keep the option for scripts.
+
 ### Fixed
 - **Prediction files are listed only with the model that made them.** After a
   new project, another catalogue or new training, the Predict step and the PDF

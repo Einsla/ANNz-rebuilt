@@ -1650,7 +1650,8 @@ function drawUnfinished() {
   $("unfinished-text").textContent = where ? `Stopped at ${where}.` : "";
   $("unfinished-help").textContent =
     run.problem ||
-    "Resume goes on from there with the settings the run started with. Changes made in this step since then are not used.";
+    "Resume goes on from there with the settings the run started with. Changes made in this step since then are not used." +
+      (run.input_noise ? " It was started with training-input noise (an earlier option) and keeps it." : "");
   $("resume").hidden = !!run.problem;
 }
 
@@ -1726,7 +1727,6 @@ function render() {
     fillPreparationForm(s.preparation);
     const run = current.unfinished_training;
     fillTrainingForm((run && run.training_config) || s.training_config || {});
-    if (run && run.training_config) $("input-noise").checked = run.input_noise;
   }
 
   // Model (prediction path)
@@ -3287,7 +3287,6 @@ $("train").onclick = () => {
       members: Number($("members").value),
       early_stopping_patience: Number($("early-stopping").value),
       early_stopping_min_improvement: Number($("min-improvement").value),
-      input_noise: current.state.output_mode !== "point" && $("input-noise").checked,
     }),
   );
 };
