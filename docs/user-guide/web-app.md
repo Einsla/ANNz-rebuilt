@@ -204,7 +204,7 @@ While the candidates train, a pop-up shows one card for each of them, as in the
 [Train step](#5-train). Cards of a later group say *waiting for its turn*, and a
 reused result has a green card without a curve.
 
-Under **Advanced settings**: max epochs (2000), early-stopping patience (10) and minimum
+Under **Advanced settings**: max epochs (2000), early-stopping patience (30) and minimum
 improvement (0.00000001) per candidate,
 **Also try different learning rates** (off = every candidate uses the Train
 step's starting learning rate), and whether the comparison uses the

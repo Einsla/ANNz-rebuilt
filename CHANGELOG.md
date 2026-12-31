@@ -50,7 +50,8 @@ The release checklist is in
   version goes on with the earlier rule. In the library this is
   `early_stopping_after_min_lr`, off by default.
 - **New default limits.** Train runs at most 9999 epochs (was 2000) and Compare
-  candidates 2000 (was 100; up to 20,000 can be set). The *Minimum improvement* is
+  candidates 2000 (was 100; up to 20,000 can be set), with an early-stopping
+  patience of 30 for candidates (was 10). The *Minimum improvement* is
   now 0.00000001 (was 0.0001) and decides both when the learning-rate scheduler
   lowers the rate (before: a drop of 0.01% of the best loss) and when early
   stopping counts, in Train and in Compare candidates. Almost any drop of the

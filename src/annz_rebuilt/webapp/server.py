@@ -239,7 +239,7 @@ class OptimiseBody(BaseModel):
     network_candidates: Optional[List[Dict[str, Any]]] = None
     learning_rates: List[float] = [0.0003, 0.001]
     max_epochs: int = Field(2000, ge=1, le=20_000)
-    patience: Optional[int] = Field(10, ge=1, le=200)
+    patience: Optional[int] = Field(30, ge=1, le=200)
     # As in TrainBody.
     min_improvement: float = Field(DEFAULT_MIN_IMPROVEMENT, ge=0, le=1)
 

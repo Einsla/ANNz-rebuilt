@@ -45,7 +45,7 @@ The order inside each block is random but fixed by the seed.
 | Activation per layer | tanh | picked on the arrow into each hidden layer; the legacy README recommends `tanh`, `leaky_relu` or `relu`; to compare activations, add candidates that differ only in them |
 | Candidates | 1 | add more with **+ Add candidate** to compare layer sizes and depths |
 | Max epochs per candidate *(Advanced)* | 2000 | an upper limit: early stopping usually ends a candidate sooner. Lower it for a quicker, rougher ranking |
-| Early-stopping patience per candidate *(Advanced)* | 10 | |
+| Early-stopping patience per candidate *(Advanced)* | 30 | lower it, to 10 for example, for a quicker, rougher ranking |
 | Minimum improvement *(Advanced)* | 0.00000001 | as in [Train](#train): a smaller drop below the lowest validation loss adds 1 to the early-stopping count (and the scheduler's), a larger one sets it back to 0 |
 | Also try different learning rates *(Advanced)* | off | off = every candidate uses the Train step's starting learning rate; on = tick rates to try (0.0003 and 0.001 ticked), and each network is tried with each rate |
 | Also use the scheduler in the comparison *(Advanced)* | off | off compares candidates at a constant learning rate; on also starts each candidate's early stopping count at the minimum learning rate, so the comparison takes longer |

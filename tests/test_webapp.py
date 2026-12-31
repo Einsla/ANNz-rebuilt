@@ -894,6 +894,8 @@ def test_compare_candidates_default_epochs_agree(client):
     assert OptimiseBody().max_epochs == 2000
     assert 'id="search-epochs" value="2000"' in client.get("/").text
     assert OptimiseBody().min_improvement == 1e-8
+    assert OptimiseBody().patience == 30
+    assert 'id="search-patience" value="30"' in client.get("/").text
     assert 'id="search-min-improvement" value="0.00000001"' in client.get("/").text
 
 

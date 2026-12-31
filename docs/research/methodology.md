@@ -221,7 +221,7 @@ so this adds a second one on top. Validation inputs are not perturbed.
 
 The user can list up to 24 candidate networks (layouts, activations and,
 optionally, learning rates). Each is trained once for at most 2000 epochs, with
-early stopping after 10 and a constant learning rate. The lowest validation
+early stopping after 30 and a constant learning rate. The lowest validation
 loss wins, and the winner is then trained in full from the beginning.
 
 Each candidate is trained from a single random start, so a small difference in
